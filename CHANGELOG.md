@@ -5,6 +5,12 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+### Exploring
+
+- The marker “exit toward objective” finds its exit where the exit's trigger zone lies
+  away from the exit itself: in Steingrad the walker said “No route found” to the way up
+  to the Steingrad-Höhen. The marker also says where the exit leads again.
+
 ## [0.2.0] - 2026-11-27
 
 ### Controller

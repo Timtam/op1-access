@@ -9530,6 +9530,19 @@ NV.box_has = function(b, x, y, m)
     local u, v = NV.box_local(b, x, y)
     return math.abs(u) <= b.ex + m and math.abs(v) <= b.ey + m
 end
+-- how far (x, y) lies from the box (0 inside it)
+NV.box_dist = function(b, x, y)
+    local u, v = NV.box_local(b, x, y)
+    local du, dv = math.max(math.abs(u) - b.ex, 0), math.max(math.abs(v) - b.ey, 0)
+    return math.sqrt(du * du + dv * dv)
+end
+-- ...from an exit's box, for the minimap's exit icons (M.minimap_markers): the icon sits
+-- on the box, and the box can lie far from the actor (Steingrad's way up to the Höhen:
+-- 1100). nil: no box read.
+M.exit_box_dist = function(actor, x, y)
+    local b = NV.exit_box(actor)
+    return b and NV.box_dist(b, x, y) or nil
+end
 -- does the step a -> b cross the box grown by m? (Liang-Barsky, in the box's frame)
 NV.box_seg_hit = function(b, ax, ay, bx, by, m)
     local u0, v0 = NV.box_local(b, ax, ay)
@@ -14905,7 +14918,12 @@ M.minimap_markers = function(pz)
             if type(t) ~= "number" or t == 0 or not vis or not x then return end
             if t == 15 and not green then return end
             if M.MARKER_SKIP[t] then return end
-            icons[#icons + 1] = { type = t, green = green, reg = reg, x = x, y = y }
+            local nf, tid
+            if t == 14 or t == 15 then   -- (logged with the pin: which exit the game means)
+                pcall(function() nf = w.IconParam.NextFieldName:ToString() end)
+                pcall(function() tid = w.IconParam.LevelTriggerID end)
+            end
+            icons[#icons + 1] = { type = t, green = green, reg = reg, x = x, y = y, nf = nf, tid = tid }
         end)
     end)
     if #icons == 0 then return M.event_markers({}) end
@@ -14924,6 +14942,12 @@ M.minimap_markers = function(pz)
     -- step into): the headmaster's at his office door, a floor up. Without its actor the
     -- marker had the player's own height, and the walker said "Arrived" a floor below
     -- (user report 2026-11-14).
+    -- An exit's icon sits on its trigger BOX, which can lie far from the actor: in
+    -- Steingrad the way up to the Steingrad-Höhen has its box 1100 east of the actor, the
+    -- icon on the box. Measured from the actor only, the icon found no exit within 600,
+    -- kept the player's height -- the exit is 1117 higher -- and the walker said "No route
+    -- found", while the exit category reached it (user log 2026-11-28). An exit counts
+    -- from its box or its actor, whichever is nearer (M.exit_box_dist).
     local byname, npcs, events, chests, pool = {}, {}, {}, {}, { chest = {}, exit = {}, npc = {}, event = {} }
     local specs = { { "KSFieldNPCCharacter_C", "npc" }, { "TreasureBoxBP_C", "chest" },
                     { "LevelTrigger_C", "exit" } }
@@ -14955,10 +14979,15 @@ M.minimap_markers = function(pz)
             end
         end)
     end
-    local function nearest(cands, ic, within)
+    -- exits: from the box too (boxed = true)
+    local function nearest(cands, ic, within, boxed)
         local best, bd = nil, within
         for _, c in ipairs(cands or {}) do
             local d = math.sqrt((c.x - ic.x) ^ 2 + (c.y - ic.y) ^ 2)
+            if boxed and d > 0 and M.exit_box_dist then
+                local okb, db = pcall(M.exit_box_dist, c.o, ic.x, ic.y)
+                if okb and type(db) == "number" and db < d then d = db end
+            end
             if d < bd then best, bd = c.o, d end
         end
         return best, bd
@@ -14969,24 +14998,25 @@ M.minimap_markers = function(pz)
         local exitish = (ic.type == 14 or ic.type == 15)
         local named = (ic.reg ~= "" and ic.reg ~= "None") and byname[ic.reg] or nil
         local actor, how, pd = nil, "none", nil
-        if named then actor, pd = nearest(named, ic, exitish and 600 or 300); how = "name" end
+        if named then actor, pd = nearest(named, ic, exitish and 600 or 300, exitish); how = "name" end
         if not actor then
             -- no actor of that name near the icon: the nearest chest / exit trigger, and for
             -- the save point the nearest NPC (its book is one). Not for marked people: a
             -- bystander next to them would lend the marker a wrong name.
             local cands = (ic.type == 5 and pool.chest) or (exitish and pool.exit)
                 or (ic.type == 16 and pool.npc) or nil
-            actor, pd = nearest(cands, ic, (ic.type == 5) and 300 or (ic.type == 16) and 150 or 600)
+            actor, pd = nearest(cands, ic, (ic.type == 5) and 300 or (ic.type == 16) and 150 or 600, exitish)
             how = actor and "nearest" or "icon"
         end
         local pk = ic.type .. "|" .. ic.reg .. "|" .. how
+        if exitish then pk = pk .. string.format("|%.0f,%.0f", ic.x, ic.y) end   -- (exits have no names)
         if not M.pin_logged[pk] then
             M.pin_logged[pk] = true
             local full = "-"
             if actor then pcall(function() full = actor:GetFullName() end) end
-            log(string.format("MARKER pin type=%d reg=%s (%d of that name) by %s d=%s -> %s icon=(%.0f,%.0f)",
+            log(string.format("MARKER pin type=%d reg=%s (%d of that name) by %s d=%s -> %s icon=(%.0f,%.0f)%s",
                 ic.type, ic.reg, named and #named or 0, how, pd and string.format("%.0f", pd) or "-",
-                full, ic.x, ic.y))
+                full, ic.x, ic.y, exitish and string.format(" next=%s trigger=%s", tostring(ic.nf), tostring(ic.tid)) or ""))
         end
         local x, y, z = ic.x, ic.y, pz
         if actor then
