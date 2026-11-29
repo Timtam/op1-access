@@ -304,4 +304,35 @@ struct EchoTap {
     }
 };
 
+// THE NETWORK'S ENERGY (2026-11-29, for the critical distance main.lua works out): the
+// energy of the four outputs for a unit impulse into tick() -- no REV_CAL, no wet --
+// measured by tests/cpp/reverb_test.cpp (which checks this table against the network)
+// over the mid decay (lows 1.1x, highs 0.7x, a 12 kHz lowpass, no pre-delay) and the size.
+// It grows slower than the decay (the highs and the lowpass take their share). Between the
+// points log-log interpolated, outside them held at the edge.
+constexpr float E_RT[6]     = { 0.3f, 0.6f, 1.0f, 2.0f, 4.0f, 8.0f };
+constexpr float E_SIZE[4]   = { 0.2f, 0.4f, 0.8f, 1.6f };
+constexpr float E_TAB[4][6] = {
+    { 4.155f, 6.318f, 8.736f, 13.586f, 20.988f, 32.080f },   // size 0.2
+    { 2.965f, 4.207f, 5.691f,  8.809f, 13.744f, 21.331f },   // size 0.4
+    { 2.156f, 2.744f, 3.534f,  5.309f,  8.266f, 12.966f },   // size 0.8
+    { 1.924f, 2.151f, 2.537f,  3.534f,  5.338f,  8.335f },   // size 1.6
+};
+inline float energy(float rtMid, float size) {
+    auto locate = [](const float* xs, int n, float x, int& i, float& t) {
+        if (!(x == x) || x <= xs[0]) { i = 0; t = 0.0f; return; }
+        if (x >= xs[n - 1]) { i = n - 2; t = 1.0f; return; }
+        i = 0;
+        while (i < n - 2 && x > xs[i + 1]) ++i;
+        t = (std::log(x) - std::log(xs[i])) / (std::log(xs[i + 1]) - std::log(xs[i]));
+    };
+    int ir, is; float tr, ts;
+    locate(E_RT, 6, rtMid, ir, tr);
+    locate(E_SIZE, 4, size, is, ts);
+    auto at = [&](int s, int r) { return std::log(E_TAB[s][r]); };
+    const float a = at(is, ir) + (at(is, ir + 1) - at(is, ir)) * tr;
+    const float b = at(is + 1, ir) + (at(is + 1, ir + 1) - at(is + 1, ir)) * tr;
+    return std::exp(a + (b - a) * ts);
+}
+
 } // namespace op1rev

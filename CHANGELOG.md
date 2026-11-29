@@ -19,10 +19,15 @@ turns that section into the next version and uses it as the release notes.
   pillars stand. Outdoors the house fronts count by their height: a street between tall
   houses rings, one between garden walls hardly. The floor counts as far as it reaches,
   measured all round you, so a carpet runner down a stone nave counts by its share.
-  Curtains, banners, upholstery and full bookshelves swallow sound. The tail comes from
-  all around you, more from where the walls are. By a house's door the street and the
-  house blend, and through an open door the room inside rings out. **R** sets how much
-  reverb you hear: off, quiet, normal, strong.
+  Curtains, banners, upholstery and full bookshelves swallow sound. How much of a sound
+  is reverb depends on its distance as in a real room: beyond the room's critical
+  distance you hear more reverb than sound -- in a cathedral from about 3 m, in a small
+  room from 2 m, in a street from about 6 m, on an open field hardly ever. Before, the
+  reverb grew with every sound's distance everywhere: far sounds were too wet, near ones
+  and small rooms too dry. The tail comes from all around you, more from where the walls
+  are. By a house's door the street and the house blend, and through an open door the
+  room inside rings out. **R** sets how much reverb you hear: off, quiet, normal (as in a
+  real room), strong.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
   quieter: stone muffles more than wood, and two walls more than one; a curtain hardly.
   Fences, tables and hedges don't count, and an open door lets the sound through. A sound
@@ -36,9 +41,10 @@ turns that section into the next version and uses it as the release notes.
   near you at head height, each echo from its wall's direction: a wall right beside you
   answers within a few thousandths of a second, a far one later and softer. Stone
   echoes clearly, wood less, hedges hardly. The floor answers from below, by what it is
-  made of, and in a house or a cave the ceiling from above. **T** sets the echoes: off,
-  quiet, normal, strong. R, Shift + R and T are kept in `settings.txt` in the mod's
-  folder, also over updates.
+  made of, and in a house or a cave the ceiling from above. Between two parallel walls,
+  in a corridor or a narrow alley, the echoes run to and fro, ever weaker: a flutter.
+  **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept in
+  `settings.txt` in the mod's folder, also over updates.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.

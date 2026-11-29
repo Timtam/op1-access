@@ -269,7 +269,9 @@ constexpr float SPK_DIR[op1rev::OUTS][2] = { { 1.0f, -1.0f }, { 1.0f, 1.0f }, { 
 // for the material. Every sound feeds the echoes with its direct sound (pre-HRTF mono x its
 // fade x its dry gain): a wall close by answers each ping a few ms later from its side --
 // what blind people hear walls by. The echoes are placed by the HRTF like the sounds.
-constexpr int ER_N    = 18;             // 16 around, the floor (16), the ceiling (17)
+// FLUTTER (2026-11-29): between two parallel walls a sound runs to and fro -- echoes 18-25
+// are main.lua's flutter, the orders 2-5 from both walls of the narrowest such pair.
+constexpr int ER_N    = 26;             // 16 around, the floor (16), the ceiling (17), flutter (18-25)
 constexpr int ER_LINE = 16384;          // the shared delay line: 341 ms, a power of two
 float g_erLine[ER_LINE];                // (zeroed)
 int   g_erPos = 0;
@@ -285,6 +287,16 @@ IPLBinauralEffect g_erFx[ER_N];
 // distance -- the natural "farther = more reverberant" cue.
 constexpr float REV_NEAR = 150.0f, REV_FAR = 2500.0f;
 constexpr float REV_SEND_MIN = 0.10f, REV_SEND_MAX = 0.80f;
+// THE CRITICAL DISTANCE (2026-11-29, user: "Hallradius"): in a real room the reverberant
+// field is equally loud everywhere -- it doesn't grow with the source's distance; only the
+// direct sound falls, and where both are equal is the room's critical distance (a
+// cathedral ~3 m, a street ~15 m). main.lua works it out from the measured room and sets
+// each room's level so (SA_SetRoom with flat): then every source sends REV_SEND_FLAT, and
+// the reverb against the direct sound grows with the distance squared, as in a room. The
+// rising curve above stays for a main.lua that doesn't (it overdid far sounds and kept a
+// small room's reverb ~15 dB under the physical one).
+constexpr float REV_SEND_FLAT = 0.35f;
+bool g_sendFlat = false;                // (g_mtx)
 inline float send_factor(float dist) {
     float t = (dist - REV_NEAR) / (REV_FAR - REV_NEAR);
     if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
@@ -498,9 +510,10 @@ void render_block() {
 
     if (g_running && g_ctx && g_hrtf) {
         float objRange, wallRange;
+        bool sendFlat;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
-            objRange = g_objRange; wallRange = g_wallRange;
+            objRange = g_objRange; wallRange = g_wallRange; sendFlat = g_sendFlat;
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
@@ -563,7 +576,8 @@ void render_block() {
                 S.occLf += (occLfT - S.occLf) * K_OCC;
             }
             const float dryT  = gain * atten * S.occGS;     // direct sound: drops with distance (and walls)
-            const float sendT = gain * send_factor(dist);   // reverb send: rises with distance
+            // reverb send: the same at every distance (the room's own level), or rising with it
+            const float sendT = gain * (sendFlat ? REV_SEND_FLAT : send_factor(dist));
             if (!S.warm) {
                 S.rateDist = dist; S.dryS = dryT; S.sendS = sendT;
                 S.dirX = dir.x; S.dirY = dir.y; S.dirZ = dir.z;
@@ -969,7 +983,7 @@ void SA_SetRanges(float objRange, float wallRange) {
 }
 
 void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut,
-                float wet, float weight) {
+                float wet, float weight, float flat) {
     if (r < 0 || r >= ROOM_N) return;
     op1rev::Params p;
     p.rtLow = rtLow; p.rtMid = rtMid; p.rtHigh = rtHigh; p.preDelayMs = preDelayMs; p.size = size; p.hiCut = hiCut;
@@ -980,11 +994,16 @@ void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs,
     if (weight > 1.0f) weight = 1.0f;
     std::lock_guard<std::mutex> lk(g_mtx);
     g_roomWant[r] = { p, wet, weight };
+    g_sendFlat = flat >= 0.5f;
 }
 
 void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet) {
-    SA_SetRoom(0, rtLow, 0.5f * (rtLow + rtHigh), rtHigh, preDelayMs, size, hiCut, wet, 1.0f);
-    SA_SetRoom(1, rtLow, 0.5f * (rtLow + rtHigh), rtHigh, preDelayMs, size, hiCut, wet, 0.0f);
+    SA_SetRoom(0, rtLow, 0.5f * (rtLow + rtHigh), rtHigh, preDelayMs, size, hiCut, wet, 1.0f, 0.0f);
+    SA_SetRoom(1, rtLow, 0.5f * (rtLow + rtHigh), rtHigh, preDelayMs, size, hiCut, wet, 0.0f, 0.0f);
+}
+
+float SA_RoomEnergy(float rtMid, float size) {
+    return REV_CAL * REV_CAL * op1rev::energy(rtMid, size);
 }
 
 void SA_SetRoomWalls(float front, float right, float back, float left) {

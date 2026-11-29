@@ -56,6 +56,28 @@ local function trace(sx, sy, sz, ex, ey, ez, ch)
     return true, best * len, bb, bn
 end
 
+-- Reverb.h's energy table (op1rev::energy) x REV_CAL^2, as the shim's AudioRoomEnergy
+local E_RT, E_SIZE = { 0.3, 0.6, 1.0, 2.0, 4.0, 8.0 }, { 0.2, 0.4, 0.8, 1.6 }
+local E_TAB = {
+    { 4.155, 6.318, 8.736, 13.586, 20.988, 32.080 }, { 2.965, 4.207, 5.691, 8.809, 13.744, 21.331 },
+    { 2.156, 2.744, 3.534, 5.309, 8.266, 12.966 }, { 1.924, 2.151, 2.537, 3.534, 5.338, 8.335 },
+}
+function mock_energy(rt, size)
+    local function locate(xs, x)
+        if x <= xs[1] then return 1, 0 end
+        if x >= xs[#xs] then return #xs - 1, 1 end
+        local i = 1
+        while i < #xs - 1 and x > xs[i + 1] do i = i + 1 end
+        return i, (math.log(x) - math.log(xs[i])) / (math.log(xs[i + 1]) - math.log(xs[i]))
+    end
+    local ir, tr = locate(E_RT, rt)
+    local is, ts = locate(E_SIZE, size)
+    local function at(si, ri) return math.log(E_TAB[si][ri]) end
+    local a = at(is, ir) + (at(is, ir + 1) - at(is, ir)) * tr
+    local b = at(is + 1, ir) + (at(is + 1, ir + 1) - at(is + 1, ir)) * tr
+    return 0.4891 * 0.4891 * math.exp(a + (b - a) * ts)
+end
+
 local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
@@ -79,7 +101,8 @@ local function setup(opts)
         end,
         AudioSetRoom = function(r, ...)
             local t = { ... }
-            local q = { r = r, rtL = t[1], rtM = t[2], rtH = t[3], pre = t[4], size = t[5], cut = t[6], wet = t[7], w = t[8] }
+            local q = { r = r, rtL = t[1], rtM = t[2], rtH = t[3], pre = t[4], size = t[5], cut = t[6], wet = t[7], w = t[8],
+                        flat = t[9] }
             rooms[#rooms + 1] = q
             if r == 0 then reverb[#reverb + 1] = q end
         end,
@@ -106,7 +129,10 @@ local function setup(opts)
         end,
         ObjArraySetup = function() return 0x7FF600001000, true, not opts.nobounds end,
         AudioSetEcho = function(i, dx, dy, dz, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, dz = dz, delay = delay, gain = gain, fc = fc } end,
-        AudioEchoCount = function() return 16 end,
+        AudioEchoCount = function() return 26 end,
+        -- the shim's network energy (Reverb.h's table x REV_CAL^2), only when asked for: the
+        -- level by the critical distance
+        AudioRoomEnergy = opts.phys and function(rt, size) return mock_energy(rt, size) end or nil,
         AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
         AudioSetSourcePath = function(slot, x, y, z, len, g, fc)
             paths[slot] = { x = x, y = y, z = z, len = len, g = g, fc = fc }
@@ -884,6 +910,93 @@ test("the floor measured round the room: a rug counts by its share", function()
         Mc.floor_mix_str(Mc.echo)))
     assert(stone.rtM > half.rtM and half.rtM > carpet.rtM, "the more carpet, the shorter")
     assert(Mc.floor_mix_str(Mc.echo):find("carpet 100%", 1, true), "all carpet")
+end)
+
+test("the critical distance: a nave ~3 m, a house held at 2 m, a street farther, a field far", function()
+    local function run(world, ctx, name, floor)
+        local T = setup({ phys = true })
+        WORLD = world
+        local M = T.M
+        M.env.inhouse = ctx == "house"
+        M.env.lv = { id = 64, kind = 0, name = name }
+        M.echo.floor = floor or "stone"
+        M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return M.room_now, M
+    end
+    local hall, M = run(nave(1400), "hall", "T_River_L_C")
+    local hut = run(room_walls(-200, 200, -250, 250, 300, "Wood_Wall"), "house", "x", "wood")
+    local street = run({ { -4000, 4000, -420, -400, 0, 800, mesh = "Stone_Wall" },
+                         { -4000, 4000, 400, 420, 0, 800, mesh = "Stone_Wall" } }, "out", "x")
+    local field = run({}, "out", "x", "grass")
+    print(string.format("  critical distance: nave %.1f m (wet %.2f), hut %.1f m (wet %.2f), street %.1f m (wet %.2f), field %.1f m (wet %.2f)",
+        hall.rc, hall.wet, hut.rc, hut.wet, street.rc, street.wet, field.rc, field.wet))
+    -- (this nave, 24 x 14 x 14 m, rings ~4.7 s: physically 1.8 m, held at 2 m; Heiligenbrueck's
+    -- nave, 790 m2 and 15 m high, ~2.8 m)
+    assert(hall.rc >= 2.0 and hall.rc < 4.5, "a nave: 2-4 m")
+    assert(hut.rc == 2.0, "a hut: held at 2 m (physically under 1 m)")
+    assert(street.rc > hall.rc and field.rc > street.rc, "outdoors farther, an open field farthest")
+    -- the level: the reverb as loud as the direct sound at the critical distance
+    local e = mock_energy(hall.rtM, hall.size)
+    local k = hall.wet * M.ROOM_SEND_FLAT * hall.rc * 100 * math.sqrt(e * M.ROOM_CH)
+    assert(math.abs(k - 150) < 150 * 0.15, "wet x send x rc x sqrt(energy) = the radar's 150: " .. k)
+    assert(field.wet < street.wet, "an open field: hardly any reverb")
+end)
+
+test("env_step: with the shim's energy the send is flat and the room's own level goes out", function()
+    fname("40")
+    local T = setup({ phys = true, level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    T.M.env_step(100, 0, 0, 0)
+    assert(T.reverb[#T.reverb].flat == 1, "flat send")
+    local T2 = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    T2.M.env_step(100, 0, 0, 0)
+    assert(T2.reverb[#T2.reverb].flat == 0, "an older shim: the rising send")
+end)
+
+test("flutter between two parallel walls: the echoes of the echoes, ever weaker", function()
+    local T = setup()
+    local M = T.M
+    -- a corridor 3 m wide: walls 1 m to the right, 2 m to the left, stone
+    WORLD = { { -4000, 4000, 100, 120, 0, 600, mesh = "Stone_Wall" }, { -4000, 4000, -220, -200, 0, 600, mesh = "Stone_Wall" } }
+    M.env.inhouse, M.env.lv = false, { id = 40, kind = 0 }
+    for _ = 1, 4 do ring(T) end
+    local e = T.echoes
+    assert(M.echo.flutter and math.abs(M.echo.flutter.W - 300) < 5, "the pair: 3 m across")
+    -- shim echoes 18..25: orders 2..5, the right side (ray 5) then the left (ray 13)
+    local W, a, b = 300, 100, 200
+    local want = { 2 * W, 2 * W, 2 * W + 2 * a, 2 * W + 2 * b, 4 * W, 4 * W, 4 * W + 2 * a, 4 * W + 2 * b }
+    for k = 0, 7 do
+        local x = e[18 + k]
+        assert(x and x.gain > 0, "flutter echo " .. k)
+        assert(math.abs(x.delay - want[k + 1] / 34.3) < 0.3, string.format("echo %d after %.1f ms (want %.1f)", k, x.delay, want[k + 1] / 34.3))
+    end
+    assert(e[18].dy > 0.9 and e[19].dy < -0.9, "from the right wall, then the left")
+    assert(e[18].gain > e[22].gain and e[22].gain > 0, "order 4 weaker than order 2")
+    assert(e[18].gain < e[4].gain, "weaker than the wall's own echo")
+    -- one wall only: no flutter; hedges: no flutter
+    WORLD = { { -4000, 4000, 100, 120, 0, 600, mesh = "Stone_Wall" } }
+    for _ = 1, 4 do ring(T) end
+    assert(M.echo.flutter == nil and e[18].gain == 0, "one wall: none")
+    WORLD = { { -4000, 4000, 100, 120, 0, 600, mesh = "ObjMD_Grass_Wall_Short_A" },
+              { -4000, 4000, -220, -200, 0, 600, mesh = "ObjMD_Grass_Wall_Short_A" } }
+    for _ = 1, 4 do ring(T) end
+    assert(M.echo.flutter == nil, "hedges: none")
+end)
+
+test("a ray that starts inside a volume is no wall; a room needs walls round you", function()
+    local T = setup()
+    local M = T.M
+    -- you inside an invisible volume (a level loading): every ray hits at once
+    WORLD = { { -60, 60, -60, 60, 0, 300, ch1 = true } }
+    M.env.inhouse, M.env.lv = false, { id = 21, reverb = true, kind = 2 }
+    M.room_now = nil
+    for _ = 1, 5 do ring(T) end
+    assert(M.room_now == nil, "no room from hits at 0")
+    for i = 0, 15 do assert(T.echoes[i].gain == 0, "no echo from inside: " .. i) end
+    -- the cave's walls: measured
+    WORLD = room_walls(-750, 750, -1000, 1000, 1500, "Rock_Cliff")
+    for _ = 1, 5 do ring(T) end
+    assert(M.room_now and M.room_now.area > 200, "then the cave")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

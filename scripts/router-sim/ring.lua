@@ -45,6 +45,27 @@ local shim = {
     AudioSetEcho = function() end, AudioSetRoomWalls = function() end, AudioSetOcclusion = function() end,
     ObjArraySetup = function() return 1, true end, Peek = function() return nil end,
 }
+-- the shim's network energy (src/Reverb.h's table x REV_CAL^2): the level by the critical distance
+do
+    local RT, SZ = { 0.3, 0.6, 1.0, 2.0, 4.0, 8.0 }, { 0.2, 0.4, 0.8, 1.6 }
+    local TAB = { { 4.155, 6.318, 8.736, 13.586, 20.988, 32.080 }, { 2.965, 4.207, 5.691, 8.809, 13.744, 21.331 },
+                  { 2.156, 2.744, 3.534, 5.309, 8.266, 12.966 }, { 1.924, 2.151, 2.537, 3.534, 5.338, 8.335 } }
+    local function locate(xs, x)
+        if x <= xs[1] then return 1, 0 end
+        if x >= xs[#xs] then return #xs - 1, 1 end
+        local i = 1
+        while i < #xs - 1 and x > xs[i + 1] do i = i + 1 end
+        return i, (math.log(x) - math.log(xs[i])) / (math.log(xs[i + 1]) - math.log(xs[i]))
+    end
+    shim.AudioRoomEnergy = function(rt, size)
+        local ir, tr = locate(RT, rt)
+        local is, ts = locate(SZ, size)
+        local function at(a, b) return math.log(TAB[a][b]) end
+        local x = at(is, ir) + (at(is, ir + 1) - at(is, ir)) * tr
+        local y = at(is + 1, ir) + (at(is + 1, ir + 1) - at(is + 1, ir)) * tr
+        return 0.4891 * 0.4891 * math.exp(x + (y - x) * ts)
+    end
+end
 local env = setmetatable({ shim = shim, log = function() end, speak = function() end, tr = function(s) return s end,
     N_ = function(s) return s end, read_actor_pos = function(o) return o.x, o.y, o.z end,
     RegisterKeyBind = function() return true end, Key = { R = 1, T = 2 }, ModifierKey = { SHIFT = 1 },
@@ -76,7 +97,8 @@ for i = 4, #arg do
     print("  free   " .. row(E.free))
     print("  bounds " .. row(E.bound))
     print("  shape  " .. row(E.shape or {}))
-    print(string.format("  room %s: %.0f m2, %.1f m wide%s -> %.2f/%.2f/%.2f s, pre %.0f ms, size %.2f, wet %.2f",
+    print(string.format("  room %s: %.0f m2, %.1f m wide%s -> %.2f/%.2f/%.2f s, pre %.0f ms, size %.2f, wet %.2f, critical distance %.1f m%s",
         R.ctx, R.area or 0, R.width or 0, R.H and string.format(", %.1f m high", R.H) or "",
-        R.rtL, R.rtM, R.rtH, R.pre, R.size, R.wet))
+        R.rtL, R.rtM, R.rtH, R.pre, R.size, R.wet, R.rc or -1,
+        E.flutter and string.format(", flutter %.1f m across", E.flutter.W / 100) or ""))
 end

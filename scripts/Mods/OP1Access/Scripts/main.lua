@@ -8638,7 +8638,10 @@ end
 -- a preset (M.env_room_for) in the measured rooms' form
 M.env_preset = function(lv, inhouse)
     local name, p = M.env_room_for(lv, inhouse)
-    return name, { rtL = p.rt * 1.1, rtM = p.rt, rtH = p.rth, pre = p.pre, size = p.size, cut = p.cut, wet = p.wet }
+    local wet = p.wet
+    if M.room_phys() then wet = M.room_wet(p.rt, p.size, M.ENV_RC[name] or 5) end
+    return name, { rtL = p.rt * 1.1, rtM = p.rt, rtH = p.rth, pre = p.pre, size = p.size, cut = p.cut, wet = wet,
+                   rc = M.ENV_RC[name] or 5 }
 end
 -- THE DOORWAY (user 2026-11-29: no hard switch at a house's door). Near a door the street
 -- (room 0) and the house (room 1) sound together: across the doorway plane (M.house_plane,
@@ -8711,13 +8714,15 @@ M.env_step = function(now, px, py, pz)
     local okd, a1, a2 = pcall(M.door_blend, px, py, door, inhouse)
     if okd then wstreet, whouse = a1, a2 else wstreet, whouse = inhouse and 0 or 1, inhouse and 1 or 0 end
     local s = (M.ENV_STRENGTH[M.env_strength] or 1)
+    local phys = M.room_phys()
     local function send(r, q, w)
-        local wet = math.min(3.0, q.wet * s * (r == 0 and not inhouse and (M.echo_wetmul or 1) or 1))
+        -- (the level by the critical distance already knows how closed in you are)
+        local wet = math.min(3.0, q.wet * s * ((not phys and r == 0 and not inhouse) and (M.echo_wetmul or 1) or 1))
         local key = string.format("%.2f %.2f %.2f %.0f %.2f %.0f %.2f %.2f", q.rtL, q.rtM, q.rtH, q.pre, q.size, q.cut, wet, w)
         if E.sent[r] == key then return false end
         E.sent[r] = key
         if shim.AudioSetRoom then
-            pcall(shim.AudioSetRoom, r, q.rtL, q.rtM, q.rtH, q.pre, q.size, q.cut, wet, w)
+            pcall(shim.AudioSetRoom, r, q.rtL, q.rtM, q.rtH, q.pre, q.size, q.cut, wet, w, phys and 1 or 0)
         elseif r == 0 then
             pcall(shim.AudioSetReverb, q.rtL, q.rtH, q.pre, q.size, q.cut, wet)
         end
@@ -8728,9 +8733,10 @@ M.env_step = function(now, px, py, pz)
     local c1 = send(1, house, whouse)
     if (c0 or c1) and now - (E.logt or -99) > 2 then
         E.logt = now
-        log(string.format("ROOM %s: rt %.2f/%.2f/%.2f s, pre %.0f ms, size %.2f, wet %.2f%s | street %.2f, house %.2f%s (level %s %s kind %s area %s reverb %s, house %s)",
+        log(string.format("ROOM %s: rt %.2f/%.2f/%.2f s, pre %.0f ms, size %.2f, wet %.2f%s%s | street %.2f, house %.2f%s (level %s %s kind %s area %s reverb %s, house %s)",
             name, here.rtL, here.rtM, here.rtH, here.pre, here.size, here.wet * s,
             here.H and string.format(", %.0f m high, %.0f m2", here.H, here.area or 0) or "",
+            here.rc and string.format(", critical distance %.1f m", here.rc) or "",
             wstreet, whouse, door and string.format(" (door %.0f away)", door.d or 0) or "",
             tostring(lv and lv.id), tostring(lv and lv.name), tostring(lv and lv.kind), tostring(lv and lv.area),
             tostring(lv and lv.reverb), tostring(inhouse)))
@@ -9099,6 +9105,9 @@ end
 -- shades its level (M.echo_wetmul: 0.75 open .. 1.25 enclosed). T: off, quiet, normal,
 -- strong.
 M.ECHO_EVERY, M.ECHO_RANGE, M.ECHO_HEAD, M.ECHO_START = 0.1, 4000, 70, 10
+-- (a ray that starts inside something -- you in a volume as a level loads -- hits at 0: no
+-- wall; in game 2026-11-29 a shrine measured 4 m2 for a second, every ray at 10)
+M.ECHO_INSIDE = 2
 M.ECHO_LEVEL = 0.3
 -- THE HIGH RING (2026-11-29: in Heiligenbrueck's cathedral the head-height ring met pews and
 -- pillars 2-3 m away and measured a 3.5 m wide corridor; 2.5 m higher it met the hall's
@@ -9141,7 +9150,7 @@ M.FLOOR_MATS = { FootStep_Stone = "stone", FootStep_Stone_Soft = "stone", FootSt
 M.floor_step = function(px, py, pz)
     local E = M.echo
     local ok, hit, dist, _, _, _, _, _, _, _, pc, pn = M.trace_hit(px, py, pz, px, py, pz - 600)
-    if not (ok and hit and type(dist) == "number") then return end
+    if not (ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE) then return end
     local name = pc and M.fname_str(pc, pn) or nil
     local mat = name and M.FLOOR_MATS[name] or nil
     E.floor_d = dist
@@ -9193,7 +9202,7 @@ M.floor_sample = function(E, px, py, pz)
     local r = M.room_clamp(0.5 * ((E.shape and E.shape[j]) or 400), 60, 1500)
     local x, y = px + dv[1] * r, py + dv[2] * r
     local ok, hit, dist, _, _, _, _, _, _, _, pc, pn = M.trace_hit(x, y, pz + 60, x, y, pz - 600)
-    if not (ok and hit and type(dist) == "number") then return end
+    if not (ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE) then return end
     if math.abs((pz + 60 - dist) - (pz - (E.floor_d or 82))) > 160 then return end   -- (a terrace, a pit)
     local name = pc and M.fname_str(pc, pn) or nil
     local mat = name and M.FLOOR_MATS[name] or nil
@@ -9235,13 +9244,13 @@ M.echo_high_ray = function(sx, sy, ex, ey, z, enclosed, bx, floor_z)
         ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
     end
     local d, mat, t
-    if ok and hit and type(dist) == "number" then
+    if ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE then
         d, mat = dist + M.ECHO_START, M.occ_material(mc, mn, ac, an)
         t = M.wall_top(mc, mn, top, hx, hy, floor_z)
     end
     if enclosed then
         local ok1, hit1, d1 = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, 1)
-        if ok1 and hit1 and type(d1) == "number" and (not d or d > d1 + M.ECHO_START + 50) then
+        if ok1 and hit1 and type(d1) == "number" and d1 > M.ECHO_INSIDE and (not d or d > d1 + M.ECHO_START + 50) then
             d, mat, t = d1 + M.ECHO_START, "wall", false
         end
     end
@@ -9312,7 +9321,7 @@ M.echo_step = function(now, p, px, py, pz)
         local c = 0
         local d, mat, cosi
         local top = false
-        if ok and hit and type(dist) == "number" then
+        if ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE then
             d = dist + M.ECHO_START
             -- (the ray is level: the dot with the 3D normal; a slope answers weaker, up)
             cosi = 0.7
@@ -9327,7 +9336,7 @@ M.echo_step = function(now, p, px, py, pz)
         -- The house's room box bounds it as well.
         if enclosed then
             local ok1, hit1, d1 = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, 1)
-            if ok1 and hit1 and type(d1) == "number" then
+            if ok1 and hit1 and type(d1) == "number" and d1 > M.ECHO_INSIDE then
                 local db = d1 + M.ECHO_START
                 if not d or d > db + 50 then d, mat, cosi, top = db, "wall", 0.8, false end
             end
@@ -9335,6 +9344,8 @@ M.echo_step = function(now, p, px, py, pz)
         local bx = hbox and M.box_exit(px, py, dx, dy, hbox, 100) or nil
         if bx and (not d or d > bx) then d, mat, cosi, top = bx, "wall", 0.8, false end
         if rr then E.toplo[i] = d and top or false end
+        E.cosi = E.cosi or {}
+        E.cosi[i] = d and cosi or 0
         if d then
             E.free[i], E.bound[i], E.hitmat[i] = d, d, mat
             delay, gain, fc = M.echo_tap(d, cosi, mat, s)
@@ -9368,6 +9379,7 @@ M.echo_step = function(now, p, px, py, pz)
     -- the room's acoustics from this ring (smoothed), then the floor's and ceiling's echoes
     pcall(M.room_update, E, ctx)
     M.echo_floor_ceiling(E, s)
+    M.echo_flutter(E, s)
     -- the reverb from where the walls are (its four virtual speakers)
     for k = 1, 4 do side[k] = sidew[k] > 0 and side[k] / sidew[k] or 0 end
     if shim.AudioSetRoomWalls then
@@ -9384,10 +9396,12 @@ M.echo_step = function(now, p, px, py, pz)
         local rm = M.room_now
         log(string.format("ECHO %s | around %.2f/%.2f/%.2f/%.2f (ahead/right/behind/left), floor %s%s",
             line ~= "" and line or "open", side[1], side[2], side[3], side[4], tostring(E.floor),
-            rm and string.format(" | room %s: %.0f m2, %.1f m wide%s%s -> %.2f/%.2f/%.2f s | floor %s", rm.ctx,
+            rm and string.format(" | room %s: %.0f m2, %.1f m wide%s%s -> %.2f/%.2f/%.2f s%s | floor %s%s", rm.ctx,
                 rm.area or 0, rm.width or 0, rm.H and string.format(", %.0f m high", rm.H) or "",
                 rm.Hm and string.format(" (walls %.1f m, %d)", rm.Hm, rm.Hn or 0) or "",
-                rm.rtL, rm.rtM, rm.rtH, M.floor_mix_str(E)) or ""))
+                rm.rtL, rm.rtM, rm.rtH, rm.rc and string.format(", critical distance %.1f m", rm.rc) or "",
+                M.floor_mix_str(E),
+                E.flutter and string.format(" | flutter %.1f m across (%d/%d)", E.flutter.W / 100, E.flutter.i - 1, E.flutter.j - 1) or "") or ""))
     end
 end
 -- how far along (dx, dy) from (px, py) the ray leaves box b (grown by m), or nil outside it
@@ -9407,6 +9421,52 @@ M.echo_send = function(i, dx, dy, dz, delay, gain, fc)
         or math.abs(o[3] - fc) > 0.05 * fc then
         pcall(shim.AudioSetEcho, i - 1, dx, dy, dz, delay, gain, fc)
         E.sent[i] = { delay, gain, fc }
+    end
+end
+-- FLUTTER (user 2026-11-29: "Flatterechos"). Between two parallel walls a sound runs to and
+-- fro: after each wall's echo come the echoes of the echoes, ever weaker, at the rhythm of
+-- the way across and back -- the flutter of a corridor or a narrow alley. The ring's opposite
+-- rays i and i + 8 that both meet a wall square on (cos >= FLUTTER_COS) are such a pair; the
+-- narrowest one (FLUTTER_MIN..FLUTTER_MAX apart, both reflecting at least 0.6) flutters. Its
+-- mirror images (you the source, the walls a and b away, W = a + b): order n comes from both
+-- walls, n x W away for an even n, (n - 1) x W + 2a or + 2b for an odd one; the gain
+-- ECHO_LEVEL x r^n x FLUTTER_SCATTER^(n - 1) (no wall is perfectly flat or parallel) x
+-- 150 / (150 + the way), the material's lowpass duller each bounce and by the air. The
+-- shim's echoes 18..25: the orders 2..5, the a side then the b side.
+M.FLUTTER_IDX, M.FLUTTER_ORDERS = 19, 4   -- (M.echo_send's index 19 = the shim's 18)
+M.FLUTTER_COS, M.FLUTTER_MIN, M.FLUTTER_MAX, M.FLUTTER_SCATTER = 0.85, 150, 2000, 0.85
+M.echo_flutter = function(E, s)
+    local n = #E.dirs
+    local best
+    for i = 1, n // 2 do
+        local j = i + n // 2
+        local a, b = E.bound[i], E.bound[j]
+        if a < M.ECHO_RANGE and b < M.ECHO_RANGE and (E.cosi[i] or 0) >= M.FLUTTER_COS
+            and (E.cosi[j] or 0) >= M.FLUTTER_COS then
+            local ma = M.ECHO_MAT[E.hitmat[i] or "wall"] or M.ECHO_MAT.wall
+            local mb = M.ECHO_MAT[E.hitmat[j] or "wall"] or M.ECHO_MAT.wall
+            local W = a + b
+            if W >= M.FLUTTER_MIN and W <= M.FLUTTER_MAX and ma.r >= 0.6 and mb.r >= 0.6 and (not best or W < best.W) then
+                best = { i = i, j = j, a = a, b = b, W = W, r = math.sqrt(ma.r * mb.r), fc = math.min(ma.fc, mb.fc) }
+            end
+        end
+    end
+    E.flutter = best
+    local k = 0
+    for ord = 2, 1 + M.FLUTTER_ORDERS do
+        for side = 1, 2 do
+            local idx = M.FLUTTER_IDX + k
+            k = k + 1
+            if best and s > 0 then
+                local way = (ord % 2 == 0) and ord * best.W or (ord - 1) * best.W + 2 * (side == 1 and best.a or best.b)
+                local dv = E.dirs[side == 1 and best.i or best.j]
+                local gain = M.ECHO_LEVEL * best.r ^ ord * M.FLUTTER_SCATTER ^ (ord - 1) * 150 / (150 + way) * s
+                local fc = best.fc * 0.85 ^ (ord - 1) * (1 - math.min(0.6, way / 10000))
+                M.echo_send(idx, dv[1], dv[2], 0, way / 34.3, gain, fc)
+            else
+                M.echo_send(idx, 0, 0, 0, 0, 0, 12000)
+            end
+        end
     end
 end
 -- THE FLOOR AND THE CEILING (user 2026-11-29): the floor answers every sound from below,
@@ -9478,6 +9538,30 @@ M.room_mat = function(mat, cave) if cave and mat == "stone" then return "rock" e
 -- floor. Not here: the coliseum room, the auction room and the theater carry the game's
 -- reverb flag (a cave); a big room with barrels and bottles (T_Desert_M_B) is no hall.
 M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plain_L_C = true, T_Desert_L_B = true }
+-- THE CRITICAL DISTANCE ("Hallradius", user 2026-11-29). In a room the reverberant field is
+-- equally loud everywhere; only the direct sound falls with the distance. Where both are
+-- equal is the critical distance, 0.057 x sqrt(volume / decay) (Sabine): a cathedral's ~3 m
+-- -- farther away mostly reverb --, a street's ~6 m and its reverb short, an open field's
+-- far. Until now the reverb's send rose with the distance instead (8x from 1.5 to 25 m): far
+-- sounds were too wet, near ones and a small room's reverb ~15 dB too dry. Now each room's
+-- level is set so that its reverb is as loud as a sound's direct part at the critical
+-- distance (the radar's law, 150 / d; the network's energy from the shim, AudioRoomEnergy;
+-- ROOM_CH: what of a sound's two ears reaches the reverb), with the shim's flat send. Not
+-- under 2 m: within it the direct sound stays clear (the radar is for finding things).
+-- The R key's strength comes on top.
+M.ROOM_CH, M.ROOM_SEND_FLAT, M.ROOM_RC_MIN, M.ROOM_RC_MAX = 0.8, 0.35, 2.0, 40.0
+M.ENV_RC = { house = 2.0, cave = 2.5, ruins = 4, town = 6, field = 13, default = 5 }   -- (the presets)
+M.room_phys = function() return (shim and shim.AudioRoomEnergy) ~= nil end
+-- volume (m3), mid decay (s) -> the critical distance (m)
+M.room_rc = function(V, rtM)
+    return M.room_clamp(0.057 * math.sqrt(math.max(V, 1) / math.max(rtM, 0.1)), M.ROOM_RC_MIN, M.ROOM_RC_MAX)
+end
+-- mid decay (s), size, critical distance (m) -> the room's level (wet) for the flat send
+M.room_wet = function(rtM, size, rc)
+    local ok, e = pcall(shim.AudioRoomEnergy, rtM, size)
+    if not ok or type(e) ~= "number" or e <= 0 then return 1 end
+    return M.room_clamp(150 / (M.ROOM_SEND_FLAT * rc * 100 * math.sqrt(e * M.ROOM_CH)), 0.1, 3.0)
+end
 -- the context the measured room belongs to: "house", "hall", "cave" or "out"
 M.room_ctx = function(lv, inhouse)
     if inhouse then return "house" end
@@ -9544,6 +9628,12 @@ M.room_shape = function(free, mats, range, enclosed, tops, ear)
     end
     sh.closed = near / n
     sh.closed_eff = ceff / n
+    local tsum, tn = 0, 0
+    for i = 1, n do
+        local t = tops and tops[i]
+        if t and (free[i] or range) < math.min(range, 2000) then tsum, tn = tsum + t / 100, tn + 1 end
+    end
+    sh.top_mean = tn > 0 and tsum / tn or nil   -- (m: how high the walls around stand)
     sh.meanhit = near > 0 and nsum / near or 20
     for b = 1, 3 do refl[b] = nrefl > 0 and refl[b] / nrefl or 0.9 end
     sh.refl = refl
@@ -9589,10 +9679,12 @@ M.room_enclosed = function(sh, ctx)
         rt[b] = 0.161 * V / (-S * math.log(1 - a) + 4 * M.ROOM_AIR[b] * V)
     end
     local mfp = 4 * V / S
-    return { rtL = cl(rt[1], 0.15, 8), rtM = cl(rt[2], 0.15, 7), rtH = cl(rt[3], 0.1, 5),
-             pre = cl(mfp / 0.343, 2, 90), size = cl(mfp / 16, 0.2, 2.2),
-             cut = ctx.cave and 8100 or 12000,
-             wet = cl(0.55 + 0.45 * math.log(1 + rt[2] / 0.5, 2), 0.5, 1.8),
+    local rtM, size = cl(rt[2], 0.15, 7), cl(mfp / 16, 0.2, 2.2)
+    local rc = M.room_rc(V, rtM)
+    local wet = M.room_phys() and M.room_wet(rtM, size, rc) or cl(0.55 + 0.45 * math.log(1 + rt[2] / 0.5, 2), 0.5, 1.8)
+    return { rtL = cl(rt[1], 0.15, 8), rtM = rtM, rtH = cl(rt[3], 0.1, 5),
+             pre = cl(mfp / 0.343, 2, 90), size = size,
+             cut = ctx.cave and 8100 or 12000, wet = wet, rc = rc,
              enclosed = true, H = H, Hest = Hest, area = A, width = sh.width, ceil_mat = M.room_mat(ceil, ctx.cave) }
 end
 -- outdoors: the walls you stand between, by how much sky they hide (closed_eff), and the
@@ -9606,9 +9698,11 @@ M.room_outdoor = function(sh, ctx)
     local fa = ctx.floor_alpha
     local function ground(b) return fa and (1 - 0.5 * fa[b]) or 1 end
     for b = 1, 3 do rt[b] = (0.2 + 1.8 * f * f * sh.refl[b] * g * ground(b)) * air[b] end
-    return { rtL = cl(rt[1], 0.15, 3), rtM = cl(rt[2], 0.15, 3), rtH = cl(rt[3], 0.1, 2.5),
-             pre = cl(d / 0.343, 5, 80), size = cl(2 * d / 16, 0.3, 2.0), cut = 12000,
-             wet = cl(0.3 + 1.0 * f * sh.refl[2] * ground(2), 0.3, 1.3), enclosed = false,
+    local rtM, size = cl(rt[2], 0.15, 3), cl(2 * d / 16, 0.3, 2.0)
+    local rc = M.room_rc(math.max(sh.area, 4) * (sh.top_mean or 4), rtM)
+    local wet = M.room_phys() and M.room_wet(rtM, size, rc) or cl(0.3 + 1.0 * f * sh.refl[2] * ground(2), 0.3, 1.3)
+    return { rtL = cl(rt[1], 0.15, 3), rtM = rtM, rtH = cl(rt[3], 0.1, 2.5),
+             pre = cl(d / 0.343, 5, 80), size = size, cut = 12000, wet = wet, rc = rc, enclosed = false,
              area = sh.area, width = sh.width, closed = sh.closed, closed_eff = sh.closed_eff }
 end
 -- the walls' measured height (m): the upper quarter of the tops round you (pews and tables
@@ -9637,6 +9731,11 @@ M.room_update = function(E, ctx)
     local sh = M.room_shape(E.shape or (enclosed and E.bound or E.free), E.shapemat or E.hitmat, M.ECHO_RANGE, enclosed,
         E.shapetop, E.ear)
     if not sh then return end
+    if enclosed then   -- (fewer than 3 walls round you inside: a level still loading, not a room)
+        local nw = 0
+        for i = 1, #(E.dirs or {}) do if (E.bound[i] or M.ECHO_RANGE) < M.ECHO_RANGE then nw = nw + 1 end end
+        if nw < 3 then return end
+    end
     local Hm, Hn = M.room_height(E)
     local fa = M.floor_alpha(E)
     local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave", hall = ctx == "hall", Hm = Hm,
@@ -9652,7 +9751,7 @@ M.room_update = function(E, ctx)
         M.room_now = R
     else
         local k = 0.1
-        for _, f in ipairs({ "rtL", "rtM", "rtH", "pre", "wet", "H", "area", "width" }) do
+        for _, f in ipairs({ "rtL", "rtM", "rtH", "pre", "wet", "H", "area", "width", "rc" }) do
             if type(a[f]) == "number" and type(R[f]) == "number" then R[f] = R[f] + (a[f] - R[f]) * k
             else R[f] = a[f] end
         end

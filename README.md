@@ -243,18 +243,24 @@ game's gamepad options stays the game's.
   walls and pillars stand. Outdoors the house fronts count by their height: a street
   between tall houses rings, one between garden walls hardly. The floor counts as far as
   it reaches, measured all round you: a carpet runner down a stone nave by its share.
-  Curtains, banners, upholstery and full bookshelves swallow sound. The tail comes from
-  all around you, more from where the walls are. By a house's door street and house
-  blend: from the doorway you hear the room inside ring out, more with the door open.
-  **R** sets how much reverb you hear: off, quiet, normal, strong.
+  Curtains, banners, upholstery and full bookshelves swallow sound. How much of a sound
+  is reverb depends on its distance, as in a real room: the reverb is equally loud all
+  through the room, only the sound itself fades with distance, and beyond the room's
+  critical distance you hear more reverb than sound -- in a cathedral from about 3 m, in
+  a small room from 2 m, in a street from about 6 m, on an open field hardly ever. The
+  tail comes from all around you, more from where the walls are. By a house's door street
+  and house blend: from the doorway you hear the room inside ring out, more with the door
+  open. **R** sets how much reverb you hear: off, quiet, normal (as in a real room),
+  strong.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a
   second after the sound, a far one later and softer, stone clearly, wood less, hedges
   hardly; low things like fences and tables don't. The floor answers too, from below
   (stone clearly, grass, carpet and snow hardly), and in a house or a cave the ceiling
-  from above, later the higher the room. **T** sets the echoes: off, quiet, normal,
-  strong.
+  from above, later the higher the room. Between two parallel walls -- a corridor, a
+  narrow alley -- the echoes run to and fro, ever weaker: a flutter whose rhythm is the
+  way across and back. **T** sets the echoes: off, quiet, normal, strong.
 - **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
   dull and quieter, more so through stone than through wood, and duller still behind
   two walls; low things like fences, tables and hedges don't count, and an open door

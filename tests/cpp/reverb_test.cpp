@@ -270,6 +270,20 @@ int main() {
         check(std::fabs(out[50] - 0.5f) < 1e-4 && std::fabs(out[51] - 0.5f) < 1e-4, "half a sample: split in two", out[50], 0.4999, 0.5001);
     }
 
+    // 11) the network's energy table (op1rev::energy, for the critical distance main.lua
+    //     works out) against the network itself: on its points and between them
+    {
+        struct { float rt, sz; } pts[] = { { 0.3f, 0.2f }, { 0.6f, 0.2f }, { 4.0f, 0.4f }, { 8.0f, 1.6f }, { 2.0f, 0.8f },
+                                           { 0.65f, 0.2f }, { 4.9f, 0.6f }, { 1.5f, 1.2f }, { 0.5f, 1.24f } };
+        for (auto& q : pts) {
+            g_fdn.configure(room(q.rt * 1.1f, q.rt, q.rt * 0.7f, q.sz, 0, 12000), SR);
+            const double e = total(fdn_ir((int)(SR * std::max(2.0f, q.rt * 2.0f))));
+            const double t = op1rev::energy(q.rt, q.sz);
+            char what[96]; std::snprintf(what, sizeof what, "energy table rt=%.2f size=%.2f (measured/table)", q.rt, q.sz);
+            check(e / t > 0.88 && e / t < 1.12, what, e / t, 0.88, 1.12);
+        }
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

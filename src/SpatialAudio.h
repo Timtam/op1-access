@@ -34,9 +34,14 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
 // lines), an output lowpass (Hz, 0 = none), the level wet (0..4; 1.0 = as loud as the fixed
 // reverb before) and takes weight (0..1) of the input. Decay, pre-delay and lowpass change
 // live; a new size sets a fresh network up and hands over in 80 ms while the old tail rings
-// out. Out-of-range values are clamped.
+// out. Out-of-range values are clamped. flat (>= 0.5): every source sends the same to the
+// reverb, whatever its distance -- wet then is the room's own level (main.lua sets it by
+// the critical distance); else the send rises with the distance (the first versions).
 void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut,
-                float wet, float weight);
+                float wet, float weight, float flat);
+// The reverb's energy for a unit impulse at wet 1 (REV_CAL included) with this mid decay and
+// size: main.lua's critical distance sets the level from it.
+float SA_RoomEnergy(float rtMid, float size);
 // The first version's call: room 0 alone (rtMid between the two), room 1 off.
 void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet);
 
@@ -47,7 +52,7 @@ void SA_SetRoomWalls(float front, float right, float back, float left);
 void SA_SetRoomTilt(float tilt);
 
 // The walls around the listener (2026-11-29): early reflection `i` (0..SA_EchoCount()-1:
-// 0-15 around, 16 the floor, 17 the ceiling) comes from the world direction (dirX, dirY,
+// 0-15 around, 16 the floor, 17 the ceiling, 18-25 flutter) comes from the world direction (dirX, dirY,
 // dirZ) delayMs after each sound's direct sound (there and back), at gain (0..2; 0 =
 // none), lowpassed at cutoffHz (its material). Every sound feeds the echoes; delays glide.
 void SA_SetEcho(int i, float dirX, float dirY, float dirZ, float delayMs, float gain, float cutoffHz);

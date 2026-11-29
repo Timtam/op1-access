@@ -877,12 +877,18 @@ int l_audio_set_echo(lua_State* L) {
                (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7));
     return 0;
 }
-// AudioSetRoom(r, rtLow, rtMid, rtHigh, preDelayMs, size, hiCut, wet, weight): a room (SA_SetRoom)
+// AudioSetRoom(r, rtLow, rtMid, rtHigh, preDelayMs, size, hiCut, wet, weight [, flat]): a
+// room (SA_SetRoom)
 int l_audio_set_room(lua_State* L) {
     SA_SetRoom((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
                (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7), (float)arg_num(L, 8),
-               (float)arg_num(L, 9));
+               (float)arg_num(L, 9), lua_isnumber(L, 10) ? (float)lua_tonumber(L, 10) : 0.0f);
     return 0;
+}
+// AudioRoomEnergy(rtMid, size) -> the reverb's energy for a unit impulse at wet 1
+int l_audio_room_energy(lua_State* L) {
+    lua_pushnumber(L, SA_RoomEnergy((float)arg_num(L, 1), (float)arg_num(L, 2)));
+    return 1;
 }
 // AudioSetRoomWalls(front, right, back, left): where the walls are (SA_SetRoomWalls)
 int l_audio_set_room_walls(lua_State* L) {
@@ -2030,6 +2036,7 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetOcclusion",    l_audio_set_occlusion},
     {"AudioSetEcho",         l_audio_set_echo},
     {"AudioSetRoom",         l_audio_set_room},
+    {"AudioRoomEnergy",      l_audio_room_energy},
     {"AudioSetRoomWalls",    l_audio_set_room_walls},
     {"AudioEchoCount",       l_audio_echo_count},
     {"AudioSetRoomTilt",     l_audio_set_room_tilt},
