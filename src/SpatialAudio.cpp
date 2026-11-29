@@ -95,6 +95,17 @@ struct Source {
     float  occGS = 1.0f, occLf = 14.36f;   // (log2 of the cutoff: smoothed in octaves)
     float  bqZ1 = 0.0f, bqZ2 = 0.0f;
     IPLBinauralEffect effect = nullptr;
+    // AROUND THE CORNER (SA_SetSourcePath, 2026-11-29): a second way to the listener, through
+    // an opening at (altX, altY, altZ), altLen long in all, at altG, lowpassed at altFc (the
+    // bend). Wanted (g_mtx), then smoothed, its own lowpass, HRTF and rear darkening (audio
+    // thread). altG 0 = none.
+    float  altX = 0.0f, altY = 0.0f, altZ = 0.0f, altLen = 0.0f, altG = 0.0f, altFc = 21000.0f;
+    bool   altWarm = false;
+    float  altGS = 0.0f, altLf = 14.36f, altLenS = 0.0f;
+    float  altDirX = 0.0f, altDirY = 0.0f, altDirZ = -1.0f;
+    float  altZ1 = 0.0f, altZ2 = 0.0f, altLpL = 0.0f, altLpR = 0.0f;
+    float  altDryPrev = 0.0f, altDkPrev = 0.0f;
+    IPLBinauralEffect altEffect = nullptr;
 };
 
 Source     g_src[MAX_SOURCES];
@@ -242,6 +253,8 @@ constexpr int ER_LINE = 16384;          // the shared delay line: 341 ms, a powe
 float g_erLine[ER_LINE];                // (zeroed)
 int   g_erPos = 0;
 float g_erIn[FS];                       // this block's input (audio thread)
+float g_mono[FS];                       // a source's cue as made (the way around the corner)
+float g_env[FS];                        // a source's fade per sample in this block
 struct EchoWant { float x, y, delayMs, gain, fc; };
 EchoWant g_erWant[ER_N];                // (g_mtx; zeroed = all off)
 op1rev::EchoTap g_erTap[ER_N];          // (audio thread)
@@ -408,6 +421,7 @@ void render_block() {
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
             bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz, occG, occFc;
+            float altX, altY, altZ, altLen, altG, altFc;
             const float* cueBuf = nullptr; int cueBufLen = 0;     // the source's cue now
             const float* pBuf = nullptr; int pBufLen = 0;         // the cue of the ping playing
             {
@@ -419,6 +433,7 @@ void render_block() {
                 sx = S.x; sy = S.y; sz = S.z;
                 gain = S.gain;
                 occG = S.occG; occFc = S.occFc;
+                altX = S.altX; altY = S.altY; altZ = S.altZ; altLen = S.altLen; altG = S.altG; altFc = S.altFc;
                 lx = g_lx; ly = g_ly; lz = g_lz;
                 if (cueType >= 0 && cueType < NUM_CUES) { cueBuf = g_cueBuf[cueType]; cueBufLen = g_cueLen[cueType]; }
                 if (S.pingCue >= 0 && S.pingCue < NUM_CUES) { pBuf = g_cueBuf[S.pingCue]; pBufLen = g_cueLen[S.pingCue]; }
@@ -429,6 +444,7 @@ void render_block() {
                 S.warm = false; S.cyclePos = -1; S.pingLen = 0; S.pingCue = -1;
                 S.dryPrev = 0.0f; S.sendPrev = 0.0f;
                 S.bqZ1 = 0.0f; S.bqZ2 = 0.0f;
+                S.altWarm = false;
                 continue;
             }
 
@@ -546,6 +562,9 @@ void render_block() {
                 }
             }
             S.phase = std::fmod(ph, TWO_PI);
+            // (the cue as made, for the way around the corner below)
+            const bool altOn = S.altEffect && !lspace && (altG > 0.0f || (S.altWarm && S.altGS > 1e-4f));
+            if (altOn) std::memcpy(g_mono, g_inBuf.data[0], sizeof(g_mono));
 
             // the wall lowpass, on the mono cue before the HRTF (open = 21 kHz: flat to
             // within a fraction of a dB where the cues have their sound)
@@ -590,6 +609,7 @@ void render_block() {
                 const float dryG = d0 + (d1 - d0) * a, sendG = s0 + (s1 - s0) * a, dkn = k0 + (k1 - k0) * a;
                 if (env < target)      { env += step; if (env > target) env = target; }
                 else if (env > target) { env -= step; if (env < target) env = target; }
+                g_env[n] = env;
                 float l = g_outBuf.data[0][n] * env;
                 float r = g_outBuf.data[1][n] * env;
                 g_erIn[n] += g_inBuf.data[0][n] * env * dryG;   // (the echoes: the direct sound, before the HRTF)
@@ -605,6 +625,69 @@ void render_block() {
             S.env = env;
             S.lpL = lpL; S.lpR = lpR;
             S.dryPrev = d1; S.sendPrev = s1; S.dkPrev = k1;
+
+            // AROUND THE CORNER: the same cue a second time, from the opening's direction,
+            // as loud as its longer way (altLen) allows, duller by the bend. Its echoes count;
+            // the reverb already has the sound from the direct part.
+            if (altOn) {
+                const float aLfT = std::log2(altFc > 100.0f ? altFc : 100.0f);
+                const float adx = altX - lx, ady = altY - ly, adz = altZ - lz;
+                IPLVector3 adir = world_delta_to_sa(adx, ady, adz);
+                if (!S.altWarm) {   // a new way: from silence, at once in its place
+                    S.altGS = 0.0f; S.altLf = aLfT; S.altLenS = altLen;
+                    S.altDirX = adir.x; S.altDirY = adir.y; S.altDirZ = adir.z;
+                    S.altZ1 = S.altZ2 = S.altLpL = S.altLpR = 0.0f;
+                    S.altDryPrev = 0.0f; S.altDkPrev = 0.0f;
+                    S.altWarm = true;
+                } else {
+                    S.altLf   += (aLfT - S.altLf) * 0.19f;
+                    S.altLenS += (altLen - S.altLenS) * 0.35f;
+                    S.altDirX += (adir.x - S.altDirX) * 0.41f;
+                    S.altDirY += (adir.y - S.altDirY) * 0.41f;
+                    S.altDirZ += (adir.z - S.altDirZ) * 0.41f;
+                    adir = normalize_or_front(S.altDirX, S.altDirY, S.altDirZ);
+                }
+                S.altGS += (altG - S.altGS) * 0.19f;   // (~100 ms in and out)
+                float* x = g_inBuf.data[0];
+                std::memcpy(x, g_mono, sizeof(g_mono));
+                const LpCoef k = lp_coef(std::exp2(S.altLf));
+                float z1 = S.altZ1, z2 = S.altZ2;
+                for (int n = 0; n < FS; ++n) {
+                    const float in = x[n];
+                    const float y = k.b0 * in + z1;
+                    z1 = k.b1 * in - k.a1 * y + z2;
+                    z2 = k.b2 * in - k.a2 * y;
+                    x[n] = y;
+                }
+                S.altZ1 = z1; S.altZ2 = z2;
+                IPLBinauralEffectParams ap = {};
+                ap.direction     = adir;
+                ap.interpolation = IPL_HRTFINTERPOLATION_BILINEAR;
+                ap.spatialBlend  = 1.0f;
+                ap.hrtf          = g_hrtf;
+                iplBinauralEffectApply(S.altEffect, &ap, &g_inBuf, &g_outBuf);
+                const float aDryT = gain * dist_attenuation(S.altLenS, false, objRange) * S.altGS;
+                const float ad0 = S.altDryPrev, ad1 = aDryT;
+                const float ark = (adir.z > 0.0f ? adir.z : 0.0f) * 0.75f;
+                const float ak0 = S.altDkPrev, ak1 = ark;
+                float aL = S.altLpL, aR = S.altLpR;
+                for (int n = 0; n < FS; ++n) {
+                    const float a = (float)(n + 1) / (float)FS;
+                    const float g = ad0 + (ad1 - ad0) * a, dkn = ak0 + (ak1 - ak0) * a;
+                    float l = g_outBuf.data[0][n] * g_env[n];
+                    float r = g_outBuf.data[1][n] * g_env[n];
+                    g_erIn[n] += x[n] * g_env[n] * g;
+                    aL += 0.12f * (l - aL);
+                    aR += 0.12f * (r - aR);
+                    l = l * (1.0f - dkn) + aL * dkn;
+                    r = r * (1.0f - dkn) + aR * dkn;
+                    mixL[n] += l * g;
+                    mixR[n] += r * g;
+                }
+                S.altLpL = aL; S.altLpR = aR;
+                S.altDryPrev = ad1; S.altDkPrev = ak1;
+                if (altG <= 0.0f && S.altGS <= 1e-4f) S.altWarm = false;   // faded out: gone
+            }
         }
         // one-shot bump (2D, dry): a brief non-looping cue, or a generated thud fallback
         {
@@ -722,6 +805,12 @@ int SA_Init(void) {
             set_status("iplBinauralEffectCreate failed"); SA_Shutdown(); return 0;
         }
     }
+    for (int i = 0; i < MAX_SOURCES; ++i) {   // the ways around corners (a failure: none for it)
+        IPLBinauralEffectSettings es = {};
+        es.hrtf = g_hrtf;
+        if (iplBinauralEffectCreate(g_ctx, &g_audio, &es, &g_src[i].altEffect) != IPL_STATUS_SUCCESS) g_src[i].altEffect = nullptr;
+        g_src[i].altWarm = false;
+    }
     for (int t = 0; t < ER_N; ++t) {   // the echoes' (a failure only costs that echo)
         IPLBinauralEffectSettings es = {};
         es.hrtf = g_hrtf;
@@ -758,6 +847,8 @@ void SA_Shutdown(void) {
         g_src[i].warm = false; g_src[i].cyclePos = -1; g_src[i].pingLen = 0; g_src[i].pingCue = -1;
         g_src[i].dryPrev = 0.0f; g_src[i].sendPrev = 0.0f;
         g_src[i].occG = 1.0f; g_src[i].occFc = 21000.0f; g_src[i].bqZ1 = 0.0f; g_src[i].bqZ2 = 0.0f;
+        if (g_src[i].altEffect) { iplBinauralEffectRelease(&g_src[i].altEffect); g_src[i].altEffect = nullptr; }
+        g_src[i].altG = 0.0f; g_src[i].altWarm = false;
     }
     g_revReady = false;   // a new start sets both rooms up afresh
     for (int t = 0; t < ER_N; ++t) {
@@ -817,6 +908,19 @@ void SA_SetRoomTilt(float tilt) {
     g_tiltWant = tilt;
 }
 
+void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float gain, float cutoffHz) {
+    if (id < 0 || id >= MAX_SOURCES) return;
+    if (!(gain == gain) || gain < 0.0f) gain = 0.0f;
+    if (gain > 1.0f) gain = 1.0f;
+    if (!(pathLen == pathLen) || pathLen < 0.0f) pathLen = 0.0f;
+    if (!(cutoffHz == cutoffHz)) cutoffHz = 21000.0f;
+    if (cutoffHz < 200.0f) cutoffHz = 200.0f; else if (cutoffHz > 21000.0f) cutoffHz = 21000.0f;
+    if (!(x == x) || !(y == y) || !(z == z)) gain = 0.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    Source& S = g_src[id];
+    S.altX = x; S.altY = y; S.altZ = z; S.altLen = pathLen; S.altG = gain; S.altFc = cutoffHz;
+}
+
 void SA_SetOcclusion(int id, float gain, float cutoffHz) {
     if (id < 0 || id >= MAX_SOURCES) return;
     if (!(gain == gain)) gain = 1.0f;
@@ -834,6 +938,7 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     if (!active) {   // a freed slot starts open: the next object in it is no wall's
         g_src[id].occG = 1.0f;
         g_src[id].occFc = 21000.0f;
+        g_src[id].altG = 0.0f;   // (nor goes round a corner)
     }
     g_src[id].active = (active != 0);
     g_src[id].listenerSpace = false;

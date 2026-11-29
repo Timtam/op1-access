@@ -887,6 +887,12 @@ int l_audio_set_room_tilt(lua_State* L) {
     SA_SetRoomTilt((float)arg_num(L, 1));
     return 0;
 }
+// AudioSetSourcePath(id, x, y, z, pathLen, gain, cutoffHz): a sound's way around a corner
+int l_audio_set_source_path(lua_State* L) {
+    SA_SetSourcePath((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
+                     (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7));
+    return 0;
+}
 int l_audio_load_cue(lua_State* L) {
     lua_pushboolean(L, SA_LoadCue((int)arg_int(L, 1), arg_str(L, 2)));
     return 1;
@@ -1914,6 +1920,7 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetEcho",         l_audio_set_echo},
     {"AudioEchoCount",       l_audio_echo_count},
     {"AudioSetRoomTilt",     l_audio_set_room_tilt},
+    {"AudioSetSourcePath",   l_audio_set_source_path},
     {"AudioLoadCue",         l_audio_load_cue},
     {"AudioPlayCue",         l_audio_play_cue},
     {"HoldKeys",             l_hold_keys},

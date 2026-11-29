@@ -16,6 +16,10 @@ turns that section into the next version and uses it as the release notes.
   quieter: stone muffles more than wood, and two walls more than one. Fences, tables and
   hedges don't count, and an open door lets the sound through. A sound never goes silent.
   **Shift + R** turns the muffling off and on.
+- Sounds come round corners. When a wall hides a sound and there is a way round it
+  nearby, past the wall's end or through an opening, the sound also comes from there:
+  quieter for the longer way, duller the sharper it bends. Its part through the wall
+  gets quieter. So you hear which way leads to it.
 - You hear the walls around you by their echoes. Every radar sound echoes off the walls
   near you at head height, each echo from its wall's direction: a wall right beside you
   answers within a few thousandths of a second, a far one later and softer. Stone

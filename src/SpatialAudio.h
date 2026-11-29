@@ -45,6 +45,12 @@ int  SA_EchoCount(void);
 // More of the reverb's tail from one side (-1 left .. +1 right): where the walls are.
 void SA_SetRoomTilt(float tilt);
 
+// Source `id` also reaches the listener around a corner (2026-11-29): through the opening
+// at world (x, y, z), pathLen long in all (its loudness: the distance law over that), at
+// gain (0..1; 0 = no such way) and lowpassed at cutoffHz (the bend). Rendered as a second
+// HRTF voice of the same pings, eased in and out; off again when the source is.
+void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float gain, float cutoffHz);
+
 // An obstacle between source `id` and the listener (2026-11-29): its direct sound scaled
 // by gain (0.05..1) and lowpassed at cutoffHz (200..21000; 21000 = open), both eased over
 // ~100 ms. Its reverb send stays. Open again when the source is switched off.

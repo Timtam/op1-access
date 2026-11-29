@@ -8768,17 +8768,124 @@ M.occ_trace = function(px, py, pz, o)
     return walls, mat
 end
 M.occ_reset = function() M.occ_state.by = {} end
--- an object that got a slot again: its last known walls at once
+
+-- AROUND THE CORNER (user 2026-11-29, stage 4): a sound behind a wall also comes the way
+-- sound really takes, round the wall's end or through an opening -- from that direction,
+-- as much quieter as the way is longer, and duller the sharper it bends -- while its part
+-- through the wall gets quieter (PORTAL_DIRECT). The opening: a point you can see -- on the
+-- echo ring's rays, short of their walls (M.echo.free) -- from which the object is free
+-- (the two rays of the walls test); of those the one with the shortest way you -> point ->
+-- object, the candidates sorted by that length and tried in order (PORTAL_TRIES at most).
+-- The candidates: first where the free distance jumps between two neighbouring rays -- a
+-- wall ends there, or a door opens -- just past the shorter ray's wall on the longer ray;
+-- then points along the rays, but not on those that run into the hiding wall itself
+-- (within 35 degrees of the object, blocked before it: in front of that wall nothing helps).
+-- The last way found gets a 10 % head start, so it doesn't flip between two near equals.
+-- Only for sounds within PORTAL_RANGE (the farther ones are quiet anyway), PORTAL_PER_TICK
+-- searches per pump. A way that needs two bends isn't found: then only the muffled part.
+M.PORTAL_FRACS = { 0.3, 0.6, 0.9 }
+M.PORTAL_REACH, M.PORTAL_TRIES, M.PORTAL_RANGE, M.PORTAL_PER_TICK = 1500, 8, 1200, 3
+M.PORTAL_G, M.PORTAL_FC, M.PORTAL_DIRECT = 0.85, 9000, 0.6
+-- is the way from (sx, sy) to the object free? (low things don't count, as for the walls)
+M.portal_free = function(sx, sy, pz, o)
+    local dx, dy = o.x - sx, o.y - sy
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < 1 then return true end
+    local ex, ey = o.x - dx / d * M.OCC_SHORT, o.y - dy / d * M.OCC_SHORT
+    local oz = o.z or pz
+    local hz = math.max(pz, oz) + M.OCC_HIGH
+    local okh, hith = M.occ_ray(sx, sy, hz, ex, ey, hz, false)
+    if okh and not hith then return true end
+    local okl, hitl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
+    return okl and not hitl
+end
+-- you at (px, py, pz), the object o = { x, y, z }, prev = the last way -> { x, y, cost
+-- (the whole way), extra (longer than straight), bend (radians) } or nil
+M.portal_find = function(px, py, pz, o, prev)
+    local E = M.echo
+    if not (E.free and E.dirs and E.ringx) then return nil end
+    if math.abs(E.ringx - px) + math.abs(E.ringy - py) > 150 then return nil end   -- (a ring from elsewhere)
+    local cands = {}
+    local function add(cx, cy, head)
+        local a = math.sqrt((cx - px) ^ 2 + (cy - py) ^ 2)
+        local b = math.sqrt((o.x - cx) ^ 2 + (o.y - cy) ^ 2)
+        if a > 40 and b > M.OCC_SHORT + 20 then
+            cands[#cands + 1] = { x = cx, y = cy, a = a, b = b, cost = (a + b) * (head or 1) }
+        end
+    end
+    if prev then add(prev.x, prev.y, 0.9) end
+    local n = #E.dirs
+    local direct = math.sqrt((o.x - px) ^ 2 + (o.y - py) ^ 2)
+    if direct < 1 then return nil end
+    local tox, toy = (o.x - px) / direct, (o.y - py) / direct
+    -- where a wall ends: just past the nearer wall, on the farther ray
+    for i = 1, n do
+        local j = i % n + 1
+        local fi, fj = E.free[i] or 0, E.free[j] or 0
+        local short, long = math.min(fi, fj), math.max(fi, fj)
+        if long > short * 1.4 + 80 then
+            local dv = E.dirs[fi > fj and i or j]
+            local r = math.min(short + 80, long - 40, M.PORTAL_REACH)
+            if r > 60 then add(px + dv[1] * r, py + dv[2] * r) end
+            local r2 = math.min(short * 1.6 + 80, long - 40, M.PORTAL_REACH)
+            if r2 > r + 100 then add(px + dv[1] * r2, py + dv[2] * r2) end
+        end
+    end
+    -- along the rays, but not those running into the hiding wall
+    for i, dv in ipairs(E.dirs) do
+        local fr = E.free[i] or 0
+        local toward = dv[1] * tox + dv[2] * toy > 0.82   -- (cos 35 degrees)
+        if not (toward and fr < direct) then
+            local free = math.min(fr, M.PORTAL_REACH)
+            for _, f in ipairs(M.PORTAL_FRACS) do
+                local r = free * f
+                if fr < M.PORTAL_REACH then r = math.min(r, free - 40) end   -- (off the wall)
+                if r > 60 then add(px + dv[1] * r, py + dv[2] * r) end
+            end
+        end
+    end
+    table.sort(cands, function(p, q) return p.cost < q.cost end)
+    for k = 1, math.min(#cands, M.PORTAL_TRIES) do
+        local c = cands[k]
+        if M.portal_free(c.x, c.y, pz, o) then
+            local vx, vy = (c.x - px) / c.a, (c.y - py) / c.a
+            local ux, uy = (o.x - c.x) / c.b, (o.y - c.y) / c.b
+            c.bend = math.acos(math.max(-1, math.min(1, vx * ux + vy * uy)))
+            c.cost = c.a + c.b
+            c.extra = c.cost - direct
+            return c
+        end
+    end
+    return nil
+end
+-- a way -> its gain and lowpass cutoff (a bend of 90 degrees: 0.64, 5850 Hz)
+M.portal_effect = function(way)
+    local b = (way.bend or 0) / math.pi
+    return M.PORTAL_G * (1 - 0.5 * b), M.PORTAL_FC * (1 - 0.7 * b)
+end
+M.portal_send = function(slot, way, pz)
+    if not (shim and shim.AudioSetSourcePath and slot) then return end
+    if way then
+        local g, fc = M.portal_effect(way)
+        pcall(shim.AudioSetSourcePath, slot, way.x, way.y, pz, way.cost, g, fc)
+    else
+        pcall(shim.AudioSetSourcePath, slot, 0, 0, 0, 0, 0, M.OCC_OPEN)
+    end
+end
+
+-- an object that got a slot again: its last known walls (and way round) at once
 M.occ_resend = function(idx, slot)
     local r = M.occ_state.by[idx]
     if not (M.occ_on and r and r.g and shim.AudioSetOcclusion) then return end
     r.slot = slot
     pcall(shim.AudioSetOcclusion, slot, r.g, r.fc)
+    if r.way then M.portal_send(slot, r.way, r.wz) end
 end
 -- all muffled slots open (Shift + R off)
 M.occ_all_open = function()
     for _, r in pairs(M.occ_state.by) do
         if r.slot and shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, r.slot, 1.0, M.OCC_OPEN) end
+        if r.slot and r.way then M.portal_send(r.slot, nil) end
     end
     M.occ_state.by = {}
 end
@@ -8810,6 +8917,7 @@ M.occ_step = function(now, p, px, py, pz, inrange, slotof)
         if not r or now >= r.t then todo[#todo + 1] = { idx = idx, info = info, t = r and r.t or -1 } end
     end
     table.sort(todo, function(a, b) return a.t < b.t end)
+    local budget = M.PORTAL_PER_TICK
     for k = 1, math.min(#todo, M.OCC_PER_TICK) do
         local e = todo[k]
         local okt, walls, mat = pcall(M.occ_trace, px, py, pz, e.info)
@@ -8819,16 +8927,39 @@ M.occ_step = function(now, p, px, py, pz, inrange, slotof)
         if not r then r = {}; O.by[e.idx] = r end
         r.t = now + M.OCC_EVERY + (k % 4) * 0.02   -- (spread over the pumps)
         local slot = slotof[e.idx]
+        local dist = math.sqrt((e.info.x - px) ^ 2 + (e.info.y - py) ^ 2)
+        -- the way round a hidden sound (kept from the last search when this pump has none left)
+        local way = r.way
+        if walls == 0 or dist > M.PORTAL_RANGE or not shim.AudioSetSourcePath then
+            way = nil
+        elseif budget > 0 then
+            budget = budget - 1
+            local okp, w = pcall(M.portal_find, px, py, pz, e.info, r.way)
+            way = okp and w or nil
+        end
+        if way then g = g * M.PORTAL_DIRECT end   -- (through the wall: quieter when there is a way round)
         if slot and (r.g ~= g or r.fc ~= fc or r.slot ~= slot) then
             pcall(shim.AudioSetOcclusion, slot, g, fc)
             if r.walls ~= walls or r.mat ~= mat then
-                M.occ_log(string.format("OCCL %s at %.0f: %s", e.info.cat or "?",
-                    math.sqrt((e.info.x - px) ^ 2 + (e.info.y - py) ^ 2),
+                M.occ_log(string.format("OCCL %s at %.0f: %s", e.info.cat or "?", dist,
                     walls == 0 and "open" or string.format("%d wall%s, %s (gain %.2f, %d Hz)", walls,
                         walls > 1 and "s" or "", tostring(mat), g, fc)))
             end
         end
-        r.g, r.fc, r.slot, r.walls, r.mat = g, fc, slot, walls, mat
+        -- the way to the shim when it comes, goes, moves by 40 or more, or the slot changed
+        local changed = (way == nil) ~= (r.way == nil) or r.slot ~= slot
+            or (way and r.way and (math.abs(way.x - r.way.x) + math.abs(way.y - r.way.y) > 40
+                or math.abs(way.cost - r.way.cost) > 40))
+        if slot and changed then
+            M.portal_send(slot, way, pz)
+            if way then
+                M.occ_log(string.format("PORTAL %s at %.0f: round by (%.0f,%.0f), %.0f longer, bend %.0f deg",
+                    e.info.cat or "?", dist, way.x, way.y, way.extra or 0, math.deg(way.bend or 0)))
+            elseif r.way then
+                M.occ_log(string.format("PORTAL %s at %.0f: no way round", e.info.cat or "?", dist))
+            end
+        end
+        r.g, r.fc, r.slot, r.walls, r.mat, r.way, r.wz = g, fc, slot, walls, mat, way, pz
     end
 end
 
@@ -8896,6 +9027,8 @@ M.echo_step = function(now, p, px, py, pz)
     local s = M.ECHO_STRENGTH[M.echo_strength] or 1
     local z = pz + M.ECHO_HEAD
     local right, left, csum, parts = 0, 0, 0, {}
+    -- (how far each way is free, from here: M.portal_find looks for openings on these)
+    E.free, E.ringx, E.ringy = E.free or {}, px, py
     for i, dv in ipairs(E.dirs) do
         local dx, dy = dv[1], dv[2]
         local sx, sy = px + dx * M.ECHO_START, py + dy * M.ECHO_START
@@ -8907,8 +9040,10 @@ M.echo_step = function(now, p, px, py, pz)
             ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
         end
         local delay, gain, fc = 0, 0, 12000
+        E.free[i] = M.ECHO_RANGE
         if ok and hit and type(dist) == "number" then
             local d = dist + M.ECHO_START
+            E.free[i] = d
             -- (the ray is level: the dot with the 3D normal; a slope answers weaker, up)
             local cosi = 0.7
             if type(nx) == "number" and type(ny) == "number" then cosi = math.min(1, math.abs(dx * nx + dy * ny)) end
@@ -12810,6 +12945,7 @@ NV.guide_begin = function(pts, label)
     M.guide_on = true
     -- (its slot may have held an object behind a wall: the route's next point is in sight)
     if shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, M.GUIDE_SLOT, 1.0, M.OCC_OPEN or 21000) end
+    if shim and shim.AudioSetSourcePath then pcall(shim.AudioSetSourcePath, M.GUIDE_SLOT, 0, 0, 0, 0, 0, 21000) end
     log(string.format("GUIDE start %s wps=%d total=%d cat=%s", tostring(label), #pts, math.floor(total), tostring(cat)))
     speak(trf("Guiding, %s, total %d", label, math.floor(total + 0.5)))
 end

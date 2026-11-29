@@ -57,7 +57,7 @@ end
 
 local function setup(opts)
     opts = opts or {}
-    local said, binds, reverb, occl, logs, echoes, tilts = {}, {}, {}, {}, {}, {}, {}
+    local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
@@ -94,6 +94,10 @@ local function setup(opts)
         AudioSetEcho = function(i, dx, dy, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, delay = delay, gain = gain, fc = fc } end,
         AudioEchoCount = function() return 16 end,
         AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
+        AudioSetSourcePath = function(slot, x, y, z, len, g, fc)
+            paths[slot] = { x = x, y = y, z = z, len = len, g = g, fc = fc }
+            paths.n = (paths.n or 0) + 1
+        end,
     }
     local env = setmetatable({
         speak = function(t) said[#said + 1] = t end,
@@ -131,7 +135,7 @@ local function setup(opts)
     chunk()
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
-        echoes = echoes, tilts = tilts,
+        echoes = echoes, tilts = tilts, paths = paths,
         set_clock = function(t) clock = t end, opts = opts,
         traces = function() return traces end,
     }
@@ -484,6 +488,65 @@ test("the tail's level follows how closed in you are", function()
     M.echo_wetmul = 1.25
     M.env_step(101, 0, 0, 0)
     assert(near(T.reverb[2][6], 0.9 * 1.25), "enclosed: louder tail")
+end)
+
+-- ---------------------------------------------------------------- around the corner
+-- a short wall between you (0, 0) and the object (1000, 0): its ends at y -300 and 300
+local SHORT = { 500, 520, -300, 300, 0, 600, mesh = "Stone_Wall" }
+test("a way round the end of a wall", function()
+    local T = setup()
+    WORLD = { SHORT }
+    ring(T)
+    local o = { x = 1000, y = 0, z = 0 }
+    local way = T.M.portal_find(0, 0, 82, o)
+    assert(way, "found")
+    assert(math.abs(way.y) > 300 and way.x > 300 and way.x < 700, string.format("past the end: (%.0f,%.0f)", way.x, way.y))
+    assert(way.extra > 0 and way.extra < 600, "a bit longer: " .. way.extra)
+    local deg = math.deg(way.bend)
+    assert(deg > 50 and deg < 110, "bent: " .. deg)
+    local g, fc = T.M.portal_effect(way)
+    assert(g < 0.85 and g > 0.5 and fc < 9000 and fc > 4000, string.format("%.2f %.0f", g, fc))
+    -- asked again with that way: the same, not its mirror on the other end
+    local again = T.M.portal_find(0, 0, 82, o, way)
+    assert(again and near(again.x, way.x) and near(again.y, way.y), "kept")
+    -- a wall with no end in reach: no way round
+    WORLD = { { 500, 520, -3000, 3000, 0, 600, mesh = "Stone_Wall" } }
+    ring(T)
+    assert(T.M.portal_find(0, 0, 82, o) == nil, "none")
+    -- a ring from somewhere else: no guess
+    WORLD = { SHORT }
+    ring(T, 0, 0)
+    assert(T.M.portal_find(400, 0, 82, o) == nil, "the ring is 400 away")
+end)
+
+test("occ_step: the way round sounds, the part through the wall gets quieter", function()
+    local T = setup()
+    local M = T.M
+    local p = { GetAddress = function() return 0x7000 end }
+    WORLD = { SHORT }
+    ring(T)
+    local inrange, slotof = { [1] = { x = 1000, y = 0, z = 0, cat = "chest" } }, { [1] = 4 }
+    M.occ_step(100, p, 0, 0, 82, inrange, slotof)
+    local w = T.paths[4]
+    assert(w and w.g > 0.5 and math.abs(w.y) > 300 and w.len > 1000, "the way sent")
+    assert(near(T.occl[#T.occl].g, 0.5 * 0.6), "through the wall: " .. T.occl[#T.occl].g)
+    -- back in range in another slot: the way along with the walls
+    M.occ_resend(1, 7)
+    assert(T.paths[7] and T.paths[7].g == w.g, "resent")
+    -- the wall gone: open, no way
+    WORLD = {}
+    ring(T)
+    M.occ_step(101, p, 0, 0, 82, inrange, slotof)
+    assert(T.paths[4].g == 0, "no way any more")
+    assert(T.occl[#T.occl].g == 1, "open")
+    -- far sounds get none
+    WORLD = { SHORT }
+    ring(T)
+    M.occ_reset()
+    local far = { [1] = { x = 1500, y = 0, z = 0, cat = "exit" } }
+    local n = T.paths.n
+    M.occ_step(102, p, 0, 0, 82, far, { [1] = 2 })
+    assert(T.paths[2] == nil or T.paths[2].g == 0, "beyond PORTAL_RANGE")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

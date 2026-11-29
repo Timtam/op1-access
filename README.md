@@ -249,6 +249,12 @@ game's gamepad options stays the game's.
   lets the sound through. So a muffled sound means you can't walk straight to it. It
   never goes silent. **Shift + R** turns the muffling off and on. R, Shift + R and T are
   kept in `Mods\OP1Access\settings.txt`, also over updates.
+- **Sounds come round corners.** If there is a way round the wall nearby, past its end
+  or through an opening, a hidden sound also comes from there, as real sound does: from
+  the opening's direction, quieter for the longer way and duller the sharper it bends,
+  while its part through the wall gets quieter. So you hear which way leads to it. This
+  works for sounds within about 12 m and for one bend; the muffling switch (Shift + R)
+  turns it off too.
 - **O**, the game's key for its radar, turns the object and wall sounds off and on with
   the minimap (“Radar off”). The game keeps this in the save game, so it stays after a
   restart once the game has saved (an autosave on entering another area is enough).
