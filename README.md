@@ -236,10 +236,13 @@ game's gamepad options stays the game's.
   works out the reverb as a real room of that size would ring: a small house about half
   a second, a big hall two, a cathedral several seconds with its lows ringing longest
   and the highs dying first, a cave chamber about as long as the game's own cave reverb,
-  a narrow tunnel less; outdoors an alley or a street answers, an open field hardly. The
-  tail comes from all around you, more from where the walls are. By a house's door
-  street and house blend: from the doorway you hear the room inside ring out, more with
-  the door open. **R** sets how much reverb you hear: off, quiet, normal, strong.
+  a narrow tunnel less; outdoors an alley or a street answers, an open field hardly.
+  Pews, cupboards and stalls don't make a room small: a second ring of rays above your
+  head measures it past them. The great halls the game builds as levels of their own,
+  the cathedrals (such as Heiligenbrück's) and palaces, ring as halls. The tail comes
+  from all around you, more from where the walls are. By a house's door street and house
+  blend: from the doorway you hear the room inside ring out, more with the door open.
+  **R** sets how much reverb you hear: off, quiet, normal, strong.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a

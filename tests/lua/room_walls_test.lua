@@ -709,5 +709,61 @@ test("the floor answers from below, a ceiling only indoors", function()
     assert(T.echoes[16].gain < f.gain, "grass answers less than stone")
 end)
 
+test("a hall level: the context by its name; a house inside it, a flagged cave stay", function()
+    local M = setup().M
+    assert(M.room_ctx({ id = 64, kind = 0, name = "T_River_L_C" }, false) == "hall", "Heiligenbrueck's cathedral: a hall")
+    assert(M.room_ctx({ id = 62, kind = 0, name = "T_River_L_A" }, false) == "out", "the town's streets: outdoors")
+    assert(M.room_ctx({ id = 64, kind = 0, name = "T_River_L_C" }, true) == "house", "a room inside the hall: a house")
+    assert(M.room_ctx({ id = 132, kind = 0, name = "T_Sea_L_C", reverb = true }, false) == "cave", "the game's reverb flag first")
+end)
+
+test("a hall with pews: the high ring finds its walls, it rings like a cathedral", function()
+    local T = setup()
+    local M = T.M
+    -- a nave 30 x 18 m of stone, 15 m high; pews 1.7 m high 1.5 m on both sides of you
+    local w = room_walls(-1500, 1500, -900, 900, 1500, "ObjMD_Daiseido_Wall_B")
+    w[#w + 1] = { -1200, 1200, 150, 200, 0, 170, mesh = "ObpMD_Co_Bench_A" }
+    w[#w + 1] = { -1200, 1200, -200, -150, 0, 170, mesh = "ObpMD_Co_Bench_A" }
+    WORLD = w
+    local function hall(name)
+        M.env.inhouse = false
+        M.env.lv = { id = 64, kind = 0, name = name }
+        M.echo.floor = "stone"
+        M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return M.room_now
+    end
+    local h = hall("T_River_L_C")
+    print(string.format("  hall %.2f/%.2f/%.2f s, %.0f m2, %.1f m wide, %.1f m high, pre %.0f ms, wet %.2f",
+        h.rtL, h.rtM, h.rtH, h.area, h.width, h.H, h.pre, h.wet))
+    assert(h.ctx == "hall" and h.enclosed, "a hall: enclosed")
+    assert(h.width > 15 and h.area > 400, "the walls, not the pews: " .. h.width .. " m wide")
+    assert(h.rtM > 3 and h.rtM < 7 and h.rtL > h.rtM and h.rtH < h.rtM, "rings like a cathedral: " .. h.rtM)
+    assert(h.H > 10 and h.ceil_mat == "stone", "a high stone vault")
+    -- the echoes stay at head height: the pew beside you answers
+    assert(math.abs(T.echoes[4].delay - 2 * 150 / 34.3) < 0.05, "the pew's echo: " .. T.echoes[4].delay)
+    -- the same place as a town (no hall): measured as wide, but under the sky
+    local o = hall("T_River_L_A")
+    assert(o.ctx == "out" and o.width > 15 and o.rtM < 0.6 * h.rtM, string.format("outdoors the same walls ring less: %.2f s", o.rtM))
+    -- a carpet runner under you damps a hall only a little
+    M.echo.floor = "carpet"
+    local hc = hall("T_River_L_C")
+    assert(hc.rtM > 0.7 * h.rtM, "carpet under you: " .. hc.rtM)
+end)
+
+test("the high ring: a garden wall under the open sky stays a wall", function()
+    local T = setup()
+    local M = T.M
+    WORLD = { { -2000, 2000, 300, 320, 0, 200, mesh = "Stone_Wall" },        -- 2 m high, 3 m to the right
+              { -2000, 2000, 1500, 1520, 0, 900, mesh = "Stone_Wall" } }     -- a house wall 15 m off, behind it
+    M.env.inhouse = false
+    M.env.lv = { id = 40, kind = 0 }
+    for _ = 1, 8 do ring(T) end
+    assert(math.abs(M.echo.shape[5] - 1500) < 30, "beyond a low wall the high ring's wall: " .. M.echo.shape[5])
+    WORLD = { { -2000, 2000, 300, 320, 0, 200, mesh = "Stone_Wall" } }       -- nothing behind it
+    for _ = 1, 8 do ring(T) end
+    assert(math.abs(M.echo.shape[5] - 300) < 30, "open above it: the low wall stands: " .. M.echo.shape[5])
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

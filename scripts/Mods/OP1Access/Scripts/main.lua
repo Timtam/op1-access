@@ -9086,6 +9086,12 @@ end
 -- strong.
 M.ECHO_EVERY, M.ECHO_RANGE, M.ECHO_HEAD, M.ECHO_START = 0.1, 4000, 70, 10
 M.ECHO_LEVEL = 0.3
+-- THE HIGH RING (2026-11-29: in Heiligenbrueck's cathedral the head-height ring met pews and
+-- pillars 2-3 m away and measured a 3.5 m wide corridor; 2.5 m higher it met the hall's
+-- walls, 16 m apart): the same rays 250 over your capsule's center (~3.3 m over the floor),
+-- four a ring, for the room's shape only. Its wall counts where it lies ECHO_PAST beyond the
+-- low ring's; open there, the low ring's wall stands (a garden wall under the open sky).
+M.ECHO_HIGH, M.ECHO_HIGH_PER, M.ECHO_PAST = 250, 4, 150
 M.ECHO_MAT = {   -- reflection, lowpass (Hz)
     stone = { r = 0.9,  fc = 12000 },
     wall  = { r = 0.8,  fc = 9000 },
@@ -9123,6 +9129,26 @@ M.floor_step = function(px, py, pz)
         E.floor, E.floor_name = mat, name
         log(string.format("FLOOR %s (%s), %.0f below you", tostring(mat), tostring(name), dist))
     end
+end
+-- one ray of the high ring at height z: -> the wall's distance (or false: none), material.
+-- Enclosed (house, cave, hall) the invisible walls count as well, and the house's room box.
+M.echo_high_ray = function(sx, sy, ex, ey, z, enclosed, bx)
+    local ok, hit, dist, mc, mn, ac, an
+    if shim.TraceHit then
+        ok, hit, dist, mc, mn, ac, an = M.trace_hit(sx, sy, z, ex, ey, z)
+    else
+        ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
+    end
+    local d, mat
+    if ok and hit and type(dist) == "number" then d, mat = dist + M.ECHO_START, M.occ_material(mc, mn, ac, an) end
+    if enclosed then
+        local ok1, hit1, d1 = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, 1)
+        if ok1 and hit1 and type(d1) == "number" and (not d or d > d1 + M.ECHO_START + 50) then
+            d, mat = d1 + M.ECHO_START, "wall"
+        end
+    end
+    if bx and (not d or d > bx) then d, mat = bx, "wall" end
+    return d or false, mat
 end
 -- the ring: n directions in the world's plane, the first straight up the screen (+X),
 -- then clockwise toward the right (+Y)
@@ -9162,6 +9188,11 @@ M.echo_step = function(now, p, px, py, pz)
     -- isn't a hall)
     E.free, E.bound, E.hitmat, E.ringx, E.ringy = E.free or {}, E.bound or {}, E.hitmat or {}, px, py
     local hbox = (ctx == "house") and M.env.home_box or nil
+    -- (the high ring, for the room's shape: four of its rays a ring, the whole every 0.4 s;
+    -- anew in a new place)
+    local hkey = ctx .. ":" .. tostring(M.env.lv and M.env.lv.id)
+    if E.high_key ~= hkey then E.high_key, E.high, E.highmat = hkey, {}, {} end
+    local hfirst = (E.nring * M.ECHO_HIGH_PER) % #E.dirs
     for i, dv in ipairs(E.dirs) do
         local dx, dy = dv[1], dv[2]
         local sx, sy = px + dx * M.ECHO_START, py + dy * M.ECHO_START
@@ -9209,6 +9240,17 @@ M.echo_step = function(now, p, px, py, pz)
         side[3], sidew[3] = side[3] + c * math.max(0, -dx), sidew[3] + math.max(0, -dx)
         side[4], sidew[4] = side[4] + c * math.max(0, -dy), sidew[4] + math.max(0, -dy)
         M.echo_send(i, dx, dy, 0, delay, gain, fc)
+        if (i - 1 - hfirst) % #E.dirs < M.ECHO_HIGH_PER then
+            E.high[i], E.highmat[i] = M.echo_high_ray(sx, sy, ex, ey, pz + M.ECHO_HIGH, enclosed, bx)
+        end
+    end
+    -- the room's shape: per direction the wall of the head-height ring, or the high ring's
+    -- when that finds one well beyond it (pews, cupboards, a market stall in front of a wall)
+    E.shape, E.shapemat = E.shape or {}, E.shapemat or {}
+    for i = 1, #E.dirs do
+        local d, h = E.bound[i], E.high[i]
+        if h and d < M.ECHO_RANGE and h > d + M.ECHO_PAST then E.shape[i], E.shapemat[i] = h, E.highmat[i]
+        else E.shape[i], E.shapemat[i] = d, E.hitmat[i] end
     end
     -- the room's acoustics from this ring (smoothed), then the floor's and ceiling's echoes
     pcall(M.room_update, E, ctx)
@@ -9302,14 +9344,26 @@ M.ROOM_ALPHA = {   -- effective absorption: lows (~125-250 Hz), mids (~500-1000)
     snow   = { 0.45, 0.75, 0.90 },
     open   = { 1.0, 1.0, 1.0 },
 }
-M.ROOM_CLUTTER = { house = { 0.15, 0.22, 0.28 }, cave = { 0.02, 0.03, 0.04 } }   -- per m2 of floor
+-- per m2 of floor: a house's furniture, a hall's pews and people, a cave's rubble
+M.ROOM_CLUTTER = { house = { 0.15, 0.22, 0.28 }, hall = { 0.10, 0.13, 0.15 }, cave = { 0.02, 0.03, 0.04 } }
 M.ROOM_AIR = { 0.0002, 0.0012, 0.008 }   -- 1/m
 M.room_clamp = function(v, lo, hi) return v < lo and lo or (v > hi and hi or v) end
 M.room_mat = function(mat, cave) if cave and mat == "stone" then return "rock" end return mat end
--- the context the measured room belongs to: "house", "cave" or "out"
+-- HALLS: town levels that are one great building inside -- the game flags none of them (no
+-- cave reverb, no house door: you walk in through an exit), and they have no roof, made for
+-- a camera above. Found in the 48 town levels' files (2026-11-29): one exit, light beams
+-- through the windows, no trees or water, and their meshes: the cathedral (Daiseido_Wall,
+-- _Pillar, pews) in T_River_L_C (Heiligenbrueck), T_Sea_M_C and T_Snow_L_C, the palaces
+-- (Plain_Catsle_*, Desert_Palace_*) in T_Plain_L_C (Atlasdamm) and T_Desert_L_B. Their
+-- collision rebuilt (scripts/level-collision.py) closes the ring all round 3 m over the
+-- floor. Not here: the coliseum room, the auction room and the theater carry the game's
+-- reverb flag (a cave); a big room with barrels and bottles (T_Desert_M_B) is no hall.
+M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plain_L_C = true, T_Desert_L_B = true }
+-- the context the measured room belongs to: "house", "hall", "cave" or "out"
 M.room_ctx = function(lv, inhouse)
     if inhouse then return "house" end
     if lv and lv.reverb then return "cave" end
+    if lv and M.ROOM_HALLS[lv.name] then return "hall" end
     return "out"
 end
 -- the ring -> the room's shape: area (m2), width (m), walls = { material = length (m) },
@@ -9375,13 +9429,19 @@ M.room_enclosed = function(sh, ctx)
     local function add(area, a) S = S + area; for b = 1, 3 do Ab[b] = Ab[b] + area * a[b] end end
     local cm, clen = "wall", -1
     for m, len in pairs(sh.walls) do if len > clen then cm, clen = m, len end end
-    add(A, alpha(ctx.floor or (ctx.cave and "rock" or "wood")))   -- the floor
+    if ctx.hall then   -- (a hall's floor: mostly stone, what is under you -- a carpet runner -- a quarter)
+        local fa, st = alpha(ctx.floor or "stone"), alpha("stone")
+        add(A, { 0.75 * st[1] + 0.25 * fa[1], 0.75 * st[2] + 0.25 * fa[2], 0.75 * st[3] + 0.25 * fa[3] })
+    else
+        add(A, alpha(ctx.floor or (ctx.cave and "rock" or "wood")))   -- the floor
+    end
     local ceil = cm
-    if not ctx.cave and cm ~= "stone" then ceil = "wood" end      -- (a house: wooden beams)
+    if ctx.hall then ceil = (cm == "wood") and "wood" or "stone"   -- (a hall: a vault, or a wooden roof)
+    elseif not ctx.cave and cm ~= "stone" then ceil = "wood" end   -- (a house: wooden beams)
     add(A, alpha(ceil))                                            -- the ceiling
     for m, len in pairs(sh.walls) do add(len * H, alpha(m)) end
     if (sh.open or 0) > 0 then add(sh.open * H, M.ROOM_ALPHA.open) end
-    local clut = M.ROOM_CLUTTER[ctx.cave and "cave" or "house"]
+    local clut = M.ROOM_CLUTTER[ctx.cave and "cave" or (ctx.hall and "hall" or "house")]
     for b = 1, 3 do Ab[b] = Ab[b] + A * clut[b] end
     local rt = {}
     for b = 1, 3 do
@@ -9418,9 +9478,9 @@ end
 M.room_update = function(E, ctx)
     local lv = M.env.lv
     local enclosed = ctx ~= "out"
-    local sh = M.room_shape(enclosed and E.bound or E.free, E.hitmat, M.ECHO_RANGE, enclosed)
+    local sh = M.room_shape(E.shape or (enclosed and E.bound or E.free), E.shapemat or E.hitmat, M.ECHO_RANGE, enclosed)
     if not sh then return end
-    local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave" })
+    local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave", hall = ctx == "hall" })
         or M.room_outdoor(sh, { floor = E.floor })
     local key = ctx .. ":" .. tostring(lv and lv.id)
     local R = M.room_now
