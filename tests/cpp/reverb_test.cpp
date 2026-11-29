@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <vector>
 #include "../../src/Reverb.h"
+#include "../../src/RadarLaw.h"
 
 static const float SR = 48000.0f;
 static int g_fail = 0;
@@ -282,6 +283,28 @@ int main() {
             char what[96]; std::snprintf(what, sizeof what, "energy table rt=%.2f size=%.2f (measured/table)", q.rt, q.sz);
             check(e / t > 0.88 && e / t < 1.12, what, e / t, 0.88, 1.12);
         }
+    }
+
+    // 12) the radar's distance law (RadarLaw.h): 9 dB per doubling for objects, the edge fade,
+    //     the ping cycle the same factor slower per doubling
+    {
+        auto db = [](float g) { return 20.0 * std::log10(g > 1e-9f ? g : 1e-9f); };
+        check(std::fabs(db(radar::law(150, false, 9.0f))) < 0.01, "objects: 0 dB at 1.5 m", db(radar::law(150, false, 9.0f)), -0.01, 0.01);
+        check(std::fabs(db(radar::law(300, false, 9.0f)) + 9.0) < 0.05, "  -9 dB at 3 m", db(radar::law(300, false, 9.0f)), -9.05, -8.95);
+        check(std::fabs(db(radar::law(1200, false, 9.0f)) + 27.0) < 0.1, "  -27 dB at 12 m", db(radar::law(1200, false, 9.0f)), -27.1, -26.9);
+        check(radar::law(50, false, 9.0f) == 1.0f, "  full closer than 1.5 m", radar::law(50, false, 9.0f), 1.0, 1.0);
+        check(std::fabs(radar::law(160, true, 6.0206f) - 0.5f) < 1e-3, "walls: 6 dB per doubling as before (160 = -6 dB)", radar::law(160, true, 6.0206f), 0.499, 0.501);
+        check(radar::edge_fade(1800, false, 2500) == 1.0f && radar::edge_fade(2500, false, 2500) == 0.0f &&
+              std::fabs(radar::edge_fade(2187.5f, false, 2500) - 0.5f) < 1e-3, "edge: full to 75 %, half at 87.5 %, silent at the range",
+              radar::edge_fade(2187.5f, false, 2500), 0.499, 0.501);
+        const int FAST = (int)(0.22 * 48000), SLOW = (int)(1.50 * 48000);
+        check(radar::ping_cycle(50, 100, 2500, FAST, SLOW) == FAST && radar::ping_cycle(9000, 100, 2500, FAST, SLOW) == SLOW,
+              "pings: fastest near, slowest at the range", radar::ping_cycle(9000, 100, 2500, FAST, SLOW), SLOW, SLOW);
+        const double r1 = (double)radar::ping_cycle(400, 100, 2500, FAST, SLOW) / radar::ping_cycle(200, 100, 2500, FAST, SLOW);
+        const double r2 = (double)radar::ping_cycle(1600, 100, 2500, FAST, SLOW) / radar::ping_cycle(800, 100, 2500, FAST, SLOW);
+        check(std::fabs(r1 - r2) < 0.01 && r1 > 1.4 && r1 < 1.6, "  the same factor per doubling (~1.5)", r1, 1.4, 1.6);
+        const double s2 = radar::ping_cycle(200, 100, 2500, FAST, SLOW) / 48000.0;
+        check(s2 > 0.30 && s2 < 0.36, "  2 m: a ping every ~0.33 s", s2, 0.30, 0.36);
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

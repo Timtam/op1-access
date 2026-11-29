@@ -7803,7 +7803,11 @@ local beacon_slotof = {}   -- stable beacon_objs index -> shim slot (declick: on
 -- slot-safety limit (the shim has 32 source slots).
 -- (1500 since 2026-11-23, was 500: objects were heard only 4-5 steps away, which made
 -- finding your way hard. The shim fades them out over the same range, M.audio_set_ranges.)
-local BEACON_RANGE   = 1500     -- fixed audible radius (world units, each direction)
+-- (2500 since 2026-11-29, user: "a wider radius, far objects quieter, use the range of
+-- loudness better". With it the loudness falls 9 dB per doubling of the distance instead
+-- of 6 -- 36 dB from 1.5 to 25 m, the last quarter fading out -- and the pings slow by the
+-- same factor per doubling: near, a step changes much, far away little. RadarLaw.h.)
+local BEACON_RANGE   = 2500     -- fixed audible radius (world units, each direction)
 local BEACON_HARDCAP = 28       -- object beacons use slots 0..27; 28..31 reserved for wall radar
 local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- category -> shim cue/freq
 
@@ -8483,8 +8487,11 @@ local WALL_LEN  = 450
 local WALL_BUMP_LEN = 175
 -- The shim's fade-outs and ping rates span the same ranges (shim.AudioSetRanges); set
 -- after the audio module starts.
+-- how much quieter per doubling of the distance (dB): the objects steeper than a point
+-- source in air (6), for a wide range of loudness; the walls stay at 6 (their range is short)
+M.RADAR_SLOPE, M.WALL_SLOPE = 9, 6.0206
 M.audio_set_ranges = function()
-    if shim and shim.AudioSetRanges then pcall(shim.AudioSetRanges, BEACON_RANGE, WALL_LEN) end
+    if shim and shim.AudioSetRanges then pcall(shim.AudioSetRanges, BEACON_RANGE, WALL_LEN, M.RADAR_SLOPE, M.WALL_SLOPE) end
 end
 local function wall_step()   -- driven by radar_pump while wall_on
     wall_ticks = wall_ticks + 1
@@ -9568,11 +9575,13 @@ M.room_phys = function() return (shim and shim.AudioRoomEnergy) ~= nil end
 M.room_rc = function(V, rtM)
     return M.room_clamp(0.057 * math.sqrt(math.max(V, 1) / math.max(rtM, 0.1)), M.ROOM_RC_MIN, M.ROOM_RC_MAX)
 end
--- mid decay (s), size, critical distance (m) -> the room's level (wet) for the flat send
+-- mid decay (s), size, critical distance (m) -> the room's level (wet) for the flat send:
+-- the direct sound at rc by the radar's law, (150 / d)^(slope / 6.02) (M.RADAR_SLOPE)
 M.room_wet = function(rtM, size, rc)
     local ok, e = pcall(shim.AudioRoomEnergy, rtM, size)
     if not ok or type(e) ~= "number" or e <= 0 then return 1 end
-    return M.room_clamp(150 / (M.ROOM_SEND_FLAT * rc * 100 * math.sqrt(e * M.ROOM_CH)), 0.1, 3.0)
+    local direct = math.min(1, (150 / (rc * 100)) ^ ((M.RADAR_SLOPE or 6.0206) / 6.0206))
+    return M.room_clamp(direct / (M.ROOM_SEND_FLAT * math.sqrt(e * M.ROOM_CH)), 0.1, 3.0)
 end
 -- the context the measured room belongs to: "house", "hall", "cave" or "out"
 M.room_ctx = function(lv, inhouse)

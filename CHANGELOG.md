@@ -45,6 +45,11 @@ turns that section into the next version and uses it as the release notes.
   in a corridor or a narrow alley, the echoes run to and fro, ever weaker: a flutter.
   **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept in
   `settings.txt` in the mod's folder, also over updates.
+- The radar reaches 25 m instead of 15, and its sounds change by the distance's ratio,
+  as the ear judges distance: every time the distance halves, a sound gets 9 dB louder
+  (before 6) and repeats 1.5 times faster. A step toward something near changes it much,
+  a step toward something far away little; far things are much quieter than before.
+  Before, the repeat rate changed by the same amount for every metre, near or far.
 - Text the game styles (italics in a tale's description, for example) is no longer read
   out with its tags (“span style italic”).
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies

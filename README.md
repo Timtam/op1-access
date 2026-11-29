@@ -226,7 +226,9 @@ game's gamepad options stays the game's.
 - **The radar** is on whenever you can walk around, and quiet in menus, scenes and
   battles; like the game, it also goes silent while another window is in front.
   Chests, exits, people, buildings and shops each have their own sound, which comes
-  from where the thing is (Steam Audio, 3D) and repeats faster the closer you get; an
+  from where the thing is (Steam Audio, 3D), within 25 m. Every time the distance halves,
+  a sound gets 9 dB louder and repeats 1.5 times faster: a step toward something near
+  changes it much, a step toward something far away little, and far things are quiet. An
   opened chest is silent. A
   wall radar sounds the walls ahead and to the sides, a thud plays when you walk into
   one, and a chirp when you pass through a door. You can put your own sounds in

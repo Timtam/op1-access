@@ -999,5 +999,17 @@ test("a ray that starts inside a volume is no wall; a room needs walls round you
     assert(M.room_now and M.room_now.area > 200, "then the cave")
 end)
 
+test("the level follows the radar's own law: at 9 dB per doubling the reverb is set lower", function()
+    local T = setup({ phys = true })
+    local M = T.M
+    local w6 = M.room_wet(4.9, 0.6, 2.8)
+    M.RADAR_SLOPE = 9
+    local w9 = M.room_wet(4.9, 0.6, 2.8)
+    local e = mock_energy(4.9, 0.6)
+    local direct = (150 / 280) ^ (9 / 6.0206)
+    assert(math.abs(w9 * M.ROOM_SEND_FLAT * math.sqrt(e * M.ROOM_CH) - direct) < 1e-6, "as loud as the direct sound at rc")
+    assert(w9 < w6, string.format("steeper law, lower level: %.2f < %.2f", w9, w6))
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

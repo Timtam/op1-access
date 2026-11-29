@@ -40,6 +40,7 @@ extern "C" {
 
 #include "SpatialAudio.h"
 #include "Reverb.h"
+#include "RadarLaw.h"
 
 namespace {
 
@@ -189,6 +190,10 @@ IPLVector3 world_delta_to_sa(float ddx, float ddy, float ddz) {
 // edge). Written on the game thread under g_mtx, read once per block.
 float g_objRange  = 1500.0f;
 float g_wallRange = 450.0f;
+// how much quieter per doubling of the distance (dB; SA_SetRanges): 6 = a point source in
+// air, the radar's objects 9 since 2026-11-29 (RadarLaw.h)
+float g_objSlope  = 6.0206f;
+float g_wallSlope = 6.0206f;
 
 // VOLUME OVER DISTANCE (2026-11-23, user: walls were only loud or very loud, never quiet,
 // and objects could be heard only 4-5 steps away). It was (1 - d/550)^1.5 for objects
@@ -199,16 +204,10 @@ float g_wallRange = 450.0f;
 // over the last 30 % (objects) / 40 % (walls) of the range:
 //   objects (ref 150, range 1500): 150 0 dB, 300 -6, 600 -12, 1000 -16, 1200 -22, 1400 -32
 //   walls   (ref 80,  range 450):  50 +4 dB, 80 0, 160 -6, 270 -11, 320 -15, 400 -25
-float dist_attenuation(float dist, bool wall, float range) {
-    if (dist >= range) return 0.0f;
-    const float ref = wall ? 80.0f : 150.0f;
-    const float cap = wall ? 1.6f : 1.0f;
-    float g = ref / (dist > 1.0f ? dist : 1.0f);
-    if (g > cap) g = cap;
-    const float fadeFrom = (wall ? 0.6f : 0.7f) * range;
-    if (dist > fadeFrom) g *= 1.0f - (dist - fadeFrom) / (range - fadeFrom);
-    return g;
-}
+// Since 2026-11-29 objects 9 dB per doubling over 25 m, fading over the last 25 %:
+//   150 0 dB, 300 -9, 600 -18, 1200 -27, 1875 -33, 2200 -41, 2400 -52
+// (2026-11-29: the slope per doubling is set from main.lua, objects 9 dB over 25 m, and the
+// objects fade over the last 25 %: RadarLaw.h)
 
 // --- THE ROOMS (v2, 2026-11-29): reverb that sounds like where you are, also to
 // externalize the cues (sounds outside the head are easier to localize and tell apart).
@@ -509,11 +508,12 @@ void render_block() {
     std::memset(g_erIn, 0, sizeof(g_erIn));
 
     if (g_running && g_ctx && g_hrtf) {
-        float objRange, wallRange;
+        float objRange, wallRange, objSlope, wallSlope;
         bool sendFlat;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             objRange = g_objRange; wallRange = g_wallRange; sendFlat = g_sendFlat;
+            objSlope = g_objSlope; wallSlope = g_wallSlope;
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
@@ -547,7 +547,7 @@ void render_block() {
 
             // direction + distance FIRST: distance drives both attenuation and the
             // ping rate (closer = faster pings).
-            float ddx = 0.0f, ddy = 0.0f, ddz = 0.0f, dist = 0.0f, atten = 1.0f;
+            float ddx = 0.0f, ddy = 0.0f, ddz = 0.0f, dist = 0.0f, atten = 1.0f, fade = 1.0f;
             const bool wall = (cueType == 5);
             IPLVector3 dir;
             if (lspace) {
@@ -556,7 +556,8 @@ void render_block() {
                 ddx = sx - lx; ddy = sy - ly; ddz = sz - lz;
                 dist = std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
                 dir = world_delta_to_sa(ddx, ddy, ddz);
-                atten = dist_attenuation(dist, wall, wall ? wallRange : objRange);
+                atten = radar::attenuation(dist, wall, wall ? wallRange : objRange, wall ? wallSlope : objSlope);
+                fade  = radar::edge_fade(dist, wall, wall ? wallRange : objRange);
             }
 
             // SMOOTHED (2026-11-23, user: the walls crackled while walking, fine standing).
@@ -577,7 +578,9 @@ void render_block() {
             }
             const float dryT  = gain * atten * S.occGS;     // direct sound: drops with distance (and walls)
             // reverb send: the same at every distance (the room's own level), or rising with it
-            const float sendT = gain * (sendFlat ? REV_SEND_FLAT : send_factor(dist));
+            // (flat: faded at the range's edge like the sound itself, so a thing leaving the
+            // radar leaves its reverb too)
+            const float sendT = gain * (sendFlat ? REV_SEND_FLAT * fade : send_factor(dist));
             if (!S.warm) {
                 S.rateDist = dist; S.dryS = dryT; S.sendS = sendT;
                 S.dirX = dir.x; S.dirY = dir.y; S.dirZ = dir.z;
@@ -605,9 +608,9 @@ void render_block() {
                 // PING_NEAR..objRange -- within the old 500 the objects always pinged fast)
                 const float pNear = wall ? 40.0f : PING_NEAR;
                 const float pFar  = wall ? wallRange : objRange;
-                float t = (pFar > pNear) ? (S.rateDist - pNear) / (pFar - pNear) : 0.0f;
-                if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
-                int cycleLen = PING_FAST + (int)(t * (float)(PING_SLOW - PING_FAST));
+                // (2026-11-29: by the distance's ratio, the same factor per doubling --
+                // it was linear, the same change for every metre near or far; RadarLaw.h)
+                int cycleLen = radar::ping_cycle(S.rateDist, pNear, pFar, PING_FAST, PING_SLOW);
                 if (cycleLen < 2) cycleLen = 2;
                 // never repeat a loaded cue faster than it can fully play -> no clipping
                 // even for long sounds; distance then sets the GAP, not the rate.
@@ -764,7 +767,7 @@ void render_block() {
                 ap.spatialBlend  = 1.0f;
                 ap.hrtf          = g_hrtf;
                 iplBinauralEffectApply(S.altEffect, &ap, &g_inBuf, &g_outBuf);
-                const float aDryT = gain * dist_attenuation(S.altLenS, false, objRange) * S.altGS;
+                const float aDryT = gain * radar::attenuation(S.altLenS, false, objRange, objSlope) * S.altGS;
                 const float ad0 = S.altDryPrev, ad1 = aDryT;
                 const float ark = (adir.z > 0.0f ? adir.z : 0.0f) * 0.75f;
                 const float ak0 = S.altDkPrev, ak1 = ark;
@@ -976,10 +979,12 @@ void SA_SetListener(float x, float y, float z) {
     g_lx = x; g_ly = y; g_lz = z;
 }
 
-void SA_SetRanges(float objRange, float wallRange) {
+void SA_SetRanges(float objRange, float wallRange, float objSlopeDb, float wallSlopeDb) {
     std::lock_guard<std::mutex> lk(g_mtx);
     if (objRange >= 100.0f && objRange <= 20000.0f) g_objRange = objRange;
     if (wallRange >= 50.0f && wallRange <= 5000.0f) g_wallRange = wallRange;
+    if (objSlopeDb >= 3.0f && objSlopeDb <= 20.0f) g_objSlope = objSlopeDb;
+    if (wallSlopeDb >= 3.0f && wallSlopeDb <= 20.0f) g_wallSlope = wallSlopeDb;
 }
 
 void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut,

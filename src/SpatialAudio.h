@@ -20,8 +20,9 @@ void SA_SetListener(float x, float y, float z);
 
 // Audible ranges in world units: objects fade from loud to silent over objRange, walls
 // (cueType 5) over wallRange, and the ping rate spans the same distances. Defaults 1500
-// and 450; values out of bounds are ignored.
-void SA_SetRanges(float objRange, float wallRange);
+// and 450; values out of bounds are ignored. The slopes: how many dB quieter per doubling
+// of the distance (3..20; 6 = a point source in air, the default; <= 0 keeps it).
+void SA_SetRanges(float objRange, float wallRange, float objSlopeDb, float wallSlopeDb);
 
 // Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it (and resets
 // its occlusion to open). (x,y,z) is a world position; direction + distance are derived

@@ -849,9 +849,12 @@ int l_audio_set_listener(lua_State* L) {
     SA_SetListener((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3));
     return 0;
 }
-// AudioSetRanges(objRange, wallRange): the audible ranges (world units), see SA_SetRanges
+// AudioSetRanges(objRange, wallRange [, objSlopeDb, wallSlopeDb]): the audible ranges (world
+// units) and how much quieter per doubling of the distance, see SA_SetRanges
 int l_audio_set_ranges(lua_State* L) {
-    SA_SetRanges((float)arg_num(L, 1), (float)arg_num(L, 2));
+    SA_SetRanges((float)arg_num(L, 1), (float)arg_num(L, 2),
+                 lua_isnumber(L, 3) ? (float)lua_tonumber(L, 3) : 0.0f,
+                 lua_isnumber(L, 4) ? (float)lua_tonumber(L, 4) : 0.0f);
     return 0;
 }
 int l_audio_set_source(lua_State* L) {
