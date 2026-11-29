@@ -33,8 +33,10 @@ turns that section into the next version and uses it as the release notes.
   real room), strong.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
   quieter: stone muffles more than wood, and two walls more than one; a curtain hardly.
-  Fences, tables and hedges don't count, and an open door lets the sound through. A sound
-  never goes silent.
+  Fences, tables and hedges don't count, and an open door lets the sound through. Only a
+  wall across the way counts: a bench on the way and a shelf or a beam somewhere else
+  don't make one (in a house, chests right beside you sounded muffled and far off). A
+  sound never goes silent.
   **Shift + R** turns the muffling off and on.
 - Sounds come round corners. When a wall hides a sound and there is a way round it
   nearby, past the wall's end or through an opening, the sound also comes from there:

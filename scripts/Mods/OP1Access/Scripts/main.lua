@@ -8783,6 +8783,10 @@ end
 -- once). Shift + R turns it off.
 M.OCC_CH, M.OCC_NEAR, M.OCC_SHORT, M.OCC_HIGH, M.OCC_LOW, M.OCC_THICK = 0, 150, 70, 160, 30, 120
 M.OCC_PER_TICK, M.OCC_EVERY = 8, 0.4
+-- (2026-11-29, user: chests in a house sounded far off and muffled though right beside you:
+-- a bench low on the way and a shelf or a beam high somewhere else made a "wall". A wall
+-- blocks both rays at the same place: their hits within OCC_SAME of each other, along the way.)
+M.OCC_SAME = 120
 M.OCC_OPEN = 21000
 M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
     stone = { g = 0.5,  fc = 800 },
@@ -8920,13 +8924,18 @@ M.occ_trace = function(px, py, pz, o)
     local hz = math.max(pz, oz) + M.OCC_HIGH
     local okh, hith, dh, mc, mn, ac, an = M.occ_ray(sx, sy, hz, ex, ey, hz, true)
     if not (okh and hith) then return 0 end
-    local okl, hitl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
+    local okl, hitl, dl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
     if not (okl and hitl) then return 0 end
+    local span = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2)
+    if type(dl) == "number" and type(dh) == "number" and span > 0 then
+        local rise = oz + M.OCC_LOW - pz
+        local dlh = dl * span / math.sqrt(span * span + rise * rise)   -- (the low hit, along the ground)
+        if math.abs(dlh - dh) > M.OCC_SAME then return 0 end           -- (two things, no wall)
+    end
     local mat = M.occ_material(mc, mn, ac, an)
     local walls = 1
     local okb, hitb, db = M.occ_ray(ex, ey, hz, sx, sy, hz, false)
     if okb and hitb then
-        local span = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2)
         if span - (dh or 0) - (db or 0) > M.OCC_THICK then walls = 2 end
     end
     return walls, mat

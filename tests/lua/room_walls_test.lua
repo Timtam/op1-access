@@ -384,6 +384,14 @@ test("rays: open, one wall, a fence, an open door, two walls, a thick cliff, clo
     -- the chest's own box at its spot: the rays stop 70 short of it
     WORLD = { { 960, 1040, -40, 40, 0, 300, mesh = "TreasureBox" } }
     assert(M.occ_trace(0, 0, 82, obj) == 0, "the object itself is no wall")
+    -- in a house: a bench low on the way (at 3 m), a shelf's top high on it (at 7 m): no wall
+    WORLD = { { 290, 330, -100, 100, 0, 90, mesh = "ObpMD_Co_Bench_A" },
+              { 690, 730, -100, 100, 200, 300, mesh = "ObjMD_Bookshelf_A" } }
+    assert(M.occ_trace(0, 0, 82, obj) == 0, "a bench here and a shelf there are no wall")
+    -- a table in front of a wall still counts the wall
+    WORLD = { { 420, 480, -100, 100, 0, 80, mesh = "ObjMD_Table_A" }, wall(500, 520, 600, "Stone_Wall") }
+    w = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1, "a table right before a wall: the wall")
 end)
 
 test("occ_step: new ones first, a few per pump, only changes sent", function()
