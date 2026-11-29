@@ -292,7 +292,15 @@ int main() {
         check(std::fabs(db(radar::law(150, false, 9.0f))) < 0.01, "objects: 0 dB at 1.5 m", db(radar::law(150, false, 9.0f)), -0.01, 0.01);
         check(std::fabs(db(radar::law(300, false, 9.0f)) + 9.0) < 0.05, "  -9 dB at 3 m", db(radar::law(300, false, 9.0f)), -9.05, -8.95);
         check(std::fabs(db(radar::law(1200, false, 9.0f)) + 27.0) < 0.1, "  -27 dB at 12 m", db(radar::law(1200, false, 9.0f)), -27.1, -26.9);
-        check(radar::law(50, false, 9.0f) == 1.0f, "  full closer than 1.5 m", radar::law(50, false, 9.0f), 1.0, 1.0);
+        check(radar::law(50, false, 9.0f) == 1.6f, "  closer in up to +4 dB", radar::law(50, false, 9.0f), 1.6, 1.6);
+        check(std::fabs(db(radar::law(110, false, 9.0f)) - 4.0) < 0.1, "  +4 dB at 1.1 m (the law goes on)", db(radar::law(110, false, 9.0f)), 3.9, 4.1);
+        check(radar::flatten_z(-82.0f, 150.0f) == 0.0f && radar::flatten_z(-400.0f, 150.0f) == -250.0f &&
+              radar::flatten_z(300.0f, 150.0f) == 150.0f, "the same floor is level, another floor the rest",
+              radar::flatten_z(-400.0f, 150.0f), -250.0, -250.0);
+        check(std::fabs(radar::echo_share(100, 150) - 0.25f) < 1e-4 && radar::echo_share(2000, 150) > 0.86f,
+              "echo share: 1 m off 25 %, 20 m off ~87 % (walls 1.5 m around)", radar::echo_share(100, 150), 0.2499, 0.2501);
+        check(radar::soft_limit(0.5f) == 0.5f && radar::soft_limit(3.0f) <= 1.0f && radar::soft_limit(-3.0f) >= -1.0f &&
+              radar::soft_limit(0.9f) > 0.85f, "soft limit: unchanged to 0.8, never past 1", radar::soft_limit(3.0f), 0.99, 1.0);
         check(std::fabs(radar::law(160, true, 6.0206f) - 0.5f) < 1e-3, "walls: 6 dB per doubling as before (160 = -6 dB)", radar::law(160, true, 6.0206f), 0.499, 0.501);
         check(radar::edge_fade(1800, false, 2500) == 1.0f && radar::edge_fade(2500, false, 2500) == 0.0f &&
               std::fabs(radar::edge_fade(2187.5f, false, 2500) - 0.5f) < 1e-3, "edge: full to 75 %, half at 87.5 %, silent at the range",

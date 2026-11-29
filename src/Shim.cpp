@@ -898,10 +898,12 @@ int l_audio_room_energy(lua_State* L) {
     lua_pushnumber(L, SA_RoomEnergy((float)arg_num(L, 1), (float)arg_num(L, 2)));
     return 1;
 }
-// AudioSetRoomWalls(front, right, back, left [, base]): where the walls are (SA_SetRoomWalls)
+// AudioSetRoomWalls(front, right, back, left [, base, echoRef]): where the walls are
+// (SA_SetRoomWalls)
 int l_audio_set_room_walls(lua_State* L) {
     SA_SetRoomWalls((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
-                    lua_isnumber(L, 5) ? (float)lua_tonumber(L, 5) : 0.0f);
+                    lua_isnumber(L, 5) ? (float)lua_tonumber(L, 5) : 0.0f,
+                    lua_isnumber(L, 6) ? (float)lua_tonumber(L, 6) : 0.0f);
     return 0;
 }
 // AudioEchoCount() -> how many echo directions the shim renders

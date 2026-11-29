@@ -23,11 +23,12 @@ inline float edge_fade(float dist, bool wall, float range) {
     return dist > fadeFrom ? 1.0f - (dist - fadeFrom) / (range - fadeFrom) : 1.0f;
 }
 
-// the direct sound's gain over distance: (ref / d)^(slopeDb / 6.02) -- full volume closer
-// than ref (objects 150, walls 80), a wall you are pressed against up to +4 dB
+// the direct sound's gain over distance: (ref / d)^(slopeDb / 6.02), 0 dB at ref (objects
+// 150, walls 80), on to +4 dB closer in (2026-11-29, user: "things right beside me sound a
+// few metres off" -- objects stopped at 0 dB from 1.5 m in, so right beside you was 1.5 m)
 inline float law(float dist, bool wall, float slopeDb) {
     const float ref = wall ? 80.0f : 150.0f;
-    const float cap = wall ? 1.6f : 1.0f;
+    const float cap = 1.6f;
     const float d = dist > 1.0f ? dist : 1.0f;
     const float g = std::pow(ref / d, slopeDb / 6.0206f);
     return g > cap ? cap : g;
@@ -57,6 +58,38 @@ inline int ping_cycle(float dist, float pNear, float pFar, int fast, int slow) {
 inline float send_falloff(float dist, float ref, float slopeDb) {
     if (!(ref > 0.0f) || !(slopeDb > 0.0f) || !(dist > ref)) return 1.0f;
     return std::pow(ref / dist, slopeDb / 6.0206f);
+}
+
+// THE SAME FLOOR IS LEVEL (2026-11-29, user: a chest right beside you sounded a few metres
+// off and dull). A chest's origin is on the floor, your ears ~1 m above: from 1 m away it
+// came 40 degrees from below, from 10 m 5 -- and a generic HRTF makes "below" dark and far.
+// A height difference up to `flat` (a floor's worth) counts as none; beyond it, only the
+// rest: another floor, a cliff below, still comes from below.
+inline float flatten_z(float dz, float flat) {
+    const float a = std::fabs(dz);
+    return a <= flat ? 0.0f : (dz > 0.0f ? a - flat : flat - a);
+}
+
+// A SOUND'S SHARE OF THE ECHOES (2026-11-29): the echoes are rendered as if every sound
+// started at your ears (their delay 2 x the wall's distance), the same share of each sound.
+// But a wall's echo of a sound comes the longer way: a sound 1 m off and a wall 1 m away,
+// the echo travels ~3 m to the sound's 1 -- it is much weaker than the sound itself; a sound
+// 20 m off, its echo off a wall beside you comes nearly as strong. A sound's share:
+// d / (d + 2 x the walls' distance around you) -- near things dry and close, far ones
+// embedded in the place.
+inline float echo_share(float dist, float wallRef) {
+    if (!(wallRef > 0.0f)) return 1.0f;
+    const float d = dist > 1.0f ? dist : 1.0f;
+    return d / (d + 2.0f * wallRef);
+}
+
+// the output's soft ceiling: unchanged up to 0.8, then smoothly toward 1.0 (it was a hard
+// clip at 1.0; near sounds may now be 4 dB louder)
+inline float soft_limit(float x) {
+    const float a = std::fabs(x);
+    if (a <= 0.8f) return x;
+    const float y = 0.8f + 0.2f * std::tanh((a - 0.8f) / 0.2f);
+    return x < 0.0f ? -y : y;
 }
 
 } // namespace radar

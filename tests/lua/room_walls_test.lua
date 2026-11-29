@@ -106,7 +106,7 @@ local function setup(opts)
             rooms[#rooms + 1] = q
             if r == 0 then reverb[#reverb + 1] = q end
         end,
-        AudioSetRoomWalls = function(f, r, b, l, base) walls[#walls + 1] = { f, r, b, l, base = base } end,
+        AudioSetRoomWalls = function(f, r, b, l, base, eref) walls[#walls + 1] = { f, r, b, l, base = base, eref = eref } end,
         AudioSetSendFalloff = function(ref, slope) falloffs[#falloffs + 1] = { ref = ref, slope = slope } end,
         AudioSetOcclusion = function(slot, g, fc) occl[#occl + 1] = { slot = slot, g = g, fc = fc } end,
         Trace = function(ctx, sx, sy, sz, ex, ey, ez, ch)
@@ -1076,6 +1076,17 @@ test("flutter outdoors escapes over the walls; under a ceiling it stays", functi
     local out, inside = corridor(false), corridor(true)
     assert(out[18].gain > 0 and out[18].gain < inside[18].gain * 0.8, "order 2 outdoors weaker")
     assert(out[24].gain < inside[24].gain * 0.4, "order 5 outdoors much weaker")
+end)
+
+test("the walls' distance around you goes to the shim (near sounds' echoes weaker)", function()
+    local T = setup()
+    WORLD = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")   -- walls 2..3.2 m around
+    ring(T)
+    local e = T.walls[#T.walls].eref
+    assert(e and e >= 200 and e <= 325, "the median wall: " .. tostring(e))
+    WORLD = {}
+    ring(T)
+    assert(T.walls[#T.walls].eref == 300, "none around: 3 m")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

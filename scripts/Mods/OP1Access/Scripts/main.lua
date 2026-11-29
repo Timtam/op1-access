@@ -9422,8 +9422,14 @@ M.echo_step = function(now, p, px, py, pz)
         -- from the walls, 0.1 + 0.25 x the trapped share -- an open street's tail is no dome)
         local rm = M.room_now
         local base = (ctx == "out") and (0.1 + 0.25 * math.min(1, (rm and rm.trap) or 0.5)) or 0.35
-        local key = string.format("%.2f %.2f %.2f %.2f %.2f", side[1], side[2], side[3], side[4], base)
-        if key ~= E.wallskey then E.wallskey = key; pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4], base) end
+        -- (how far the walls around stand, the median of the ring's walls: a sound's share of
+        -- the echoes is d / (d + 2 x it) -- near things' echoes weaker, RadarLaw.h echo_share)
+        local ws = {}
+        for i = 1, #E.dirs do if E.free[i] < M.ECHO_RANGE then ws[#ws + 1] = E.free[i] end end
+        table.sort(ws)
+        local eref = #ws > 0 and math.floor(ws[(#ws + 1) // 2] / 25 + 0.5) * 25 or 300
+        local key = string.format("%.2f %.2f %.2f %.2f %.2f %d", side[1], side[2], side[3], side[4], base, eref)
+        if key ~= E.wallskey then E.wallskey = key; pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4], base, eref) end
     elseif shim.AudioSetRoomTilt then
         pcall(shim.AudioSetRoomTilt, (side[2] - side[4]) / (side[2] + side[4] + 0.3))
     end

@@ -51,8 +51,10 @@ void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float
 
 // The walls around the listener (0 = open .. 1 = right beside you) in front, right, behind
 // and left: the reverb's four virtual speakers come louder from where the walls are; base
-// (0.05..1, <= 0: 0.35) is every speaker's share regardless -- less outdoors.
-void SA_SetRoomWalls(float front, float right, float back, float left, float base);
+// (0.05..1, <= 0: 0.35) is every speaker's share regardless -- less outdoors. echoRef: how
+// far the walls around stand (units; <= 0 keeps it): a sound's share of the echoes is
+// d / (d + 2 echoRef), near things' echoes weaker.
+void SA_SetRoomWalls(float front, float right, float back, float left, float base, float echoRef);
 // The first version's call: more of the tail from one side (-1 left .. +1 right).
 void SA_SetRoomTilt(float tilt);
 

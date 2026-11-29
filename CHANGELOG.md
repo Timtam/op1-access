@@ -55,6 +55,12 @@ turns that section into the next version and uses it as the release notes.
   (before 6) and repeats 1.5 times faster. A step toward something near changes it much,
   a step toward something far away little; far things are much quieter than before.
   Before, the repeat rate changed by the same amount for every metre, near or far.
+- Things right beside you sound right beside you, not a few metres off and dull. On your
+  own floor a thing's height no longer counts: a chest stands on the floor, and from a
+  metre away it came steeply from below, which the ear hears as dull and far. Another
+  floor still comes from above or below. The last metre makes a thing up to 4 dB louder
+  (it stopped growing at 1.5 m), and a near thing's echoes are weaker than a far one's,
+  as in a real room.
 - Text the game styles (italics in a tale's description, for example) is no longer read
   out with its tags (“span style italic”).
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies

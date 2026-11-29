@@ -228,7 +228,10 @@ game's gamepad options stays the game's.
   Chests, exits, people, buildings and shops each have their own sound, which comes
   from where the thing is (Steam Audio, 3D), within 25 m. Every time the distance halves,
   a sound gets 9 dB louder and repeats 1.5 times faster: a step toward something near
-  changes it much, a step toward something far away little, and far things are quiet. An
+  changes it much, a step toward something far away little, and far things are quiet.
+  Something right beside you sounds right beside you: on your own floor a thing's height
+  doesn't count (another floor still comes from above or below), the last metre makes it
+  louder still, and its echoes are weaker than a far thing's, as in a real room. An
   opened chest is silent. A
   wall radar sounds the walls ahead and to the sides, a thud plays when you walk into
   one, and a chirp when you pass through a door. You can put your own sounds in

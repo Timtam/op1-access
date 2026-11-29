@@ -239,6 +239,8 @@ struct RoomWant { op1rev::Params p; float wet; float weight; };
 RoomWant g_roomWant[ROOM_N] = { { op1rev::Params(), 1.0f, 1.0f }, { op1rev::Params(), 1.0f, 0.0f } };   // (g_mtx)
 float g_wallsWant[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // closeness front, right, back, left (g_mtx)
 float g_wallsBase = 0.35f;                           // every speaker's share regardless (g_mtx)
+float g_echoRef = 300.0f;                            // the walls' distance around you (g_mtx; RadarLaw.h echo_share)
+constexpr float Z_FLAT = 150.0f;                     // a floor's worth of height counts as level (RadarLaw.h)
 // audio thread only:
 struct Inst {
     int   owner;       // the room it serves, -1 = none (ringing out or idle)
@@ -513,13 +515,13 @@ void render_block() {
     std::memset(g_erIn, 0, sizeof(g_erIn));
 
     if (g_running && g_ctx && g_hrtf) {
-        float objRange, wallRange, objSlope, wallSlope, sendRef, sendSlope;
+        float objRange, wallRange, objSlope, wallSlope, sendRef, sendSlope, echoRef;
         bool sendFlat;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             objRange = g_objRange; wallRange = g_wallRange; sendFlat = g_sendFlat;
             objSlope = g_objSlope; wallSlope = g_wallSlope;
-            sendRef = g_sendRef; sendSlope = g_sendSlope;
+            sendRef = g_sendRef; sendSlope = g_sendSlope; echoRef = g_echoRef;
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
@@ -560,6 +562,7 @@ void render_block() {
                 dir = normalize_or_front(sx, sy, sz);
             } else {
                 ddx = sx - lx; ddy = sy - ly; ddz = sz - lz;
+                if (!wall) ddz = radar::flatten_z(ddz, Z_FLAT);   // (the same floor is level)
                 dist = std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
                 dir = world_delta_to_sa(ddx, ddy, ddz);
                 atten = radar::attenuation(dist, wall, wall ? wallRange : objRange, wall ? wallSlope : objSlope);
@@ -710,6 +713,7 @@ void render_block() {
             const float dk = rear * 0.75f;
             // ramped over the block from the last block's values (no steps at its edge)
             const float d0 = S.dryPrev, d1 = S.dryS, s0 = S.sendPrev, s1 = S.sendS;
+            const float echoF = lspace ? 1.0f : radar::echo_share(S.rateDist, echoRef);   // (near: its echoes weaker)
             const float k0 = (env > 0.0005f) ? S.dkPrev : dk, k1 = dk;
             float lpL = S.lpL, lpR = S.lpR;
             for (int n = 0; n < FS; ++n) {
@@ -720,7 +724,7 @@ void render_block() {
                 g_env[n] = env;
                 float l = g_outBuf.data[0][n] * env;
                 float r = g_outBuf.data[1][n] * env;
-                g_erIn[n] += g_inBuf.data[0][n] * env * dryG;   // (the echoes: the direct sound, before the HRTF)
+                g_erIn[n] += g_inBuf.data[0][n] * env * dryG * echoF;   // (the echoes: the direct sound, before the HRTF)
                 lpL += 0.12f * (l - lpL);
                 lpR += 0.12f * (r - lpR);
                 l = l * (1.0f - dkn) + lpL * dkn;
@@ -784,7 +788,7 @@ void render_block() {
                     const float g = ad0 + (ad1 - ad0) * a, dkn = ak0 + (ak1 - ak0) * a;
                     float l = g_outBuf.data[0][n] * g_env[n];
                     float r = g_outBuf.data[1][n] * g_env[n];
-                    g_erIn[n] += x[n] * g_env[n] * g;
+                    g_erIn[n] += x[n] * g_env[n] * g * radar::echo_share(S.altLenS, echoRef);
                     aL += 0.12f * (l - aL);
                     aR += 0.12f * (r - aR);
                     l = l * (1.0f - dkn) + aL * dkn;
@@ -858,8 +862,8 @@ void render_block() {
         if (g_master < mtarget)      { g_master += mstep; if (g_master > mtarget) g_master = mtarget; }
         else if (g_master > mtarget) { g_master -= mstep; if (g_master < mtarget) g_master = mtarget; }
         float l = (mixL[n] + revSendL[n]) * g_master, r = (mixR[n] + revSendR[n]) * g_master;
-        if (l > 1.0f) l = 1.0f; else if (l < -1.0f) l = -1.0f;
-        if (r > 1.0f) r = 1.0f; else if (r < -1.0f) r = -1.0f;
+        l = radar::soft_limit(l);
+        r = radar::soft_limit(r);
         g_block[2 * n]     = l;
         g_block[2 * n + 1] = r;
     }
@@ -1026,7 +1030,7 @@ float SA_RoomEnergy(float rtMid, float size) {
     return REV_CAL * REV_CAL * op1rev::energy(rtMid, size);
 }
 
-void SA_SetRoomWalls(float front, float right, float back, float left, float base) {
+void SA_SetRoomWalls(float front, float right, float back, float left, float base, float echoRef) {
     float v[4] = { front, right, back, left };
     for (float& x : v) { if (!(x == x) || x < 0.0f) x = 0.0f; if (x > 1.0f) x = 1.0f; }
     if (!(base == base) || base <= 0.0f) base = 0.35f;
@@ -1034,12 +1038,13 @@ void SA_SetRoomWalls(float front, float right, float back, float left, float bas
     std::lock_guard<std::mutex> lk(g_mtx);
     for (int w = 0; w < 4; ++w) g_wallsWant[w] = v[w];
     g_wallsBase = base;
+    if (echoRef == echoRef && echoRef > 0.0f) g_echoRef = echoRef < 50.0f ? 50.0f : (echoRef > 4000.0f ? 4000.0f : echoRef);
 }
 
 void SA_SetRoomTilt(float tilt) {
     if (!(tilt == tilt)) tilt = 0.0f;
     if (tilt < -1.0f) tilt = -1.0f; else if (tilt > 1.0f) tilt = 1.0f;
-    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt, 0.35f);
+    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt, 0.35f, 0.0f);
 }
 
 int SA_EchoCount(void) { return ER_N; }
