@@ -45,6 +45,8 @@ turns that section into the next version and uses it as the release notes.
   in a corridor or a narrow alley, the echoes run to and fro, ever weaker: a flutter.
   **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept in
   `settings.txt` in the mod's folder, also over updates.
+- Text the game styles (italics in a tale's description, for example) is no longer read
+  out with its tags (“span style italic”).
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.

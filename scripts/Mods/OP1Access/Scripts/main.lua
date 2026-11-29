@@ -169,6 +169,10 @@ local function speak(text, interrupt)
         local okk, t3 = pcall(M.key_glyphs, text)
         if okk and t3 then text = t3 end
     end
+    if M.strip_tags then
+        local okt, t4 = pcall(M.strip_tags, text)
+        if okt and t4 then text = t4 end
+    end
     if not (shim and shim.Speak) then
         log("speak (NO SHIM): " .. text)
         return
@@ -501,6 +505,14 @@ M.key_glyphs = function(s)
         return c
     end)
     return (s:gsub("\2\1", " "):gsub("[\1\2]", ""))
+end
+-- RICH TEXT (user 2026-11-29: the tale select read out "span style italic Aus"): the game's
+-- texts carry Unreal's rich-text tags -- <span style="italic">word</>, an <img id="x"/> --
+-- which a screen reader says aloud. Dropped before anything is said (the shim drops them
+-- from dialogue the same way). Only tags: "<" before a letter or "/" up to the next ">".
+M.strip_tags = function(s)
+    if not s:find("<", 1, true) then return s end
+    return (s:gsub("<[/%a][^<>]*>", ""))
 end
 
 -- One spoken line from text pieces that may hold line breaks: a skill's help is
