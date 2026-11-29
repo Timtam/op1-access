@@ -871,10 +871,22 @@ int l_audio_set_occlusion(lua_State* L) {
     SA_SetOcclusion((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3));
     return 0;
 }
-// AudioSetEcho(i, dirX, dirY, delayMs, gain, cutoffHz): a wall's echo (SA_SetEcho)
+// AudioSetEcho(i, dirX, dirY, dirZ, delayMs, gain, cutoffHz): a wall's echo (SA_SetEcho)
 int l_audio_set_echo(lua_State* L) {
-    SA_SetEcho((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3),
-               (float)arg_num(L, 4), (float)arg_num(L, 5), (float)arg_num(L, 6));
+    SA_SetEcho((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
+               (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7));
+    return 0;
+}
+// AudioSetRoom(r, rtLow, rtMid, rtHigh, preDelayMs, size, hiCut, wet, weight): a room (SA_SetRoom)
+int l_audio_set_room(lua_State* L) {
+    SA_SetRoom((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
+               (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7), (float)arg_num(L, 8),
+               (float)arg_num(L, 9));
+    return 0;
+}
+// AudioSetRoomWalls(front, right, back, left): where the walls are (SA_SetRoomWalls)
+int l_audio_set_room_walls(lua_State* L) {
+    SA_SetRoomWalls((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4));
     return 0;
 }
 // AudioEchoCount() -> how many echo directions the shim renders
@@ -1980,6 +1992,8 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetReverb",       l_audio_set_reverb},
     {"AudioSetOcclusion",    l_audio_set_occlusion},
     {"AudioSetEcho",         l_audio_set_echo},
+    {"AudioSetRoom",         l_audio_set_room},
+    {"AudioSetRoomWalls",    l_audio_set_room_walls},
     {"AudioEchoCount",       l_audio_echo_count},
     {"AudioSetRoomTilt",     l_audio_set_room_tilt},
     {"AudioSetSourcePath",   l_audio_set_source_path},

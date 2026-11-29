@@ -28,22 +28,30 @@ void SA_SetRanges(float objRange, float wallRange);
 // vs the listener. cueType selects the per-category ping frequency (0=chest, 1=exit, 2=npc).
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
 
-// The room around the listener (reverb, 2026-11-29): decay in seconds at low frequencies
-// (0.1..8) and near Nyquist (up to rtLow), pre-delay (ms, 0..300), size (0.2..2.2: scales
-// the delay lines), an output lowpass (Hz, 0 = none) and the level (0..4; 1.0 = as loud
-// as the fixed reverb before it, 0 = off). Out-of-range values are clamped. A new room
-// takes the input over 80 ms while the old one's tail rings out.
+// THE ROOMS (2026-11-29). Room r (0: where you are / outdoors, 1: a house beyond a door)
+// decays in rtLow / rtMid / rtHigh seconds (below ~250 Hz / ~1 kHz / above ~4 kHz; 0.1..9),
+// starts preDelayMs after the sound (0..300), has the size (0.2..2.2: scales the delay
+// lines), an output lowpass (Hz, 0 = none), the level wet (0..4; 1.0 = as loud as the fixed
+// reverb before) and takes weight (0..1) of the input. Decay, pre-delay and lowpass change
+// live; a new size sets a fresh network up and hands over in 80 ms while the old tail rings
+// out. Out-of-range values are clamped.
+void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut,
+                float wet, float weight);
+// The first version's call: room 0 alone (rtMid between the two), room 1 off.
 void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet);
 
-// The walls around the listener (2026-11-29): early reflection `i` (0..SA_EchoCount()-1)
-// comes from the world direction (dirX, dirY) -- a wall there -- delayMs after each
-// sound's direct sound (there and back), at gain (0..2; 0 = no wall), lowpassed at
-// cutoffHz (its material). Every sound feeds the echoes; delays glide as they change.
-void SA_SetEcho(int i, float dirX, float dirY, float delayMs, float gain, float cutoffHz);
-int  SA_EchoCount(void);
-
-// More of the reverb's tail from one side (-1 left .. +1 right): where the walls are.
+// The walls around the listener (0 = open .. 1 = right beside you) in front, right, behind
+// and left: the reverb's four virtual speakers come louder from where the walls are.
+void SA_SetRoomWalls(float front, float right, float back, float left);
+// The first version's call: more of the tail from one side (-1 left .. +1 right).
 void SA_SetRoomTilt(float tilt);
+
+// The walls around the listener (2026-11-29): early reflection `i` (0..SA_EchoCount()-1:
+// 0-15 around, 16 the floor, 17 the ceiling) comes from the world direction (dirX, dirY,
+// dirZ) delayMs after each sound's direct sound (there and back), at gain (0..2; 0 =
+// none), lowpassed at cutoffHz (its material). Every sound feeds the echoes; delays glide.
+void SA_SetEcho(int i, float dirX, float dirY, float dirZ, float delayMs, float gain, float cutoffHz);
+int  SA_EchoCount(void);
 
 // Source `id` also reaches the listener around a corner (2026-11-29): through the opening
 // at world (x, y, z), pathLen long in all (its loudness: the distance law over that), at

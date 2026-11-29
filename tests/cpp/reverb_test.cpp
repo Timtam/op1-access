@@ -1,7 +1,9 @@
 // reverb_test.cpp -- checks src/Reverb.h without the game (built and run by
-// scripts/build-shim.cmd): the decay time it reaches for a few rooms, that it stays
-// stable, and its level against the fixed reverb the radar had before 2026-11-29 (the
-// calibration constant REV_CAL in SpatialAudio.cpp comes from here).
+// scripts/build-shim.cmd): the decay times the network reaches, per band too, that it
+// stays stable (also while its decay and pre-delay change), its level against the fixed
+// reverb the radar had before 2026-11-29 (REV_CAL in SpatialAudio.cpp comes from here),
+// and the early echoes (EchoTap).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -10,7 +12,7 @@
 static const float SR = 48000.0f;
 static int g_fail = 0;
 static void check(bool ok, const char* what, double got, double lo, double hi) {
-    std::printf("%s %-46s %.3f (want %.3f..%.3f)\n", ok ? "ok  " : "FAIL", what, got, lo, hi);
+    std::printf("%s %-50s %.3f (want %.3f..%.3f)\n", ok ? "ok  " : "FAIL", what, got, lo, hi);
     if (!ok) ++g_fail;
 }
 
@@ -41,23 +43,45 @@ float ap(float in, float* buf, int len, int& pos) {
     if (++pos >= len) pos = 0;
     return out;
 }
-void tick(float in, float& L, float& R) {
+// -> the energy of the stereo output for one input sample
+double tick(float in) {
     float wL = 0, wR = 0;
     for (int c = 0; c < RV_COMB; ++c) wL += comb(in, cbL[c], combL[c], cpL[c], csL[c]);
     for (int c = 0; c < RV_COMB; ++c) wR += comb(in, cbR[c], combR[c], cpR[c], csR[c]);
     for (int a = 0; a < RV_AP; ++a) wL = ap(wL, abL[a], apL[a], apL_[a]);
     for (int a = 0; a < RV_AP; ++a) wR = ap(wR, abR[a], apR[a], apR_[a]);
-    L = wL * WET; R = wR * WET;
+    return (double)(wL * WET) * (wL * WET) + (double)(wR * WET) * (wR * WET);
 }
 }
 
-// impulse response (L+R energy per sample) of n samples
-template <class F> static std::vector<double> ir_energy(F tick, int n) {
+static op1rev::FDN g_fdn;   // (static: 600 KB of delay lines)
+
+// second-order (two one-poles) lowpass / highpass, for measuring one band
+struct Lp2 {
+    float a = 0, s1 = 0, s2 = 0;
+    explicit Lp2(float fc) : a(std::exp(-6.2831853f * fc / SR)) {}
+    float lp(float x) { s1 += (1.0f - a) * (x - s1); s2 += (1.0f - a) * (s1 - s2); return s2; }
+    float hp(float x) { s1 += (1.0f - a) * (x - s1); const float h1 = x - s1; s2 += (1.0f - a) * (h1 - s2); return h1 - s2; }
+};
+// the FDN's impulse response, one value per sample: the energy of all four outputs --
+// broadband (band 0), below 100 Hz (1), 400 Hz - 2.5 kHz (2), above 7 kHz (3)
+static std::vector<double> fdn_ir(int n, int band = 0) {
     std::vector<double> e(n);
+    std::vector<Lp2> f1(op1rev::OUTS, Lp2(100.0f)), f2a(op1rev::OUTS, Lp2(400.0f)), f2b(op1rev::OUTS, Lp2(2500.0f)),
+                     f3(op1rev::OUTS, Lp2(7000.0f));
     for (int i = 0; i < n; ++i) {
-        float l, r;
-        tick(i == 0 ? 1.0f : 0.0f, l, r);
-        e[i] = (double)l * l + (double)r * r;
+        if (i % 1024 == 0) g_fdn.beginBlock(1024);
+        float o[op1rev::OUTS];
+        g_fdn.tick(i == 0 ? 1.0f : 0.0f, o);
+        double s = 0;
+        for (int k = 0; k < op1rev::OUTS; ++k) {
+            float v = o[k];
+            if (band == 1) v = f1[k].lp(v);
+            if (band == 2) v = f2b[k].lp(f2a[k].hp(v));
+            if (band == 3) v = f3[k].hp(v);
+            s += (double)v * v;
+        }
+        e[i] = s;
     }
     return e;
 }
@@ -75,99 +99,144 @@ static double rt60(const std::vector<double>& e) {
         if (t25 < 0 && db <= -25.0) { t25 = (long)i; break; }
     }
     if (t5 < 0 || t25 < 0) return -1.0;
-    return 3.0 * (double)(t25 - t5) / SR;   // 20 dB of decay * 3 = 60 dB
+    return 3.0 * (double)(t25 - t5) / SR;
+}
+static op1rev::Params room(float rl, float rm, float rh, float size, float pre = 0, float cut = 0) {
+    op1rev::Params p;
+    p.rtLow = rl; p.rtMid = rm; p.rtHigh = rh; p.size = size; p.preDelayMs = pre; p.hiCut = cut;
+    return p;
 }
 
-static op1rev::FDN g_fdn;   // (static: 300 KB of delay lines)
-
 int main() {
+    const int NIR = (int)(SR * 14);
     // 1) the old reverb's level
-    const int NIR = (int)(SR * 12);
-    const double eOld = total(ir_energy([](float in, float& l, float& r) { oldrv::tick(in, l, r); }, NIR));
-    std::printf("old reverb: energy %.6f, RT60 %.2f s\n", eOld,
-        rt60(ir_energy([](float in, float& l, float& r) { oldrv::tick(in, l, r); }, NIR)));
+    std::vector<double> eo(NIR);
+    for (int i = 0; i < NIR; ++i) eo[i] = oldrv::tick(i == 0 ? 1.0f : 0.0f);
+    const double eOld = total(eo);
+    std::printf("old reverb: energy %.6f, RT60 %.2f s\n", eOld, rt60(eo));
 
-    // 2) decay time without damping: rtHigh = rtLow, no output lowpass
-    const float rts[] = { 0.5f, 1.0f, 3.3f };
-    const float sizes[] = { 0.3f, 0.6f, 1.6f };
+    // 2) decay time in the mid band, all bands set alike, over sizes (the modulation must
+    //    not spoil it; it does take some highs, like air)
+    const float rts[] = { 0.5f, 1.0f, 3.3f, 6.0f };
+    const float sizes[] = { 0.3f, 0.8f, 1.6f, 2.2f };
     for (float rt : rts) for (float sz : sizes) {
-        op1rev::Params p; p.rtLow = rt; p.rtHigh = rt; p.size = sz; p.preDelayMs = 0; p.hiCut = 0;
-        g_fdn.configure(p, SR);
-        const double m = rt60(ir_energy([](float in, float& l, float& r) { g_fdn.tick(in, l, r); }, NIR));
-        char what[96]; std::snprintf(what, sizeof what, "RT60 rt=%.1f size=%.1f", rt, sz);
-        check(m > rt * 0.85 && m < rt * 1.15, what, m, rt * 0.85, rt * 1.15);
+        g_fdn.configure(room(rt, rt, rt, sz), SR);
+        const double m = rt60(fdn_ir(NIR, 2));
+        char what[96]; std::snprintf(what, sizeof what, "RT60 mids rt=%.1f size=%.1f", rt, sz);
+        check(m > rt * 0.88 && m < rt * 1.12, what, m, rt * 0.88, rt * 1.12);
     }
 
-    // 3) damping: the broadband decay lies between rtHigh and rtLow
+    // 3) three bands: a cathedral (lows 6 s, mids 4 s, highs 1.5 s)
     {
-        op1rev::Params p; p.rtLow = 3.3f; p.rtHigh = 1.2f; p.size = 1.6f; p.preDelayMs = 10; p.hiCut = 8100;
-        g_fdn.configure(p, SR);
-        const double m = rt60(ir_energy([](float in, float& l, float& r) { g_fdn.tick(in, l, r); }, NIR));
-        check(m > 1.2 && m < 3.3, "RT60 damped (3.3 low, 1.2 high)", m, 1.2, 3.3);
+        g_fdn.configure(room(6.0f, 4.0f, 1.5f, 1.6f), SR);
+        const double lo = rt60(fdn_ir(NIR, 1)), mid = rt60(fdn_ir(NIR, 2)), hi = rt60(fdn_ir(NIR, 3));
+        std::printf("cathedral bands: low %.2f, mid %.2f, high %.2f s\n", lo, mid, hi);
+        check(lo > 4.8 && lo < 7.0, "cathedral: lows (below 100 Hz) ring ~6 s", lo, 4.8, 7.0);
+        check(mid > 3.2 && mid < 4.8, "  mids ~4 s", mid, 3.2, 4.8);
+        check(hi > 0.8 && hi < 2.0, "  highs (above 7 kHz) ~1.5 s", hi, 0.8, 2.0);
+        // and the other way round: a wooden room, lows shorter than mids
+        g_fdn.configure(room(0.4f, 0.8f, 0.6f, 0.4f), SR);
+        const double lo2 = rt60(fdn_ir(NIR, 1)), mid2 = rt60(fdn_ir(NIR, 2));
+        std::printf("wood bands: low %.2f, mid %.2f s\n", lo2, mid2);
+        check(lo2 < mid2 && lo2 > 0.3 && lo2 < 0.55, "wood: lows shorter (~0.4 s)", lo2, 0.3, 0.55);
     }
 
-    // 4) pre-delay: nothing comes out before it
+    // 4) pre-delay: nothing before it; and it glides when it changes
     {
-        op1rev::Params p; p.preDelayMs = 25; p.size = 0.3f;
-        g_fdn.configure(p, SR);
-        const auto e = ir_energy([](float in, float& l, float& r) { g_fdn.tick(in, l, r); }, (int)(SR * 0.1));
+        g_fdn.configure(room(1, 1, 1, 0.3f, 25), SR);
+        const auto e = fdn_ir((int)(SR * 0.1));
         int first = -1;
         for (size_t i = 0; i < e.size(); ++i) if (e[i] > 1e-12) { first = (int)i; break; }
         const double ms = first * 1000.0 / SR;
         check(ms >= 25.0 && ms < 40.0, "first output after the 25 ms pre-delay (ms)", ms, 25.0, 40.0);
     }
 
-    // 5) stability: 60 s of noise into the longest, brightest room
+    // 5) stability: 60 s of noise into the longest room, the decay and pre-delay changing
+    //    every few seconds while it sounds
     {
-        op1rev::Params p; p.rtLow = 8.0f; p.rtHigh = 8.0f; p.size = 2.2f; p.hiCut = 0;
-        g_fdn.configure(p, SR);
+        g_fdn.configure(room(9, 9, 9, 2.2f, 5), SR);
         unsigned s = 12345;
         double peak = 0; bool finite = true;
         for (int i = 0; i < (int)(SR * 60); ++i) {
+            if (i % 1024 == 0) {
+                if (i % (1024 * 150) == 0) {
+                    const float r = 0.3f + (float)((i / (1024 * 150)) % 5) * 2.0f;
+                    g_fdn.setDecay(room(r * 1.3f, r, r * 0.4f, 2.2f, 5.0f + (float)((i / 1024) % 7) * 20.0f, 9000));
+                }
+                g_fdn.beginBlock(1024);
+            }
             s = s * 1664525u + 1013904223u;
             const float in = ((float)(s >> 8) / 16777216.0f - 0.5f) * 0.5f;
-            float l, r;
-            g_fdn.tick(in, l, r);
-            if (!std::isfinite(l) || !std::isfinite(r)) { finite = false; break; }
-            peak = std::fmax(peak, std::fabs(l));
+            float o[op1rev::OUTS];
+            g_fdn.tick(in, o);
+            for (int k = 0; k < op1rev::OUTS; ++k) {
+                if (!std::isfinite(o[k])) { finite = false; break; }
+                peak = std::fmax(peak, std::fabs(o[k]));
+            }
+            if (!finite) break;
         }
-        check(finite && peak < 50.0, "60 s noise, RT 8 s: bounded peak", peak, 0.0, 50.0);
+        check(finite && peak < 50.0, "60 s noise, decay and pre-delay changing: bounded", peak, 0.0, 50.0);
     }
 
-    // 6) clamping: absurd values stay usable
+    // 6) a live decay change takes hold: 1 s -> 4 s mid-tail rings longer
     {
-        op1rev::Params p; p.rtLow = -1; p.rtHigh = 99; p.size = 100; p.preDelayMs = 1e6f; p.hiCut = 5;
+        g_fdn.configure(room(1, 1, 1, 1.0f), SR);
+        std::vector<double> a = fdn_ir((int)(SR * 0.2));
+        g_fdn.setDecay(room(4, 4, 4, 1.0f));
+        std::vector<double> b = fdn_ir(NIR);   // (no new impulse: the tail goes on, now slower)
+        const double m = rt60(b);
+        check(m > 3.0 && m < 5.0, "decay changed live: the rest of the tail ~4 s", m, 3.0, 5.0);
+    }
+
+    // 7) clamping: absurd values stay usable
+    {
+        op1rev::Params p = room(-1, 99, -5, 100, 1e6f, 5);
         p.clamp();
-        const bool ok = p.rtLow >= 0.1f && p.rtHigh <= p.rtLow && p.size <= 2.2f && p.preDelayMs <= 300.0f && p.hiCut >= 500.0f;
+        const bool ok = p.rtLow >= 0.1f && p.rtMid <= 9.0f && p.rtHigh >= 0.05f && p.size <= 2.2f &&
+                        p.preDelayMs <= 300.0f && p.hiCut >= 500.0f;
         check(ok, "clamped parameters", p.size, 0.2, 2.2);
     }
 
-    // 7) the level against the old reverb: REV_CAL for the default room
+    // 8) the four outputs are decorrelated (the virtual speakers around you)
     {
-        op1rev::Params p;   // the defaults = the radar's "default" preset
+        g_fdn.configure(room(2, 2, 2, 1.0f), SR);
+        double c01 = 0, e0 = 0, e1 = 0;
+        for (int i = 0; i < (int)(SR * 2); ++i) {
+            if (i % 1024 == 0) g_fdn.beginBlock(1024);
+            float o[op1rev::OUTS];
+            g_fdn.tick(i == 0 ? 1.0f : 0.0f, o);
+            c01 += (double)o[0] * o[1]; e0 += (double)o[0] * o[0]; e1 += (double)o[1] * o[1];
+        }
+        const double r = std::fabs(c01) / std::sqrt(e0 * e1);
+        check(r < 0.2, "outputs 1 and 2 decorrelated (|correlation|)", r, 0.0, 0.2);
+    }
+
+    // 9) the level against the old reverb: REV_CAL for the default room
+    {
+        op1rev::Params p;   // the defaults = the radar's fallback room
         g_fdn.configure(p, SR);
-        const auto e = ir_energy([](float in, float& l, float& r) { g_fdn.tick(in, l, r); }, NIR);
+        const auto e = fdn_ir(NIR);
         const double eNew = total(e);
         const double cal = std::sqrt(eOld / eNew);
         std::printf("default room: energy %.6f, RT60 %.2f s -> REV_CAL %.4f\n", eNew, rt60(e), cal);
-        // the presets main.lua uses, at wet 1: energy against the old reverb, in dB
         struct { const char* name; op1rev::Params p; } pre[] = {
-            { "cave",  { 3.3f, 2.4f, 10, 1.6f, 8100 } },
-            { "house", { 0.55f, 0.35f, 3, 0.3f, 8000 } },
-            { "town",  { 1.1f, 0.65f, 18, 1.0f, 9000 } },
-            { "field", { 0.5f, 0.3f, 25, 1.3f, 8000 } },
-            { "ruins", { 1.0f, 0.55f, 12, 0.9f, 8000 } },
+            { "hut 0.5 s",       room(0.45f, 0.5f, 0.4f, 0.2f, 4, 12000) },
+            { "hall 2 s",        room(2.4f, 2.0f, 1.2f, 0.8f, 25, 12000) },
+            { "cathedral 6 s",   room(7.0f, 6.0f, 2.0f, 1.4f, 60, 12000) },
+            { "cave 3.3 s",      room(3.6f, 3.3f, 2.4f, 1.0f, 10, 8100) },
+            { "street 1 s",      room(1.1f, 1.0f, 0.7f, 0.6f, 15, 12000) },
+            { "field 0.3 s",     room(0.35f, 0.3f, 0.2f, 1.0f, 30, 12000) },
         };
         for (auto& q : pre) {
             g_fdn.configure(q.p, SR);
-            const auto eq = ir_energy([](float in, float& l, float& r) { g_fdn.tick(in, l, r); }, NIR);
-            std::printf("  %-6s RT60 %.2f s, level %+.1f dB against the old reverb (wet 1)\n", q.name, rt60(eq),
+            const auto eq = fdn_ir(NIR);
+            std::printf("  %-14s RT60 %.2f s, level %+.1f dB against the old reverb (wet 1)\n", q.name, rt60(eq),
                 10.0 * std::log10(total(eq) * cal * cal / eOld));
         }
     }
 
-    // 8) an early echo (EchoTap): an impulse comes back after its delay, at its gain; the
-    // delay glides; a big jump fades the echo out first and starts it anew from silence
+    // 10) an early echo (EchoTap): an impulse comes back after its delay, at its gain; the
+    //     delay glides; a big jump fades the echo out first and starts it anew from silence
     {
         constexpr int LINE = 16384, BLK = 1024;
         static float line[LINE];
@@ -185,16 +254,13 @@ int main() {
         for (int i = 1; i < BLK; ++i) if (std::fabs(out[i]) > std::fabs(out[peak])) peak = i;
         check(peak == 100, "the echo after its delay (samples)", peak, 100, 100);
         check(std::fabs(out[100] - 0.5f) < 1e-4, "at its gain", out[100], 0.4999, 0.5001);
-        // a small change glides: the impulse lands between the old and the new delay
         block(true, 140.0f, 0.5f);
         peak = 0;
         for (int i = 1; i < BLK; ++i) if (std::fabs(out[i]) > std::fabs(out[peak])) peak = i;
         check(peak >= 100 && peak <= 104, "a glide moves it gently (peak sample)", peak, 100, 104);
-        // a jump to 3000: this block fades out at the old delay, the next starts from silence
         block(false, 3000.0f, 0.5f);
         check(std::fabs(tap.gain) < 1e-6, "a jump: faded out first", tap.gain, 0.0, 0.0);
         check(std::fabs(tap.delay - 3000.0f) < 1e-3, "  then at the new delay", tap.delay, 3000.0, 3000.0);
-        // fractional delays interpolate
         op1rev::EchoTap t2 = {};
         pos = 0;
         std::fill(line, line + LINE, 0.0f);

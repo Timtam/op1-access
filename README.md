@@ -231,18 +231,23 @@ game's gamepad options stays the game's.
   wall radar sounds the walls ahead and to the sides, a thud plays when you walk into
   one, and a chirp when you pass through a door. You can put your own sounds in
   `Mods\OP1Access\Assets` (see the `README.md` there).
-- **The radar sounds like the place you are in.** In caves and most dungeons it gets
-  the game's own cave reverb, the one the game puts on voices and sounds there; inside a
-  house a small room, in towns short echoes from the houses, and on open fields hardly
-  any reverb. Snow swallows the highs, rock and canyons ring longer. **R** sets how much
-  reverb you hear: off, quiet, normal, strong.
+- **The radar sounds like the place you are in.** The mod measures the room around you
+  -- how big it is, how far the walls are, what they and the floor are made of -- and
+  works out the reverb as a real room of that size would ring: a small house about half
+  a second, a big hall two, a cathedral several seconds with its lows ringing longest
+  and the highs dying first, a cave chamber about as long as the game's own cave reverb,
+  a narrow tunnel less; outdoors an alley or a street answers, an open field hardly. The
+  tail comes from all around you, more from where the walls are. By a house's door
+  street and house blend: from the doorway you hear the room inside ring out, more with
+  the door open. **R** sets how much reverb you hear: off, quiet, normal, strong.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a
   second after the sound, a far one later and softer, stone clearly, wood less, hedges
-  hardly; low things like fences and tables don't. The reverb's tail leans to the side
-  where the walls are, and grows a little the more closed in you are. **T** sets the
-  echoes: off, quiet, normal, strong.
+  hardly; low things like fences and tables don't. The floor answers too, from below
+  (stone clearly, grass, carpet and snow hardly), and in a house or a cave the ceiling
+  from above, later the higher the room. **T** sets the echoes: off, quiet, normal,
+  strong.
 - **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
   dull and quieter, more so through stone than through wood, and duller still behind
   two walls; low things like fences, tables and hedges don't count, and an open door

@@ -8,10 +8,14 @@ turns that section into the next version and uses it as the release notes.
 ### Exploring
 
 - The radar sounds like the place you are in. Before, it had the same reverb
-  everywhere, even on an open field. Now caves and most dungeons get the game's own cave
-  reverb, the one the game puts on voices and sounds there. A house gets a small room,
-  towns short echoes from the houses, and fields hardly any reverb. **R** sets how much
-  reverb you hear: off, quiet, normal, strong.
+  everywhere, even on an open field. Now the mod measures the room around you -- its
+  size, how far the walls are, what they and the floor are made of -- and the reverb
+  rings as a real room of that size would: a small house about half a second, a
+  cathedral several seconds with its lows ringing longest, a cave chamber about as long
+  as the game's own cave reverb, a tunnel less; outdoors streets and alleys answer, open
+  fields hardly. The tail comes from all around you, more from where the walls are. By a
+  house's door the street and the house blend, and through an open door the room inside
+  rings out. **R** sets how much reverb you hear: off, quiet, normal, strong.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
   quieter: stone muffles more than wood, and two walls more than one. Fences, tables and
   hedges don't count, and an open door lets the sound through. A sound never goes silent.
@@ -23,9 +27,10 @@ turns that section into the next version and uses it as the release notes.
 - You hear the walls around you by their echoes. Every radar sound echoes off the walls
   near you at head height, each echo from its wall's direction: a wall right beside you
   answers within a few thousandths of a second, a far one later and softer. Stone
-  echoes clearly, wood less, hedges hardly. The reverb's tail leans to the side with the
-  walls. **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept
-  in `settings.txt` in the mod's folder, also over updates.
+  echoes clearly, wood less, hedges hardly. The floor answers from below, by what it is
+  made of, and in a house or a cave the ceiling from above. **T** sets the echoes: off,
+  quiet, normal, strong. R, Shift + R and T are kept in `settings.txt` in the mod's
+  folder, also over updates.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.

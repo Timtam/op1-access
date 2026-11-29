@@ -1,86 +1,112 @@
 #pragma once
-// Reverb.h -- the radar's room (2026-11-29): an 8-line feedback delay network (FDN)
-// whose decay, size, pre-delay and brightness follow the surroundings (SA_SetReverb,
-// chosen in main.lua from the game's own level data). Header-only, so
-// tests/cpp/reverb_test.cpp can measure it without the game.
+// Reverb.h -- the radar's room: a feedback delay network (FDN) and the early echoes.
+// Header-only, so tests/cpp/reverb_test.cpp can measure it without the game.
 //
-// Signal path per sample: mono in -> pre-delay -> 4 series allpasses (input diffusion:
-// a ping becomes a short cloud, not a train of separate echoes) -> 8 delay lines mixed
-// by a normalized Hadamard matrix. Each line decays by its gain g (rtLow at low
-// frequencies) through a one-pole lowpass that makes the highs die faster (rtHigh at
-// Nyquist, Jot's method: matched at DC and Nyquist). Two orthogonal sign patterns over
-// the line outputs give a decorrelated stereo pair; a one-pole lowpass at hiCut darkens
-// it (the game's cave reverb cuts above 8.1 kHz).
+// FDN v2 (2026-11-29, the user: a cathedral didn't sound like one; long tails need a
+// smoother network). Per sample: mono in -> a pre-delay that glides when it changes -> 4
+// series allpasses (input diffusion: a ping becomes a short cloud) -> 16 delay lines mixed
+// by a normalized 16x16 Hadamard matrix. Each line's read point wanders a few samples on a
+// slow sine of its own (modulation: long tails don't ring metallic). Decay in THREE BANDS:
+// the line's mid gain, a low shelf below ~250 Hz and a high damping above ~4 kHz (first
+// order each), so lows, mids and highs reach -60 dB after rtLow, rtMid and rtHigh -- a
+// stone hall's lows ring longest, the air takes the highs. The decay can change while it
+// sounds (setDecay, eased over a block); only a new size needs a fresh network. Four
+// orthogonal sign patterns over the lines give four decorrelated outputs: the virtual
+// speakers around the listener (front left, front right, back left, back right).
 
 #include <cmath>
 #include <cstring>
 
 namespace op1rev {
 
-constexpr int   N        = 8;
-constexpr int   LINE_MAX = 8192;    // per delay line: 170 ms at 48 kHz
-constexpr int   PRE_MAX  = 16384;   // pre-delay: 341 ms
+constexpr int   N        = 16;
+constexpr int   OUTS     = 4;
+constexpr int   LINE_MAX = 8192;    // per delay line (a power of two): 170 ms at 48 kHz
+constexpr int   PRE_MAX  = 16384;   // pre-delay (a power of two): 341 ms
 constexpr int   AP_N     = 4;
 constexpr int   AP_MAX   = 2048;    // diffusion allpasses: up to 42 ms
 constexpr float AP_G     = 0.6f;
+constexpr float F_LOW    = 250.0f;  // the low band's edge
+constexpr float F_HIGH   = 4000.0f; // the high band's edge
+constexpr float MOD_DEPTH = 6.0f;   // samples the read points wander (x size, at most 14)
 
-// line lengths (ms) at size 1.0: spread over about one octave, no common ratios
-constexpr float LINE_MS[N] = { 31.7f, 37.3f, 41.1f, 47.9f, 53.3f, 59.9f, 67.1f, 73.7f };
+// line lengths (ms) at size 1.0: 16 values over about 1.7 octaves, no common ratios
+constexpr float LINE_MS[N] = { 23.3f, 26.9f, 29.1f, 31.7f, 34.3f, 37.3f, 41.1f, 44.3f,
+                               47.9f, 51.1f, 53.3f, 57.7f, 61.9f, 67.1f, 70.3f, 74.9f };
 constexpr float AP_MS[AP_N] = { 4.77f, 3.59f, 12.73f, 9.30f };
-// which sign each line takes the input with, and the two output patterns (orthogonal)
-constexpr float IN_SIGN[N] = { 1, -1, 1, -1, 1, -1, 1, -1 };
-constexpr float OUT_L[N]   = { 1, -1, 1, -1, 1, -1, 1, -1 };
-constexpr float OUT_R[N]   = { 1, 1, -1, -1, 1, 1, -1, -1 };
+// the modulation rates (Hz): slow, all different
+constexpr float MOD_HZ[N] = { 0.13f, 0.17f, 0.23f, 0.29f, 0.31f, 0.37f, 0.41f, 0.43f,
+                              0.47f, 0.53f, 0.59f, 0.61f, 0.67f, 0.71f, 0.73f, 0.79f };
+
+// a Walsh sign: row r of the 16x16 Hadamard matrix, column i
+inline float walsh(int r, int i) {
+    int v = r & i, c = 0;
+    while (v) { c ^= 1; v &= v - 1; }
+    return c ? -1.0f : 1.0f;
+}
+// the input takes row 3, the four outputs rows 1, 2, 4, 8 (orthogonal to each other)
+constexpr int IN_ROW = 3;
+constexpr int OUT_ROW[OUTS] = { 1, 2, 4, 8 };
+struct Signs {
+    float in[N], out[OUTS][N];
+    Signs() {
+        for (int i = 0; i < N; ++i) {
+            in[i] = walsh(IN_ROW, i);
+            for (int k = 0; k < OUTS; ++k) out[k][i] = walsh(OUT_ROW[k], i);
+        }
+    }
+};
+inline const Signs kSigns{};
 
 struct Params {
-    float rtLow      = 0.85f;   // s: decay at low frequencies
-    float rtHigh     = 0.60f;   // s: decay near Nyquist (clamped to <= rtLow)
-    float preDelayMs = 8.0f;    // ms before the first reflections
+    float rtLow      = 0.85f;   // s: decay below ~250 Hz
+    float rtMid      = 0.75f;   // s: decay around 1 kHz
+    float rtHigh     = 0.60f;   // s: decay above ~4 kHz
+    float preDelayMs = 8.0f;    // ms before the network starts
     float size       = 0.6f;    // scales the delay lines: room size
-    float hiCut      = 9000.0f; // Hz: lowpass on the output (0 = none)
+    float hiCut      = 9000.0f; // Hz: lowpass on the outputs (0 = none)
 
+    // the same network? (only the size needs a new one; the rest changes live)
+    bool sameShape(const Params& o) const { return std::fabs(size - o.size) <= 0.03f * o.size; }
     bool same(const Params& o) const {
-        return std::fabs(rtLow - o.rtLow) < 1e-3f && std::fabs(rtHigh - o.rtHigh) < 1e-3f &&
-               std::fabs(preDelayMs - o.preDelayMs) < 1e-2f && std::fabs(size - o.size) < 1e-3f &&
+        return sameShape(o) && std::fabs(rtLow - o.rtLow) < 1e-3f && std::fabs(rtMid - o.rtMid) < 1e-3f &&
+               std::fabs(rtHigh - o.rtHigh) < 1e-3f && std::fabs(preDelayMs - o.preDelayMs) < 1e-2f &&
                std::fabs(hiCut - o.hiCut) < 0.5f;
     }
-    // keep every value in a range the buffers and the math can take
     void clamp() {
         auto cl = [](float v, float lo, float hi, float def) {
             if (!(v == v)) return def;   // NaN
             return v < lo ? lo : (v > hi ? hi : v);
         };
-        rtLow      = cl(rtLow, 0.1f, 8.0f, 0.85f);
-        rtHigh     = cl(rtHigh, 0.05f, rtLow, rtLow);
+        rtLow      = cl(rtLow, 0.1f, 9.0f, 0.85f);
+        rtMid      = cl(rtMid, 0.1f, 9.0f, 0.75f);
+        rtHigh     = cl(rtHigh, 0.05f, 9.0f, 0.6f);
         preDelayMs = cl(preDelayMs, 0.0f, 300.0f, 8.0f);
         size       = cl(size, 0.2f, 2.2f, 0.6f);
         hiCut      = (hiCut <= 0.0f) ? 0.0f : cl(hiCut, 500.0f, 20000.0f, 9000.0f);
     }
 };
 
-// (No member initializers: a global FDN then lives in zeroed memory (.bss). With them,
-// the compiler wrote all ~350 KB of delay lines into the DLL. configure() sets it all up.)
+// (No member initializers: a global FDN then lives in zeroed memory (.bss) -- with them
+// the compiler wrote all the delay lines into the DLL. configure() sets it all up.)
 class FDN {
 public:
     void configure(const Params& in, float sr) {
         Params p = in;
         p.clamp();
-        pr_[0] = p.rtLow; pr_[1] = p.rtHigh; pr_[2] = p.preDelayMs; pr_[3] = p.size; pr_[4] = p.hiCut;
+        sr_ = sr;
         for (int i = 0; i < N; ++i) {
             int L = (int)std::lround(LINE_MS[i] * p.size * sr / 1000.0f);
             if (L < 64) L = 64;
-            if (L > LINE_MAX - 1) L = LINE_MAX - 1;
-            L |= 1;   // odd lengths: fewer shared factors between the lines
+            if (L > LINE_MAX - 32) L = LINE_MAX - 32;
+            L |= 1;   // odd lengths: fewer shared factors
             for (int j = 0; j < i; ++j) if (len_[j] == L) L += 2;
             len_[i] = L;
-            // gain per pass for -60 dB after rtLow; the highs reach it after rtHigh
-            const float gDC = std::pow(10.0f, -3.0f * (float)L / (sr * p.rtLow));
-            const float gHF = std::pow(10.0f, -3.0f * (float)L / (sr * p.rtHigh));
-            float r = gHF / gDC;
-            if (r > 1.0f) r = 1.0f;
-            g_[i] = gDC;
-            b_[i] = (1.0f - r) / (1.0f + r);
+            const float w = 6.2831853f * MOD_HZ[i] / sr;   // the line's sine, as a rotation
+            rc_[i] = std::cos(w); rs_[i] = std::sin(w);
+            mc_[i] = std::cos(1.7f * (float)i); ms_[i] = std::sin(1.7f * (float)i);
         }
+        depth_ = MOD_DEPTH * (p.size < 0.5f ? 0.5f : (p.size > 2.2f ? 2.2f : p.size));
         const float apScale = p.size < 0.5f ? 0.5f : (p.size > 1.5f ? 1.5f : p.size);
         for (int a = 0; a < AP_N; ++a) {
             int L = (int)std::lround(AP_MS[a] * apScale * sr / 1000.0f);
@@ -88,35 +114,88 @@ public:
             if (L > AP_MAX - 1) L = AP_MAX - 1;
             apLen_[a] = L;
         }
-        preLen_ = (int)std::lround(p.preDelayMs * sr / 1000.0f);
-        if (preLen_ < 1) preLen_ = 1;
-        if (preLen_ > PRE_MAX - 1) preLen_ = PRE_MAX - 1;
-        hcA_ = (p.hiCut > 0.0f) ? std::exp(-6.2831853f * p.hiCut / sr) : 0.0f;
+        aL_ = std::exp(-6.2831853f * F_LOW / sr);
+        aH_ = std::exp(-6.2831853f * F_HIGH / sr);
+        size_ = p.size;
         clear();
+        setDecay(p, true);
+        preD_ = preT_;
     }
     void clear() {
         std::memset(buf_, 0, sizeof(buf_));
         std::memset(pre_, 0, sizeof(pre_));
         std::memset(ap_, 0, sizeof(ap_));
-        std::memset(lp_, 0, sizeof(lp_));
-        std::memset(pos_, 0, sizeof(pos_));
+        std::memset(lpL_, 0, sizeof(lpL_));
+        std::memset(lpH_, 0, sizeof(lpH_));
         std::memset(apPos_, 0, sizeof(apPos_));
-        prePos_ = 0;
-        hcL_ = hcR_ = 0.0f;
+        std::memset(hc_, 0, sizeof(hc_));
+        pos_ = 0; prePos_ = 0;
     }
-    // the room set up last (clamped)
+    // the decay, pre-delay and brightness, while it sounds (now: at once, for configure)
+    void setDecay(const Params& in, bool now = false) {
+        Params p = in;
+        p.clamp();
+        for (int i = 0; i < N; ++i) {
+            const float L = (float)len_[i];
+            const float gL = std::pow(10.0f, -3.0f * L / (sr_ * p.rtLow));
+            const float gM = std::pow(10.0f, -3.0f * L / (sr_ * p.rtMid));
+            const float gH = std::pow(10.0f, -3.0f * L / (sr_ * p.rtHigh));
+            float kL = gL / gM, kH = gH / gM;
+            // (never above unity overall: lows and highs both longer than the mids can't add up)
+            const float peak = gM * (kL > 1.0f ? kL : 1.0f) * (kH > 1.0f ? kH : 1.0f);
+            if (peak > 0.9995f) { const float s = 0.9995f / peak; kL *= s; kH *= s; }
+            gMT_[i] = gM; kLT_[i] = kL; kHT_[i] = kH;
+            if (now) { gM_[i] = gM; kL_[i] = kL; kH_[i] = kH; }
+        }
+        preT_ = p.preDelayMs * sr_ / 1000.0f;
+        if (preT_ < 1.0f) preT_ = 1.0f;
+        if (preT_ > (float)(PRE_MAX - 2)) preT_ = (float)(PRE_MAX - 2);
+        hcA_ = (p.hiCut > 0.0f) ? std::exp(-6.2831853f * p.hiCut / sr_) : 0.0f;
+        pr_[0] = p.rtLow; pr_[1] = p.rtMid; pr_[2] = p.rtHigh; pr_[3] = p.preDelayMs; pr_[4] = p.hiCut;
+    }
+    // the room as set up (clamped)
     Params params() const {
         Params p;
-        p.rtLow = pr_[0]; p.rtHigh = pr_[1]; p.preDelayMs = pr_[2]; p.size = pr_[3]; p.hiCut = pr_[4];
+        p.rtLow = pr_[0]; p.rtMid = pr_[1]; p.rtHigh = pr_[2]; p.preDelayMs = pr_[3]; p.hiCut = pr_[4];
+        p.size = size_;
         return p;
     }
+    // before a block of n samples: the decay eases to its target over it; the modulation's
+    // sines are kept on the unit circle
+    void beginBlock(int n) {
+        const float inv = 1.0f / (float)n;
+        for (int i = 0; i < N; ++i) {
+            dgM_[i] = (gMT_[i] - gM_[i]) * inv;
+            dkL_[i] = (kLT_[i] - kL_[i]) * inv;
+            dkH_[i] = (kHT_[i] - kH_[i]) * inv;
+            const float m = 1.0f / std::sqrt(mc_[i] * mc_[i] + ms_[i] * ms_[i]);
+            mc_[i] *= m; ms_[i] *= m;
+        }
+        blockLeft_ = n;
+    }
 
-    // one mono sample in, one stereo sample out (written, not added)
-    inline void tick(float in, float& outL, float& outR) {
-        // pre-delay
-        float x = pre_[prePos_];
+    // one mono sample in, four out (written, not added)
+    inline void tick(float in, float out[OUTS]) {
+        if (blockLeft_ > 0) {
+            --blockLeft_;
+            for (int i = 0; i < N; ++i) { gM_[i] += dgM_[i]; kL_[i] += dkL_[i]; kH_[i] += dkH_[i]; }
+        }
+        // pre-delay, its read point gliding toward a new length (2 % pitch at most)
         pre_[prePos_] = in;
-        if (++prePos_ >= preLen_) prePos_ = 0;
+        if (preD_ != preT_) {
+            const float st = 0.02f, dlt = preT_ - preD_;
+            preD_ += (dlt > st) ? st : ((dlt < -st) ? -st : dlt);
+        }
+        float x;
+        {
+            const float rp = (float)prePos_ - preD_;
+            const float fl = std::floor(rp);
+            const int i0 = (int)fl;
+            const float fr = rp - fl;
+            const float s0 = pre_[i0 & (PRE_MAX - 1)], s1 = pre_[(i0 + 1) & (PRE_MAX - 1)];
+            x = s0 + (s1 - s0) * fr;
+        }
+        prePos_ = (prePos_ + 1) & (PRE_MAX - 1);
         // input diffusion (Schroeder allpasses)
         for (int a = 0; a < AP_N; ++a) {
             float& cell = ap_[a][apPos_[a]];
@@ -126,49 +205,65 @@ public:
             if (++apPos_[a] >= apLen_[a]) apPos_[a] = 0;
             x = y;
         }
-        // the lines' outputs
+        // the lines, read at their wandering points
         float o[N];
-        for (int i = 0; i < N; ++i) o[i] = buf_[i][pos_[i]];
-        float l = 0.0f, r = 0.0f;
-        for (int i = 0; i < N; ++i) { l += OUT_L[i] * o[i]; r += OUT_R[i] * o[i]; }
-        // decay: damping lowpass, then the line's gain
+        for (int i = 0; i < N; ++i) {
+            const float c = mc_[i], s = ms_[i];
+            mc_[i] = c * rc_[i] - s * rs_[i];
+            ms_[i] = s * rc_[i] + c * rs_[i];
+            const float rp = (float)pos_ - ((float)len_[i] + depth_ * ms_[i]);
+            const float fl = std::floor(rp);
+            const int i0 = (int)fl;
+            const float fr = rp - fl;
+            const float* b = buf_[i];
+            const float s0 = b[i0 & (LINE_MAX - 1)], s1 = b[(i0 + 1) & (LINE_MAX - 1)];
+            o[i] = s0 + (s1 - s0) * fr;
+        }
+        for (int k = 0; k < OUTS; ++k) {
+            float v = 0.0f;
+            for (int i = 0; i < N; ++i) v += kSigns.out[k][i] * o[i];
+            out[k] = v * 0.25f;   // 1/sqrt(16)
+        }
+        // decay in three bands: low shelf, high damping, the mid gain
         float f[N];
         for (int i = 0; i < N; ++i) {
-            lp_[i] = (1.0f - b_[i]) * o[i] + b_[i] * lp_[i];
-            f[i] = g_[i] * lp_[i];
+            lpL_[i] += (1.0f - aL_) * (o[i] - lpL_[i]);
+            const float s = o[i] + (kL_[i] - 1.0f) * lpL_[i];
+            lpH_[i] += (1.0f - aH_) * (s - lpH_[i]);
+            const float t = kH_[i] * s + (1.0f - kH_[i]) * lpH_[i];
+            f[i] = gM_[i] * t;
         }
-        // normalized 8x8 Hadamard (fast Walsh-Hadamard transform): lossless mixing
+        // normalized 16x16 Hadamard (fast Walsh-Hadamard transform): lossless mixing
         for (int h = 1; h < N; h <<= 1)
             for (int i = 0; i < N; i += h << 1)
                 for (int j = i; j < i + h; ++j) {
                     const float a = f[j], b = f[j + h];
                     f[j] = a + b; f[j + h] = a - b;
                 }
-        constexpr float HN = 0.35355339f;   // 1/sqrt(8)
-        for (int i = 0; i < N; ++i) {
-            buf_[i][pos_[i]] = f[i] * HN + x * IN_SIGN[i];
-            if (++pos_[i] >= len_[i]) pos_[i] = 0;
-        }
-        // stereo out, darkened above hiCut
-        l *= HN; r *= HN;
+        for (int i = 0; i < N; ++i) buf_[i][pos_] = f[i] * 0.25f + x * kSigns.in[i];
+        pos_ = (pos_ + 1) & (LINE_MAX - 1);
         if (hcA_ > 0.0f) {
-            hcL_ = (1.0f - hcA_) * l + hcA_ * hcL_;
-            hcR_ = (1.0f - hcA_) * r + hcA_ * hcR_;
-            l = hcL_; r = hcR_;
+            for (int k = 0; k < OUTS; ++k) { hc_[k] = (1.0f - hcA_) * out[k] + hcA_ * hc_[k]; out[k] = hc_[k]; }
         }
-        outL = l; outR = r;
     }
 
 private:
+    float sr_;
     float pr_[5];
+    float size_;
     float buf_[N][LINE_MAX];
-    int   len_[N], pos_[N];
-    float g_[N], b_[N], lp_[N];
+    int   len_[N];
+    int   pos_;
+    float rc_[N], rs_[N], mc_[N], ms_[N], depth_;
+    float gM_[N], kL_[N], kH_[N], gMT_[N], kLT_[N], kHT_[N], dgM_[N], dkL_[N], dkH_[N];
+    int   blockLeft_;
+    float lpL_[N], lpH_[N], aL_, aH_;
     float pre_[PRE_MAX];
-    int   preLen_, prePos_;
+    int   prePos_;
+    float preD_, preT_;
     float ap_[AP_N][AP_MAX];
     int   apLen_[AP_N], apPos_[AP_N];
-    float hcA_, hcL_, hcR_;
+    float hcA_, hc_[OUTS];
 };
 
 // One early reflection (2026-11-29: the walls around you): reads a shared delay line at a

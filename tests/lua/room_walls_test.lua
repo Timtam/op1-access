@@ -44,10 +44,11 @@ local function seg_box(sx, sy, sz, ex, ey, ez, b)
     if axis then n[axis] = d[axis] > 0 and -1 or 1 end
     return t0, n
 end
-local function trace(sx, sy, sz, ex, ey, ez)
+local function trace(sx, sy, sz, ex, ey, ez, ch)
     local best, bb, bn
     for _, b in ipairs(WORLD) do
-        local t, n = seg_box(sx, sy, sz, ex, ey, ez, b)
+        local t, n
+        if not (b.ch1 and ch ~= 1) then t, n = seg_box(sx, sy, sz, ex, ey, ez, b) end
         if t and (not best or t < best) then best, bb, bn = t, b, n end
     end
     if not best then return false end
@@ -58,6 +59,7 @@ end
 local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
+    local rooms, walls = {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
@@ -75,23 +77,29 @@ local function setup(opts)
             end
             return nil
         end,
-        AudioSetReverb = function(...) reverb[#reverb + 1] = { ... } end,
+        AudioSetRoom = function(r, ...)
+            local t = { ... }
+            local q = { r = r, rtL = t[1], rtM = t[2], rtH = t[3], pre = t[4], size = t[5], cut = t[6], wet = t[7], w = t[8] }
+            rooms[#rooms + 1] = q
+            if r == 0 then reverb[#reverb + 1] = q end
+        end,
+        AudioSetRoomWalls = function(f, r, b, l) walls[#walls + 1] = { f, r, b, l } end,
         AudioSetOcclusion = function(slot, g, fc) occl[#occl + 1] = { slot = slot, g = g, fc = fc } end,
         Trace = function(ctx, sx, sy, sz, ex, ey, ez, ch)
             traces = traces + 1
-            local hit, d = trace(sx, sy, sz, ex, ey, ez)
+            local hit, d = trace(sx, sy, sz, ex, ey, ez, ch)
             return true, hit, d
         end,
         TraceHit = function(ctx, sx, sy, sz, ex, ey, ez, ch)
             traces = traces + 1
-            local hit, d, b, n = trace(sx, sy, sz, ex, ey, ez)
+            local hit, d, b, n = trace(sx, sy, sz, ex, ey, ez, ch)
             if not hit then return true, false, 0 end
             local mc, mn = fname(b.mesh or "SM_Thing")
             local ac, an = fname(b.actor or "StaticMeshActor_1")
             return true, true, d, mc, mn, ac, an, n[1], n[2], n[3]
         end,
         ObjArraySetup = function() return 0x7FF600001000 end,
-        AudioSetEcho = function(i, dx, dy, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, delay = delay, gain = gain, fc = fc } end,
+        AudioSetEcho = function(i, dx, dy, dz, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, dz = dz, delay = delay, gain = gain, fc = fc } end,
         AudioEchoCount = function() return 16 end,
         AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
         AudioSetSourcePath = function(slot, x, y, z, len, g, fc)
@@ -135,7 +143,7 @@ local function setup(opts)
     chunk()
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
-        echoes = echoes, tilts = tilts, paths = paths,
+        echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls,
         set_clock = function(t) clock = t end, opts = opts,
         traces = function() return traces end,
     }
@@ -201,7 +209,7 @@ test("env_step: the cave's reverb once, then only on a change", function()
     M.env_step(100, 0, 0, 0)
     assert(#T.reverb == 1, "sent once")
     local r = T.reverb[1]
-    assert(r[1] == 3.3 and r[2] == 2.4 and r[3] == 10 and r[4] == 1.6 and r[5] == 8100 and near(r[6], 1.4), "cave values")
+    assert(r.rtM == 3.3 and r.rtH == 2.4 and r.pre == 10 and r.size == 1.6 and r.cut == 8100 and near(r.wet, 1.4) and r.w == 1, "cave values")
     M.env_step(100.2, 0, 0, 0)
     T.set_clock(101)
     M.env_step(101, 0, 0, 0)
@@ -219,16 +227,20 @@ test("env_step: inside a house, a small room; a lighting zone is no house", func
     local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } }, doors = doors })
     local M = T.M
     M.env_step(100, 0, 0, 0)
-    assert(T.reverb[#T.reverb][1] == 1.1, "town first")
+    assert(T.reverb[#T.reverb].rtM == 1.1 and T.reverb[#T.reverb].w == 1, "town first")
     T.opts.inside = 0xDEAD   -- the zone's flag: not a house
     M.env_step(101, 0, 0, 0)
     assert(#T.reverb == 1, "a zone changes nothing")
+    local nrooms = #T.rooms
     T.opts.inside = 0xA1
     M.env_step(102, 0, 0, 0)
-    assert(#T.reverb == 2 and T.reverb[2][1] == 0.55 and T.reverb[2][4] == 0.3, "house")
+    local h
+    for k = nrooms + 1, #T.rooms do if T.rooms[k].r == 1 then h = T.rooms[k] end end
+    assert(h and h.rtM == 0.55 and h.size == 0.3 and h.w == 1, "the house: room 1, all of it")
+    assert(T.reverb[#T.reverb].w == 0, "the street: silent")
     T.opts.inside = 0xA1
     M.env_step(103, 9000, 0, 0)   -- that door 9000 away: not yours
-    assert(T.reverb[#T.reverb][1] == 1.1, "far door: town again")
+    assert(T.reverb[#T.reverb].rtM == 1.1 and T.reverb[#T.reverb].w == 1, "far door: town again")
 end)
 
 test("R: the strength scales the level and is saved", function()
@@ -242,15 +254,15 @@ test("R: the strength scales the level and is saved", function()
     end
     assert(r_key and sr_key, "R and Shift + R bound")
     M.env_step(100, 0, 0, 0)
-    assert(near(T.reverb[1][6], 0.9), "normal")
+    assert(near(T.reverb[1].wet, 0.9), "normal")
     r_key()
     assert(T.said[#T.said] == "Reverb strong", T.said[#T.said])
     M.env_step(100.1, 0, 0, 0)   -- (the key cleared the throttle)
-    assert(near(T.reverb[2][6], 0.9 * 1.6), "strong")
+    assert(near(T.reverb[2].wet, 0.9 * 1.6), "strong")
     r_key()
     assert(T.said[#T.said] == "Reverb off", T.said[#T.said])
     M.env_step(100.2, 0, 0, 0)
-    assert(T.reverb[3][6] == 0, "off")
+    assert(T.reverb[3].wet == 0, "off")
     local fh = assert(io.open(tmp .. "settings.txt", "rb"))
     local s = fh:read("a"); fh:close()
     assert(s:find("reverb=0", 1, true) and s:find("walls=1", 1, true), s)
@@ -432,12 +444,14 @@ test("the ring: a wall on the right answers from the right, the tail leans right
     assert(e[12] and e[12].gain == 0, "the left ray: nothing there")
     assert(e[0] and e[0].gain == 0, "straight ahead: open")
     assert(e[3].gain < e[4].gain and e[3].delay > e[4].delay, "a slanted ray: weaker and later")
-    assert(T.tilts[#T.tilts] > 0.5, "the tail leans right: " .. T.tilts[#T.tilts])
+    local w = T.walls[#T.walls]
+    assert(w and w[2] > 0.3 and w[4] == 0, string.format("the tail leans right: %.2f / %.2f", w[2], w[4]))
     assert(T.M.echo_wetmul > 0.75, "closed in on one side")
     -- a corridor: both sides, the tail stays in the middle
     WORLD[2] = { -2000, 2000, -170, -150, 0, 600, mesh = "Stone_Wall" }
     ring(T)
-    assert(T.echoes[12].gain > 0 and math.abs(T.tilts[#T.tilts]) < 0.05, "corridor: balanced")
+    w = T.walls[#T.walls]
+    assert(T.echoes[12].gain > 0 and math.abs(w[2] - w[4]) < 0.05, "corridor: balanced")
 end)
 
 test("the ring: head height, open field, only changes sent", function()
@@ -484,10 +498,10 @@ test("the tail's level follows how closed in you are", function()
     local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
     local M = T.M
     M.env_step(100, 0, 0, 0)
-    assert(near(T.reverb[1][6], 0.9), "town")
+    assert(near(T.reverb[1].wet, 0.9), "town")
     M.echo_wetmul = 1.25
     M.env_step(101, 0, 0, 0)
-    assert(near(T.reverb[2][6], 0.9 * 1.25), "enclosed: louder tail")
+    assert(near(T.reverb[2].wet, 0.9 * 1.25), "enclosed: louder tail")
 end)
 
 -- ---------------------------------------------------------------- around the corner
@@ -547,6 +561,152 @@ test("occ_step: the way round sounds, the part through the wall gets quieter", f
     local n = T.paths.n
     M.occ_step(102, p, 0, 0, 82, far, { [1] = 2 })
     assert(T.paths[2] == nil or T.paths[2].g == 0, "beyond PORTAL_RANGE")
+end)
+
+-- ---------------------------------------------------------------- the room, measured
+-- a room of walls: x from x1 to x2, y from y1 to y2 (cm), walls 20 thick, h high
+local function room_walls(x1, x2, y1, y2, h, mesh)
+    return {
+        { x1 - 20, x2 + 20, y1 - 20, y1, 0, h, mesh = mesh }, { x1 - 20, x2 + 20, y2, y2 + 20, 0, h, mesh = mesh },
+        { x1 - 20, x1, y1, y2, 0, h, mesh = mesh }, { x2, x2 + 20, y1, y2, 0, h, mesh = mesh },
+    }
+end
+local function measure(T, ctx_house, cave, floor)
+    local M = T.M
+    M.env.inhouse = ctx_house
+    M.env.lv = cave and { id = 21, reverb = true, kind = 2 } or { id = 40, kind = 0 }
+    M.echo.floor = floor
+    M.room_now = nil
+    for _ = 1, 30 do ring(T) end   -- (30 rings: smoothed in)
+    return M.room_now
+end
+test("the room by its size: a hut, a cathedral, a cave, a tunnel", function()
+    local T = setup()
+    WORLD = room_walls(-200, 200, -250, 250, 400, "Wood_Wall")   -- a 4 x 5 m wooden hut
+    local hut = measure(T, true, false, "wood")
+    WORLD = room_walls(-3000, 3000, -750, 750, 2500, "Stone_Wall")   -- a nave 60 x 15 m
+    local cat = measure(T, true, false, "stone")
+    WORLD = room_walls(-750, 750, -1000, 1000, 1500, "Rock_Cliff")   -- a cave chamber 15 x 20 m
+    local cave = measure(T, false, true, "rock")
+    WORLD = room_walls(-3500, 3500, -200, 200, 1500, "Rock_Cliff")   -- a tunnel 4 m wide
+    local tun = measure(T, false, true, "rock")
+    print(string.format("  hut %.2f/%.2f/%.2f s %.0f m2 %.1f m high; cathedral %.2f/%.2f/%.2f s %.0f m2 %.1f m high pre %.0f size %.2f; cave %.2f s; tunnel %.2f s",
+        hut.rtL, hut.rtM, hut.rtH, hut.area, hut.H, cat.rtL, cat.rtM, cat.rtH, cat.area, cat.H, cat.pre, cat.size, cave.rtM, tun.rtM))
+    assert(hut.rtM > 0.3 and hut.rtM < 0.9, "a hut: short")
+    assert(hut.H < 3.5 and hut.area > 12 and hut.area < 22, "a hut: small and low")
+    assert(cat.rtM > 3.5 and cat.rtM < 8, "a cathedral: long")
+    assert(cat.rtL > cat.rtM and cat.rtH < cat.rtM, "  the lows longest, the highs shortest (the air)")
+    assert(cat.pre > 20 and cat.size > hut.size, "  later and larger")
+    assert(cave.rtM > 1.5 and cave.rtM < 5 and cave.cut == 8100, "a cave chamber: the game's darkness, ~3 s")
+    assert(tun.rtM < cave.rtM, "a narrow tunnel: shorter than the chamber")
+    assert(cat.ceil_mat == "stone" and cave.ceil_mat == "rock", "ceilings of the walls' stuff")
+end)
+
+test("outdoors by the walls around: an alley, a street, a field", function()
+    local T = setup()
+    local function out(world)
+        WORLD = world
+        return measure(T, false, false, "stone")
+    end
+    local alley = out({ { -4000, 4000, -170, -150, 0, 800, mesh = "Stone_Wall" }, { -4000, 4000, 150, 170, 0, 800, mesh = "Stone_Wall" },
+        { 500, 520, -150, 150, 0, 800, mesh = "Stone_Wall" } })
+    local street = out({ { -4000, 4000, -420, -400, 0, 800, mesh = "Stone_Wall" }, { -4000, 4000, 400, 420, 0, 800, mesh = "Stone_Wall" } })
+    local field = out({})
+    print(string.format("  alley %.2f s wet %.2f; street %.2f s wet %.2f; field %.2f s wet %.2f",
+        alley.rtM, alley.wet, street.rtM, street.wet, field.rtM, field.wet))
+    assert(field.rtM < 0.3 and field.wet <= 0.35, "a field: nearly dry")
+    assert(street.rtM > 0.6 and street.rtM < 2.0, "a street: some")
+    -- (an alley's walls answer more often, but each bounce loses as much to the sky: between
+    -- walls farther apart the tail is longer, as for parallel walls in real life)
+    assert(alley.rtM > 0.6 and alley.rtM < 2.0 and alley.pre < street.pre, "an alley: some, sooner")
+    assert(not street.enclosed and street.H == nil, "no ceiling outdoors")
+end)
+
+test("an open side toward the camera (invisible wall) is no hall", function()
+    local T = setup()
+    -- a hut with three walls on channel 0; the fourth only blocks channel 1 (invisible)
+    local w = room_walls(-200, 200, -250, 250, 400, "Wood_Wall")
+    w[4].ch1 = true   -- (the x = 200 side: an invisible wall, only channel 1 sees it)
+    WORLD = w
+    local hut = measure(T, true, false, "wood")
+    -- without channel 1 the ray east runs 40 m: this stays a hut only through the bound
+    assert(hut.area < 60, "bounded: " .. hut.area)
+end)
+
+test("inside a house its room box bounds the ring (no front wall in the level)", function()
+    local T = setup()
+    local w = room_walls(-200, 200, -250, 250, 400, "Wood_Wall")
+    table.remove(w, 4)   -- no wall at all toward +x (the camera's side)
+    w[#w + 1] = { 1400, 1500, -2000, 2000, 0, 300, mesh = "ObjMD_Grass_Wall_Short_A" }   -- hedges outside, 14 m off
+    WORLD = w
+    T.M.env.home_box = { minx = -150, maxx = 150, miny = -200, maxy = 200 }
+    local hut = measure(T, true, false, "wood")
+    T.M.env.home_box = nil
+    assert(hut.area < 40, "bounded by the box: " .. hut.area)
+    assert(T.echoes[0].delay < 2 * 400 / 34.3, "the echo ahead comes from the box's wall, not the hedge")
+end)
+
+test("the network's size moves in steps, not at every step you take", function()
+    local M = setup().M
+    local a = M.room_size_step(0.83, nil)
+    assert(M.room_size_step(0.88, a) == a, "within 12 %: kept")
+    assert(M.room_size_step(1.2, a) ~= a, "a real change: a new size")
+end)
+
+test("measured rooms go to the shim; a preset when there is none", function()
+    fname("40")
+    local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    local M = T.M
+    M.env_step(100, 0, 0, 0)
+    assert(T.reverb[1].rtM == 1.1, "no ring yet: the town preset")
+    M.room_now = { key = "out:40", ctx = "out", rtL = 0.9, rtM = 0.8, rtH = 0.5, pre = 15, size = 0.6, cut = 12000, wet = 1.0 }
+    M.env_step(101, 0, 0, 0)
+    local r = T.reverb[#T.reverb]
+    assert(r.rtM == 0.8 and r.rtL == 0.9 and r.pre == 15, "measured: as measured")
+    -- a measured house is not used outside of it
+    M.room_now = { key = "house:40", ctx = "house", rtL = 2, rtM = 2, rtH = 2, pre = 9, size = 1, cut = 12000, wet = 1 }
+    M.env_step(102, 0, 0, 0)
+    assert(T.reverb[#T.reverb].rtM == 1.1, "another context: the preset")
+end)
+
+test("the doorway: street and house blend across it, the open door leaks", function()
+    fname("40")
+    local door = { x = 0, y = 0, z = 0, GetAddress = function() return 0xB0 end }
+    local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } }, doors = { door } })
+    local M = T.M
+    M.house_plane = function() return { cx = 0, cy = 0, nx = 1, ny = 0 } end   -- the house lies at +x
+    M.house_box = function() return { minx = 100, maxx = 900, miny = -400, maxy = 400 } end
+    local function at(x)
+        M.env.t = -1
+        M.env_step(200 + x / 1000, x, 0, 0)
+        local s0, s1
+        for k = #T.rooms, 1, -1 do
+            if T.rooms[k].r == 0 and not s0 then s0 = T.rooms[k] end
+            if T.rooms[k].r == 1 and not s1 then s1 = T.rooms[k] end
+        end
+        return s0, s1
+    end
+    local s0, s1 = at(-500)
+    assert(s0.w == 1 and s1.w > 0 and s1.w < 0.2, string.format("5 m out: the street, the house leaks %.2f", s1.w))
+    assert(s1.rtM > 0.2 and s1.size < 1, "the house from its box: a room of its size")
+    s0, s1 = at(0)
+    assert(near(s0.w, 0.5) and near(s1.w, 0.5), "in the doorway: half and half")
+    -- inside (the game's flag), 1.5 m in: the house, the street leaks a little
+    T.opts.inside = 0xB0
+    s0, s1 = at(150)
+    assert(s1.w == 1 and s0.w > 0 and s0.w < 0.2, string.format("inside: the house, the street leaks %.2f", s0.w))
+end)
+
+test("the floor answers from below, a ceiling only indoors", function()
+    local T = setup()
+    WORLD = room_walls(-3000, 3000, -750, 750, 2500, "Stone_Wall")
+    measure(T, true, false, "stone")
+    local f, c = T.echoes[16], T.echoes[17]
+    assert(f and f.dz == -1 and f.gain > 0 and near(f.delay, 2 * 152 / 34.3), "floor: below, ~9 ms")
+    assert(c and c.dz == 1 and c.gain > 0 and c.delay > 50, "ceiling: above, late in a high hall")
+    measure(T, false, false, "grass")
+    assert(T.echoes[17].gain == 0, "outdoors: no ceiling")
+    assert(T.echoes[16].gain < f.gain, "grass answers less than stone")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))
