@@ -8737,10 +8737,45 @@ M.occ_material = function(mc, mn, ac, an)
     log(string.format("OCCL material %s (mesh %s, actor %s)", m, mesh, actor))
     return m
 end
--- one ray: ok, hit, distance [, mesh cmp, num, actor cmp, num] (with info: TraceHit)
+-- WHAT A RAY HIT, set up once: the shim's object array (the old way) and the engine's own
+-- GameplayStatics.BreakHitResult (the fix 2026-11-29: by hand every wall stayed "unknown"
+-- in the game). The first hits log the shim's raw view of both (HITDBG).
+M.hit_setup = function()
+    if M.occ_objs ~= nil then return M.occ_objs end
+    M.occ_objs = false
+    if not (shim and shim.ObjArraySetup and shim.TraceHit) then return false end
+    local smc, gs, bhr = 0, 0, 0
+    pcall(function() smc = StaticFindObject("/Script/Engine.StaticMeshComponent"):GetAddress() end)
+    pcall(function() gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetAddress() end)
+    pcall(function() bhr = StaticFindObject("/Script/Engine.GameplayStatics:BreakHitResult"):GetAddress() end)
+    local arr, viab
+    if smc ~= 0 then
+        local ok, a, b = pcall(shim.ObjArraySetup, smc, gs, bhr)
+        if ok then arr, viab = a, b end
+    end
+    M.occ_objs = (arr or viab) and true or false
+    log(string.format("OCCL objects: array %s, BreakHitResult %s", arr and string.format("0x%X", arr) or "not found",
+        tostring(viab)))
+    return M.occ_objs
+end
+M.hit_dbg_n = 0
+-- one ray with what it hit: ok, hit, distance, mesh cmp, num, actor cmp, num, nx, ny, nz,
+-- physical material cmp, num
+M.trace_hit = function(sx, sy, sz, ex, ey, ez)
+    local r = table.pack(shim.TraceHit(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH))
+    if r[1] and r[2] and M.hit_dbg_n < 6 and shim.TraceHitDebug then
+        M.hit_dbg_n = M.hit_dbg_n + 1
+        local okd, s = pcall(shim.TraceHitDebug)
+        log(string.format("HITDBG %s | mesh %s actor %s phys %s", okd and tostring(s) or "?",
+            r[4] and M.fname_str(r[4], r[5]) or "-", r[6] and M.fname_str(r[6], r[7]) or "-",
+            r[11] and M.fname_str(r[11], r[12]) or "-"))
+    end
+    return table.unpack(r, 1, r.n)
+end
+-- one ray: ok, hit, distance [, mesh cmp, num, actor cmp, num ...] (with info: TraceHit)
 M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
     if info and M.occ_objs == true and shim.TraceHit then
-        return shim.TraceHit(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
+        return M.trace_hit(sx, sy, sz, ex, ey, ez)
     end
     return shim.Trace(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
 end
@@ -8898,18 +8933,7 @@ M.occ_step = function(now, p, px, py, pz, inrange, slotof)
     local pa = 0
     pcall(function() pa = p:GetAddress() end)
     if pa ~= M.tr_addr then return end
-    if M.occ_objs == nil then   -- once: the object array, for the materials
-        M.occ_objs = false
-        local smc, arr = 0, nil
-        pcall(function() smc = StaticFindObject("/Script/Engine.StaticMeshComponent"):GetAddress() end)
-        if shim.ObjArraySetup and smc ~= 0 then
-            local ok, a = pcall(shim.ObjArraySetup, smc)
-            if ok then arr = a end
-        end
-        M.occ_objs = arr and true or false
-        log(arr and string.format("OCCL object array at 0x%X: wall materials by name", arr)
-            or "OCCL object array not found: walls without materials")
-    end
+    M.hit_setup()   -- (once: what rays hit, for the materials)
     local O = M.occ_state
     local todo = {}
     for idx, info in pairs(inrange) do
@@ -8999,6 +9023,24 @@ M.echo_tap = function(d, cosi, mat, strength)
     local fc = m.fc * (1 - math.min(0.6, d / 5000))   -- (the air dulls far echoes)
     return delay, gain, fc
 end
+M.MAT_LETTER = { stone = "s", wall = "x", wood = "w", light = "l" }   -- (the ECHO log)
+-- THE FLOOR under you: the game's footstep material of what a ray straight down hits
+-- (PhysicalMaterial FootStep_*, set on the levels' ground meshes), and how far down.
+M.FLOOR_MATS = { FootStep_Stone = "stone", FootStep_Stone_Soft = "stone", FootStep_Rock = "rock",
+    FootStep_Rock2 = "rock", FootStep_Wood = "wood", FootStep_Carpet = "carpet", FootStep_Grass = "grass",
+    FootStep_Soil = "soil", FootStep_Sand = "sand", FootStep_Snow = "snow" }
+M.floor_step = function(px, py, pz)
+    local E = M.echo
+    local ok, hit, dist, _, _, _, _, _, _, _, pc, pn = M.trace_hit(px, py, pz, px, py, pz - 600)
+    if not (ok and hit and type(dist) == "number") then return end
+    local name = pc and M.fname_str(pc, pn) or nil
+    local mat = name and M.FLOOR_MATS[name] or nil
+    E.floor_d = dist
+    if mat ~= E.floor or (name ~= E.floor_name) then
+        E.floor, E.floor_name = mat, name
+        log(string.format("FLOOR %s (%s), %.0f below you", tostring(mat), tostring(name), dist))
+    end
+end
 -- the ring: n directions in the world's plane, the first straight up the screen (+X),
 -- then clockwise toward the right (+Y)
 M.echo_dirs = function(n)
@@ -9019,11 +9061,11 @@ M.echo_step = function(now, p, px, py, pz)
     local pa = 0
     pcall(function() pa = p:GetAddress() end)
     if pa ~= M.tr_addr then return end
-    if not E.dirs then
-        local n = 16
-        if shim.AudioEchoCount then pcall(function() n = shim.AudioEchoCount() end) end
-        E.dirs = M.echo_dirs(n)
-    end
+    M.hit_setup()
+    if not E.dirs then E.dirs = M.echo_dirs(16) end
+    -- the floor under you, every fifth ring: its material (the game's footstep material)
+    E.nring = (E.nring or 0) + 1
+    if E.nring % 5 == 1 and shim.TraceHit then pcall(M.floor_step, px, py, pz) end
     local s = M.ECHO_STRENGTH[M.echo_strength] or 1
     local z = pz + M.ECHO_HEAD
     local right, left, csum, parts = 0, 0, 0, {}
@@ -9035,7 +9077,7 @@ M.echo_step = function(now, p, px, py, pz)
         local ex, ey = px + dx * M.ECHO_RANGE, py + dy * M.ECHO_RANGE
         local ok, hit, dist, mc, mn, ac, an, nx, ny
         if shim.TraceHit then
-            ok, hit, dist, mc, mn, ac, an, nx, ny = shim.TraceHit(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
+            ok, hit, dist, mc, mn, ac, an, nx, ny = M.trace_hit(sx, sy, z, ex, ey, z)
         else
             ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
         end
@@ -9052,7 +9094,7 @@ M.echo_step = function(now, p, px, py, pz)
             local c = 1 / (1 + d / 400)
             csum = csum + c
             if dy > 0.01 then right = right + c * dy elseif dy < -0.01 then left = left - c * dy end
-            parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, mat:sub(1, 1))
+            parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, M.MAT_LETTER[mat] or "?")
         end
         -- (to the shim only on a change: 0.2 ms, 5 % of the gain or the cutoff)
         local o = E.sent[i]

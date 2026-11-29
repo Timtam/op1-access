@@ -1538,20 +1538,55 @@ static void push_fname(lua_State* L, bool ok, uint64_t f) {
     }
 }
 
-// ObjArraySetup(staticMeshComponentClass) -> the FUObjectArray's address | nil. Needs
-// TraceSetup first (its KismetSystemLibrary CDO is one of the two check objects).
+// ObjArraySetup(staticMeshComponentClass [, gameplayStaticsCDO, fnBreakHitResult]) ->
+// the FUObjectArray's address | nil. Needs TraceSetup first (its KismetSystemLibrary CDO
+// is one of the two check objects).
+// THE FIX (2026-11-29, heard in game: every wall was "unknown"): the weak pointers read by
+// hand from OutHit never resolved, though the array was the right one (UE4SS found the same
+// address). Now the engine itself breaks the hit up: GameplayStatics.BreakHitResult through
+// ProcessEvent hands back the PhysMat, HitActor and HitComponent pointers (params, object
+// dump: Hit @0, PhysMat @0xC8, HitActor @0xD0, HitComponent @0xD8, 0x108 in all). The hand
+// resolution stays as the fallback and for the one-time diagnosis (TraceHitDebug).
+static void* g_gs_cdo = nullptr;    // Default__GameplayStatics
+static void* g_fn_bhr = nullptr;    // GameplayStatics:BreakHitResult
+alignas(16) static unsigned char g_bhr_buf[0x120];
 int l_objarray_setup(lua_State* L) {
     const uintptr_t smc = static_cast<uintptr_t>(arg_int(L, 1));
+    const uintptr_t gs  = static_cast<uintptr_t>(arg_int(L, 2, 0));
+    const uintptr_t bhr = static_cast<uintptr_t>(arg_int(L, 3, 0));
     if (!g_oa && g_tr_ksl && smc > 0x10000) g_oa = oa_scan(reinterpret_cast<uintptr_t>(g_tr_ksl), smc);
-    if (g_oa && smc > 0x10000) g_smc_class = smc;
+    if (smc > 0x10000) g_smc_class = smc;
+    if (gs > 0x10000 && bhr > 0x10000) { g_gs_cdo = reinterpret_cast<void*>(gs); g_fn_bhr = reinterpret_cast<void*>(bhr); }
     if (g_oa) lua_pushinteger(L, static_cast<lua_Integer>(g_oa)); else lua_pushnil(L);
-    return 1;
+    lua_pushboolean(L, (g_gs_cdo && g_fn_bhr) ? 1 : 0);
+    return 2;
 }
 
+// The hit's actor, component and physical material by BreakHitResult (0 each when unknown).
+static bool bhr_call(const unsigned char* hit, uintptr_t* actor, uintptr_t* comp, uintptr_t* phys) {
+    *actor = *comp = *phys = 0;
+    if (!g_tr_pe || !g_gs_cdo || !g_fn_bhr) return false;
+    bool ok = false;
+    __try {
+        memset(g_bhr_buf, 0, sizeof(g_bhr_buf));
+        memcpy(g_bhr_buf, hit, 0x88);                     // Hit (FHitResult)
+        g_tr_pe(g_gs_cdo, g_fn_bhr, g_bhr_buf);
+        *phys  = *reinterpret_cast<uintptr_t*>(g_bhr_buf + 0xC8);
+        *actor = *reinterpret_cast<uintptr_t*>(g_bhr_buf + 0xD0);
+        *comp  = *reinterpret_cast<uintptr_t*>(g_bhr_buf + 0xD8);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; *actor = *comp = *phys = 0; }
+    return ok;
+}
+
+// the last hit's raw data, for the log (TraceHitDebug)
+static char g_hit_dbg[256] = "";
+
 // TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan) -> ok, hit, distance, meshCmp, meshNum,
-// actorCmp, actorNum, nx, ny, nz: Trace on a channel, plus what it hit -- the static mesh's
-// FName and the actor's (nil when unknown: not a static mesh, the object array not found)
-// -- and the surface's normal there (OutHit.ImpactNormal @0x30).
+// actorCmp, actorNum, nx, ny, nz, physCmp, physNum: Trace on a channel, plus what it hit --
+// the static mesh's FName, the actor's and the physical material's ("FootStep_Stone" on
+// the ground; nil when unknown) -- and the surface's normal there (OutHit.ImpactNormal
+// @0x30).
 int l_trace_hit(lua_State* L) {
     const uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
     float v[6];
@@ -1577,17 +1612,44 @@ int l_trace_hit(lua_State* L) {
     lua_pushboolean(L, hit ? 1 : 0);
     lua_pushnumber(L, *reinterpret_cast<float*>(b + 0x40 + 0x08));
     if (!hit) return 3;
-    unsigned char wa[8], wc[8];                           // OutHit.Actor, OutHit.Component
-    memcpy(wa, b + 0x40 + 0x64, 8);
-    memcpy(wc, b + 0x40 + 0x6C, 8);
+    unsigned char hitc[0x88];                             // OutHit, before anything reuses the buffer
+    memcpy(hitc, b + 0x40, sizeof(hitc));
     float nrm[3];                                         // OutHit.ImpactNormal
-    memcpy(nrm, b + 0x40 + 0x30, sizeof(nrm));
-    uint64_t mf = 0, af = 0;
-    const uintptr_t comp = oa_weak(wc), actor = oa_weak(wa);
-    push_fname(L, comp && comp_mesh_fname(comp, &mf), mf);
-    push_fname(L, actor && obj_fname(actor, &af), af);
+    memcpy(nrm, hitc + 0x30, sizeof(nrm));
+    // the engine's own answer first (BreakHitResult), the hand-resolved weak pointers else
+    uintptr_t actor = 0, comp = 0, phys = 0;
+    const bool viaBhr = bhr_call(hitc, &actor, &comp, &phys);
+    const uintptr_t wActor = oa_weak(hitc + 0x64), wComp = oa_weak(hitc + 0x6C), wPhys = oa_weak(hitc + 0x5C);
+    {
+        const int32_t* ia = reinterpret_cast<const int32_t*>(hitc + 0x64);
+        const int32_t* ic = reinterpret_cast<const int32_t*>(hitc + 0x6C);
+        std::snprintf(g_hit_dbg, sizeof(g_hit_dbg),
+            "weak actor %d/%d comp %d/%d -> %llx %llx; bhr %d -> actor %llx comp %llx phys %llx",
+            ia[0], ia[1], ic[0], ic[1], (unsigned long long)wActor, (unsigned long long)wComp,
+            viaBhr ? 1 : 0, (unsigned long long)actor, (unsigned long long)comp, (unsigned long long)phys);
+    }
+    if (!actor) actor = wActor;
+    if (!comp) comp = wComp;
+    if (!phys) phys = wPhys;
+    // THE BUG behind "every wall unknown" (found in game 2026-11-29): this was
+    // push_fname(L, comp && comp_mesh_fname(comp, &mf), mf) -- C++ leaves the order of
+    // argument evaluation open, and MSVC read mf (0) before the call that fills it. Both
+    // ways resolved the objects all along (HITDBG: same pointers). Read first, then push.
+    uint64_t mf = 0, af = 0, pf = 0;
+    const bool okM = comp && comp_mesh_fname(comp, &mf);
+    const bool okA = actor && obj_fname(actor, &af);
+    const bool okP = phys && obj_fname(phys, &pf);
+    push_fname(L, okM, mf);
+    push_fname(L, okA, af);
     for (int i = 0; i < 3; i++) lua_pushnumber(L, nrm[i]);
-    return 10;
+    push_fname(L, okP, pf);
+    return 12;
+}
+
+// TraceHitDebug() -> the last TraceHit hit's raw data (weak pointers, what each way gave)
+int l_trace_hit_debug(lua_State* L) {
+    lua_pushstring(L, g_hit_dbg);
+    return 1;
 }
 
 // IsForeground() -> bool. True iff the foreground window belongs to our (the game's)
@@ -1943,6 +2005,7 @@ const luaL_Reg op1access_funcs[] = {
     {"Trace",                l_trace},
     {"ObjArraySetup",        l_objarray_setup},
     {"TraceHit",             l_trace_hit},
+    {"TraceHitDebug",        l_trace_hit_debug},
     {"IsForeground",         l_is_foreground},
     {"HttpGetStart",         l_http_get_start},
     {"HttpGetPoll",          l_http_get_poll},
