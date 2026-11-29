@@ -7,6 +7,16 @@ turns that section into the next version and uses it as the release notes.
 
 ### Exploring
 
+- The radar sounds like the place you are in. Before, it had the same reverb
+  everywhere, even on an open field. Now caves and most dungeons get the game's own cave
+  reverb, the one the game puts on voices and sounds there. A house gets a small room,
+  towns short echoes from the houses, and fields hardly any reverb. **R** sets how much
+  reverb you hear: off, quiet, normal, strong.
+- Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
+  quieter: stone muffles more than wood, and two walls more than one. Fences, tables and
+  hedges don't count, and an open door lets the sound through. A sound never goes silent.
+  **Shift + R** turns the muffling off and on. Both settings are kept in `settings.txt`
+  in the mod's folder, also over updates.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.

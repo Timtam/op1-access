@@ -23,10 +23,22 @@ void SA_SetListener(float x, float y, float z);
 // and 450; values out of bounds are ignored.
 void SA_SetRanges(float objRange, float wallRange);
 
-// Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it.
-// (x,y,z) is a world position; direction + distance are derived vs the listener.
-// cueType selects the per-category ping frequency (0=chest, 1=exit, 2=npc).
+// Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it (and resets
+// its occlusion to open). (x,y,z) is a world position; direction + distance are derived
+// vs the listener. cueType selects the per-category ping frequency (0=chest, 1=exit, 2=npc).
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
+
+// The room around the listener (reverb, 2026-11-29): decay in seconds at low frequencies
+// (0.1..8) and near Nyquist (up to rtLow), pre-delay (ms, 0..300), size (0.2..2.2: scales
+// the delay lines), an output lowpass (Hz, 0 = none) and the level (0..4; 1.0 = as loud
+// as the fixed reverb before it, 0 = off). Out-of-range values are clamped. A new room
+// takes the input over 80 ms while the old one's tail rings out.
+void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet);
+
+// An obstacle between source `id` and the listener (2026-11-29): its direct sound scaled
+// by gain (0.05..1) and lowpassed at cutoffHz (200..21000; 21000 = open), both eased over
+// ~100 ms. Its reverb send stays. Open again when the source is switched off.
+void SA_SetOcclusion(int id, float gain, float cutoffHz);
 
 // Load a custom cue sound for a category (cueType 0..8) from a file. Format is
 // auto-detected: WAV, FLAC, or MP3 (FLAC/MP3 keep files small). Decoded to mono at

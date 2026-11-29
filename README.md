@@ -141,6 +141,8 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **Shift + Backspace** | Guide to the target: you walk, following a sound at the route's next point; press again to stop |
 | **Ctrl + F9** | What you can do in front of you right now: talk, and which path actions |
 | **O** (the game's own radar key) | Radar off / on: the game's minimap and the mod's object and wall sounds together; kept in the save game, like the minimap |
+| **R** | The radar's reverb: off, quiet, normal, strong |
+| **Shift + R** | Walls muffle the radar's sounds: on / off |
 
 ### In battle
 
@@ -228,6 +230,17 @@ game's gamepad options stays the game's.
   wall radar sounds the walls ahead and to the sides, a thud plays when you walk into
   one, and a chirp when you pass through a door. You can put your own sounds in
   `Mods\OP1Access\Assets` (see the `README.md` there).
+- **The radar sounds like the place you are in.** In caves and most dungeons it gets
+  the game's own cave reverb, the one the game puts on voices and sounds there; inside a
+  house a small room, in towns short echoes from the houses, and on open fields hardly
+  any reverb. Snow swallows the highs, rock and canyons ring longer. **R** sets how much
+  reverb you hear: off, quiet, normal, strong.
+- **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
+  dull and quieter, more so through stone than through wood, and duller still behind
+  two walls; low things like fences, tables and hedges don't count, and an open door
+  lets the sound through. So a muffled sound means you can't walk straight to it. It
+  never goes silent. **Shift + R** turns the muffling off and on. R and Shift + R are
+  kept in `Mods\OP1Access\settings.txt`, also over updates.
 - **O**, the game's key for its radar, turns the object and wall sounds off and on with
   the minimap (“Radar off”). The game keeps this in the save game, so it stays after a
   restart once the game has saved (an autosave on entering another area is enough).

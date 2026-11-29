@@ -169,6 +169,22 @@ if errorlevel 1 (
     popd
     exit /b 1
 )
+:: The radar's reverb (src\Reverb.h) on its own: decay times, stability, its level.
+cl /nologo /O2 /EHsc /std:c++20 "%REPO%\tests\cpp\reverb_test.cpp" /Fe:"%BUILD%\reverb_test.exe" >"%BUILD%\reverb-test-build.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\reverb-test-build.log"
+    echo [build] reverb test build failed.
+    popd
+    exit /b 1
+)
+"%BUILD%\reverb_test.exe" >"%BUILD%\reverb-test.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\reverb-test.log"
+    echo [build] The reverb test failed.
+    popd
+    exit /b 1
+)
+echo [build] Reverb test passed.
 popd
 "%BUILD%\luac.exe" -p "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua"
 if errorlevel 1 (
@@ -181,6 +197,8 @@ mkdir "%LUATEST_DIR%"
 "%BUILD%\lua.exe" "%REPO%\tests\lua\session_log_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%LUATEST_DIR%" >"%BUILD%\luatest.log" 2>&1
 set LUATEST_FAILED=%ERRORLEVEL%
 "%BUILD%\lua.exe" "%REPO%\tests\lua\report_key_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" >>"%BUILD%\luatest.log" 2>&1
+if errorlevel 1 set LUATEST_FAILED=1
+"%BUILD%\lua.exe" "%REPO%\tests\lua\room_walls_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%LUATEST_DIR%" >>"%BUILD%\luatest.log" 2>&1
 if errorlevel 1 set LUATEST_FAILED=1
 rmdir /s /q "%LUATEST_DIR%"
 if not "%LUATEST_FAILED%"=="0" (

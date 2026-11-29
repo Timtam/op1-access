@@ -8145,6 +8145,7 @@ end
 local function beacon_rescan()
     beacon_objs = {}
     beacon_slotof = {}
+    if M.occ_reset then M.occ_reset() end   -- (the walls were kept by beacon index)
     for _, c in ipairs(NAV_CLASSES) do
         -- (the kept lists: after a scene or transition they were dropped, so this scans
         -- afresh then; after a door jump in the same level they are still good)
@@ -8217,6 +8218,8 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
     if p then px, py, pz = read_actor_pos(p) end
     if px then
         pcall(function() shim.AudioSetListener(px, py, pz) end)
+        -- the room you are in (its reverb), also for the guide's sound and with the radar off
+        if M.env_step then pcall(M.env_step, os.clock(), px, py, pz) end
         -- THE PLAYER'S RADAR OFF (the game's O, M.radar_poll): the objects stay known
         -- (navigator, walker, the count), only their pings go -- silenced once, then
         -- nothing to do. The same while THE GUIDE leads (M.guide_on, NV.guide_tick): only
@@ -8280,17 +8283,22 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
         end
         -- give each in-range object a STABLE slot (no rank-shuffle -> no position-jump
         -- click) and refresh its position
+        local fresh = {}   -- (objects that just got a slot: their walls go first)
         for idx, info in pairs(inrange) do
             local slot = beacon_slotof[idx]
             if not slot then
                 for s = 0, BEACON_HARDCAP - 1 do
-                    if not used[s] then slot = s; used[s] = true; beacon_slotof[idx] = s; break end
+                    if not used[s] then slot = s; used[s] = true; beacon_slotof[idx] = s; fresh[idx] = true; break end
                 end
             end
             if slot then
+                -- (a known wall in front of an object coming back: muffled from its first ping)
+                if fresh[idx] and M.occ_resend then pcall(M.occ_resend, idx, slot) end
                 pcall(function() shim.AudioSetSource(slot, true, info.x, info.y, info.z, CAT_CUE[info.cat] or 0) end)
             end
         end
+        -- walls between you and the sounds (M.occ_step; needs the traces wall_step set up)
+        if M.occ_step then pcall(M.occ_step, os.clock(), p, px, py, pz, inrange, beacon_slotof) end
     end
 end
 local function beacon_deactivate_all()
@@ -8515,6 +8523,346 @@ do
     log("Bound wall scan (Ctrl+F4): " .. tostring(ok4))
     -- (Ctrl+F5 wall-radar toggle removed: radar is always-on, auto-gated in the pump.)
 end
+
+-- ===== The room and the walls (user idea 2026-11-29: the radar sounds like the place) =====
+-- Until then the radar had one fixed reverb everywhere (RT60 0.68 s, a medium room, even on
+-- an open field) and no walls: a chest in a house sounded like one in the street.
+--
+-- THE ROOM. In caves the radar gets the game's own cave reverb. The game decides it by
+-- LevelInfoData.ReverbFlag (@0x85 of the level's LevelTable row): SoundManagerBP's
+-- OnLevelShown then sends SE and voices to CRI bus BUS1 (SoundManager.SetDspBusToSeAndVoice
+-- -> SetBusSendLevel(1, 1.0)), whose CRIWARE/Reverb in KS_SoundAtom.acf is 3300 ms, room
+-- 50 m, pre-delay 10 ms, highs cut above 8100 Hz. 65 of the 78 dungeons and 4 town parts
+-- carry the flag. Elsewhere our own rooms by the level's kind (LevelKind @0x10: 0 town,
+-- 1 field, 2 dungeon) and region (AreaID @0x11), and a small room while you are inside a
+-- house (its door's IsHouseEnter, M.house_entered). The levels are made for a camera
+-- above: caves and house rooms have no ceilings, so the game's data, not the geometry,
+-- says where you are.
+-- rt / rth: decay in seconds of the lows / highs; pre: ms before the reverb starts; size:
+-- the room (scales the shim's delay lines); cut: Hz above which it is dark; wet: level
+-- (1 = as loud as the fixed reverb before). Tuning: these numbers, no shim rebuild.
+M.ENV_ROOMS = {
+    default = { rt = 0.85, rth = 0.6,  pre = 8,  size = 0.6, cut = 9000, wet = 1.0 },
+    cave    = { rt = 3.3,  rth = 2.4,  pre = 10, size = 1.6, cut = 8100, wet = 1.4 },
+    house   = { rt = 0.55, rth = 0.35, pre = 3,  size = 0.3, cut = 8000, wet = 0.9 },
+    town    = { rt = 1.1,  rth = 0.65, pre = 18, size = 1.0, cut = 9000, wet = 0.9 },
+    field   = { rt = 0.5,  rth = 0.3,  pre = 25, size = 1.3, cut = 8000, wet = 0.7 },
+    ruins   = { rt = 1.0,  rth = 0.55, pre = 12, size = 0.9, cut = 8000, wet = 1.0 },  -- dungeons without the flag
+}
+-- the regions shade towns and fields: snow swallows the highs, the open desert is dry,
+-- rock and canyons ring longer, leaves dampen
+M.ENV_AREA = {
+    [0] = { rt = 0.8, rth = 0.6, wet = 0.9 },   -- Snow (Frostlands)
+    [3] = { rt = 1.1 },                          -- Mount (Highlands)
+    [4] = { rt = 0.85, wet = 0.8 },              -- Desert (Sunlands)
+    [6] = { rt = 1.15 },                         -- Cliff (Cliftlands)
+    [7] = { rth = 0.8 },                         -- Forest (Woodlands)
+}
+-- the R key: off, quiet, normal, strong (a factor on wet)
+M.ENV_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.6 }
+M.ENV_STRENGTH_SAY = { [0] = N_("Reverb off"), [1] = N_("Reverb quiet"), [2] = N_("Reverb normal"), [3] = N_("Reverb strong") }
+M.env_strength = 2
+M.env = { t = -1 }
+-- the room for a level (M.env_level_info's table or nil) -> name, { rt, rth, pre, size, cut, wet }
+M.env_room_for = function(lv, inhouse)
+    local name
+    if inhouse then name = "house"
+    elseif not lv then name = "default"
+    elseif lv.reverb then name = "cave"
+    elseif lv.kind == 2 then name = "ruins"
+    elseif lv.kind == 0 then name = "town"
+    elseif lv.kind == 1 then name = "field"
+    else name = "default" end
+    local r = M.ENV_ROOMS[name]
+    local p = { rt = r.rt, rth = r.rth, pre = r.pre, size = r.size, cut = r.cut, wet = r.wet }
+    local a = lv and (name == "town" or name == "field") and M.ENV_AREA[lv.area] or nil
+    if a then
+        p.rt = p.rt * (a.rt or 1)
+        p.rth = p.rth * (a.rt or 1) * (a.rth or 1)
+        p.wet = p.wet * (a.wet or 1)
+    end
+    if p.rth > p.rt then p.rth = p.rt end
+    return name, p
+end
+-- a level ID -> { id, name, kind, area, reverb, torch } from the LevelTable row (cached)
+M.env_level_info = function(id)
+    if type(id) ~= "number" or not (shim and shim.DtFind and shim.Peek and shim.PeekFName) then return nil end
+    M.env_levels = M.env_levels or {}
+    local c = M.env_levels[id]
+    if c then return c end
+    local res
+    pcall(function()
+        local lt = M.dt_addr("LevelTable")
+        local kc, kn = M.fname_of(tostring(id))
+        local row = lt and kc and shim.DtFind(lt, kc, kn)
+        if not row then return end
+        local lc, ln = shim.PeekFName(row + 0x08)
+        res = { id = id, name = lc and M.fname_str(lc, ln) or "?",
+                kind = shim.Peek(row + 0x10, "u8"), area = shim.Peek(row + 0x11, "u8"),
+                torch = shim.Peek(row + 0x84, "u8") == 1, reverb = shim.Peek(row + 0x85, "u8") == 1 }
+    end)
+    if res then M.env_levels[id] = res end   -- (no row yet: asked again next time)
+    return res
+end
+-- inside a house: any door of this level (lighting zones aside) whose IsHouseEnter is set,
+-- within 2500 of you. The doors are listed once per level, then only their flags are read.
+M.env_in_house = function(px, py, pz)
+    local E = M.env
+    local key = M.level_id() or M.area_said
+    if E.doors_key ~= key or not E.doors then
+        E.doors_key, E.doors = key, {}
+        for _, d in pairs(M.find_all("HouseEnterTriggerBP_C", 600) or {}) do
+            local a = 0
+            pcall(function() a = d:GetAddress() end)
+            if a ~= 0 and not M.house_is_zone(a) then
+                local x, y, z = read_actor_pos(d)
+                if x then E.doors[#E.doors + 1] = { a = a, x = x, y = y, z = z } end
+            end
+        end
+    end
+    for _, d in ipairs(E.doors) do
+        if math.abs(d.x - px) < 2500 and math.abs(d.y - py) < 2500 and math.abs((d.z or pz) - pz) < 800
+            and M.house_entered(d.a) then
+            return true
+        end
+    end
+    return false
+end
+-- every 0.5 s while exploring (beacon_step): pick the room, tell the shim when it changes
+M.env_step = function(now, px, py, pz)
+    local E = M.env
+    if now - E.t < 0.5 then return end
+    E.t = now
+    if not (shim and shim.AudioSetReverb) then return end
+    local id = M.level_id()
+    local lv = id and M.env_level_info(id) or E.lv   -- (in a fade: the last level)
+    E.lv = lv
+    local inhouse = false
+    pcall(function() inhouse = M.env_in_house(px, py, pz) end)
+    local name, p = M.env_room_for(lv, inhouse)
+    local wet = p.wet * (M.ENV_STRENGTH[M.env_strength] or 1)
+    local key = string.format("%s %.2f %.2f %.0f %.2f %.0f %.2f", name, p.rt, p.rth, p.pre, p.size, p.cut, wet)
+    if key == E.key then return end
+    E.key = key
+    pcall(shim.AudioSetReverb, p.rt, p.rth, p.pre, p.size, p.cut, wet)
+    log(string.format("ROOM %s: rt %.2f/%.2f s, pre %.0f ms, size %.2f, cut %.0f, wet %.2f (level %s %s kind %s area %s reverb %s torch %s, house %s)",
+        name, p.rt, p.rth, p.pre, p.size, p.cut, wet, tostring(lv and lv.id), tostring(lv and lv.name),
+        tostring(lv and lv.kind), tostring(lv and lv.area), tostring(lv and lv.reverb), tostring(lv and lv.torch),
+        tostring(inhouse)))
+end
+
+-- THE WALLS. A sound with a wall between you and it is muffled and quieter, but never
+-- silent. Two rays per sound on trace channel 0 (Visibility: it does not see the invisible
+-- walls over water and at the map's edges, which hide nothing): a LOW one from you to the
+-- object, and a HIGH one level at 160 over the higher of you both. Only both blocked count:
+-- low things (fences, tables, barrels, hedges, the invisible fences along terraces) let
+-- sound over them, and an open door lets it through. The rays stop 70 short of the object
+-- (a chest blocks traces itself). One wall or more: the high ray traced back from the
+-- object; more than 120 between the two hits = two walls (or one very thick one, as a
+-- cliff). The material is the first wall's, by the hit mesh's name (shim.TraceHit): stone
+-- muffles most, wood less, plants, cloth and fences little. Each sound is traced again
+-- every ~0.4 s (OCC_PER_TICK per pump, the oldest first; one that just came into range at
+-- once). Shift + R turns it off.
+M.OCC_CH, M.OCC_NEAR, M.OCC_SHORT, M.OCC_HIGH, M.OCC_LOW, M.OCC_THICK = 0, 150, 70, 160, 30, 120
+M.OCC_PER_TICK, M.OCC_EVERY = 8, 0.4
+M.OCC_OPEN = 21000
+M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
+    stone = { g = 0.5,  fc = 800 },
+    wall  = { g = 0.55, fc = 1100 },   -- material unknown
+    wood  = { g = 0.6,  fc = 1500 },
+    light = { g = 0.85, fc = 5000 },
+}
+M.OCC_MORE  = { g = 0.65, fc = 0.6 }   -- two walls or more: these on top
+M.OCC_FLOOR = { g = 0.3,  fc = 400 }   -- never below: the target stays audible
+-- mesh (then actor) name parts, lower case -> material; the first match wins
+M.OCC_WORDS = {
+    { "collision", "light" }, { "fence", "light" }, { "hedge", "light" }, { "grass", "light" },
+    { "tree", "light" }, { "bush", "light" }, { "branch", "light" }, { "ivy", "light" },
+    { "leaf", "light" }, { "plant", "light" }, { "flower", "light" }, { "curtain", "light" },
+    { "cloth", "light" }, { "tent", "light" }, { "rope", "light" }, { "rail", "light" },
+    { "stall", "light" }, { "banner", "light" }, { "flag", "light" },
+    { "door", "wood" }, { "wood", "wood" }, { "barrel", "wood" }, { "box", "wood" }, { "crate", "wood" },
+    { "table", "wood" }, { "shelf", "wood" }, { "cupboard", "wood" }, { "furniture", "wood" },
+    { "bed", "wood" }, { "chair", "wood" }, { "desk", "wood" }, { "plank", "wood" }, { "cart", "wood" },
+    { "book", "wood" }, { "bridge", "wood" }, { "board", "wood" },
+    { "cliff", "stone" }, { "rock", "stone" }, { "stone", "stone" }, { "wall", "stone" },
+    { "brick", "stone" }, { "pillar", "stone" }, { "column", "stone" }, { "statue", "stone" },
+    { "cave", "stone" }, { "ruin", "stone" }, { "chip", "stone" }, { "ksmapeditor", "stone" },
+}
+M.occ_on = true
+M.occ_state = { by = {}, logt = 0, logn = 0 }
+M.occ_mats = {}   -- "mesh|actor" FName key -> material
+M.occ_classify = function(mesh, actor)
+    for _, s in ipairs({ mesh or "", actor or "" }) do
+        local l = s:lower()
+        if l ~= "" then
+            for _, w in ipairs(M.OCC_WORDS) do
+                if l:find(w[1], 1, true) then return w[2] end
+            end
+        end
+    end
+    return "wall"
+end
+-- walls (0, 1, 2 = more), material -> the direct sound's gain, the lowpass cutoff
+M.occ_effect = function(walls, mat)
+    if not walls or walls <= 0 then return 1.0, M.OCC_OPEN end
+    local m = M.OCC_MAT[mat] or M.OCC_MAT.wall
+    -- (a tree in front of a house: two walls are at least an ordinary one)
+    if walls >= 2 and mat == "light" then m = M.OCC_MAT.wall end
+    local g, fc = m.g, m.fc
+    if walls >= 2 then g, fc = g * M.OCC_MORE.g, fc * M.OCC_MORE.fc end
+    if g < M.OCC_FLOOR.g then g = M.OCC_FLOOR.g end
+    if fc < M.OCC_FLOOR.fc then fc = M.OCC_FLOOR.fc end
+    return g, fc
+end
+M.occ_log = function(s)
+    local O, now = M.occ_state, os.clock()
+    if now - O.logt > 1.0 then O.logt, O.logn = now, 0 end
+    O.logn = O.logn + 1
+    if O.logn <= 4 then log(s) end   -- (at most 4 lines a second)
+end
+-- the material of what a ray hit (names of its mesh and actor, cached per name)
+M.occ_material = function(mc, mn, ac, an)
+    if not (mc or ac) then return "wall" end
+    local key = tostring(mc) .. ":" .. tostring(mn) .. "|" .. tostring(ac) .. ":" .. tostring(an)
+    local m = M.occ_mats[key]
+    if m then return m end
+    local mesh = mc and M.fname_str(mc, mn) or ""
+    local actor = ac and M.fname_str(ac, an) or ""
+    m = M.occ_classify(mesh, actor)
+    M.occ_mats[key] = m
+    log(string.format("OCCL material %s (mesh %s, actor %s)", m, mesh, actor))
+    return m
+end
+-- one ray: ok, hit, distance [, mesh cmp, num, actor cmp, num] (with info: TraceHit)
+M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
+    if info and M.occ_objs == true and shim.TraceHit then
+        return shim.TraceHit(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
+    end
+    return shim.Trace(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
+end
+-- you at (px, py, pz), the object o = { x, y, z } -> walls (0, 1, 2), material
+M.occ_trace = function(px, py, pz, o)
+    local dx, dy = o.x - px, o.y - py
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < M.OCC_NEAR then return 0 end
+    local ux, uy = dx / d, dy / d
+    local sx, sy = px + ux * 15, py + uy * 15
+    local ex, ey = o.x - ux * M.OCC_SHORT, o.y - uy * M.OCC_SHORT
+    local oz = o.z or pz
+    local hz = math.max(pz, oz) + M.OCC_HIGH
+    local okh, hith, dh, mc, mn, ac, an = M.occ_ray(sx, sy, hz, ex, ey, hz, true)
+    if not (okh and hith) then return 0 end
+    local okl, hitl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
+    if not (okl and hitl) then return 0 end
+    local mat = M.occ_material(mc, mn, ac, an)
+    local walls = 1
+    local okb, hitb, db = M.occ_ray(ex, ey, hz, sx, sy, hz, false)
+    if okb and hitb then
+        local span = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2)
+        if span - (dh or 0) - (db or 0) > M.OCC_THICK then walls = 2 end
+    end
+    return walls, mat
+end
+M.occ_reset = function() M.occ_state.by = {} end
+-- an object that got a slot again: its last known walls at once
+M.occ_resend = function(idx, slot)
+    local r = M.occ_state.by[idx]
+    if not (M.occ_on and r and r.g and shim.AudioSetOcclusion) then return end
+    r.slot = slot
+    pcall(shim.AudioSetOcclusion, slot, r.g, r.fc)
+end
+-- all muffled slots open (Shift + R off)
+M.occ_all_open = function()
+    for _, r in pairs(M.occ_state.by) do
+        if r.slot and shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, r.slot, 1.0, M.OCC_OPEN) end
+    end
+    M.occ_state.by = {}
+end
+-- per pump from beacon_step: the objects in range (idx -> { x, y, z, cat }) and their slots
+M.occ_step = function(now, p, px, py, pz, inrange, slotof)
+    if not (M.occ_on and shim and shim.AudioSetOcclusion and shim.Trace) then return end
+    -- the traces wall_step set up, for this very player (a level change: next pump; the
+    -- player's Lua object is a new one at each look, so by address)
+    if M.tr_native ~= true or not M.tr_addr then return end
+    local pa = 0
+    pcall(function() pa = p:GetAddress() end)
+    if pa ~= M.tr_addr then return end
+    if M.occ_objs == nil then   -- once: the object array, for the materials
+        M.occ_objs = false
+        local smc, arr = 0, nil
+        pcall(function() smc = StaticFindObject("/Script/Engine.StaticMeshComponent"):GetAddress() end)
+        if shim.ObjArraySetup and smc ~= 0 then
+            local ok, a = pcall(shim.ObjArraySetup, smc)
+            if ok then arr = a end
+        end
+        M.occ_objs = arr and true or false
+        log(arr and string.format("OCCL object array at 0x%X: wall materials by name", arr)
+            or "OCCL object array not found: walls without materials")
+    end
+    local O = M.occ_state
+    local todo = {}
+    for idx, info in pairs(inrange) do
+        local r = O.by[idx]
+        if not r or now >= r.t then todo[#todo + 1] = { idx = idx, info = info, t = r and r.t or -1 } end
+    end
+    table.sort(todo, function(a, b) return a.t < b.t end)
+    for k = 1, math.min(#todo, M.OCC_PER_TICK) do
+        local e = todo[k]
+        local okt, walls, mat = pcall(M.occ_trace, px, py, pz, e.info)
+        if not okt then walls, mat = 0, nil end
+        local g, fc = M.occ_effect(walls, mat)
+        local r = O.by[e.idx]
+        if not r then r = {}; O.by[e.idx] = r end
+        r.t = now + M.OCC_EVERY + (k % 4) * 0.02   -- (spread over the pumps)
+        local slot = slotof[e.idx]
+        if slot and (r.g ~= g or r.fc ~= fc or r.slot ~= slot) then
+            pcall(shim.AudioSetOcclusion, slot, g, fc)
+            if r.walls ~= walls or r.mat ~= mat then
+                M.occ_log(string.format("OCCL %s at %.0f: %s", e.info.cat or "?",
+                    math.sqrt((e.info.x - px) ^ 2 + (e.info.y - py) ^ 2),
+                    walls == 0 and "open" or string.format("%d wall%s, %s (gain %.2f, %d Hz)", walls,
+                        walls > 1 and "s" or "", tostring(mat), g, fc)))
+            end
+        end
+        r.g, r.fc, r.slot, r.walls, r.mat = g, fc, slot, walls, mat
+    end
+end
+
+-- SETTINGS that outlive a restart (and an update: the installer keeps settings.txt):
+-- reverb=<0..3> (R), walls=<0|1> (Shift + R).
+M.SETTINGS_FILE = M.mod_dir_abs() .. "settings.txt"
+M.settings_save = function()
+    local f = io.open(M.SETTINGS_FILE, "wb")
+    if not f then log("SETTINGS: can't write " .. M.SETTINGS_FILE); return end
+    f:write(string.format("reverb=%d\nwalls=%d\n", M.env_strength, M.occ_on and 1 or 0))
+    f:close()
+end
+do
+    local f = io.open(M.SETTINGS_FILE, "rb")
+    if f then
+        local s = f:read("a") or ""
+        f:close()
+        local rv = tonumber(s:match("reverb%s*=%s*(%d+)"))
+        if rv and M.ENV_STRENGTH[rv] then M.env_strength = rv end
+        local w = s:match("walls%s*=%s*(%d+)")
+        if w then M.occ_on = (w ~= "0") end
+        log(string.format("SETTINGS: reverb %d, walls %s", M.env_strength, tostring(M.occ_on)))
+    end
+end
+-- R: the reverb's strength (off, quiet, normal, strong), Shift + R: walls muffle or not
+pcall(RegisterKeyBind, Key.R, function()
+    M.env_strength = (M.env_strength + 1) % 4
+    M.env.key, M.env.t = nil, -1   -- (the next pump sends it)
+    speak(tr(M.ENV_STRENGTH_SAY[M.env_strength]))
+    M.settings_save()
+end)
+pcall(RegisterKeyBind, Key.R, { ModifierKey.SHIFT }, function()
+    M.occ_on = not M.occ_on
+    if not M.occ_on then pcall(M.occ_all_open) end
+    speak(M.occ_on and tr("Wall muffling on") or tr("Wall muffling off"))
+    M.settings_save()
+end)
 
 -- ===== Pillar B v1: target selection + auto-walk =====
 -- Ctrl+Left/Right cycles categories, Ctrl+Up/Down cycles that category's targets
@@ -12338,6 +12686,8 @@ NV.guide_begin = function(pts, label)
     NV.guide = { pts = pts, wp = 2, level = M.level_id and M.level_id() or nil,
         cue = CAT_CUE[cat] or (cat == "door" and CAT_CUE.building) or CAT_CUE.exit }
     M.guide_on = true
+    -- (its slot may have held an object behind a wall: the route's next point is in sight)
+    if shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, M.GUIDE_SLOT, 1.0, M.OCC_OPEN or 21000) end
     log(string.format("GUIDE start %s wps=%d total=%d cat=%s", tostring(label), #pts, math.floor(total), tostring(cat)))
     speak(trf("Guiding, %s, total %d", label, math.floor(total + 0.5)))
 end

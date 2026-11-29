@@ -1,0 +1,390 @@
+-- Unit test of the radar's room and walls (main.lua, "The room and the walls" block): the
+-- reverb chosen from the game's level data (cave flag, kind, region, inside a house), the
+-- muffling by walls between you and a sound (two rays, materials by name), the settings
+-- (R, Shift + R, settings.txt). The traces run against boxes in a mock world.
+-- Run with a Lua 5.4 lua.exe:
+--   lua.exe tests\lua\room_walls_test.lua scripts\Mods\OP1Access\Scripts\main.lua <temp dir>
+
+local main_path = assert(arg[1], "usage: room_walls_test.lua <main.lua> <temp dir>")
+local tmp = assert(arg[2], "usage: room_walls_test.lua <main.lua> <temp dir>")
+if not tmp:find("[\\/]$") then tmp = tmp .. "\\" end
+local f = assert(io.open(main_path, "rb"))
+local source = f:read("a")
+f:close()
+local block = source:match("(%-%- ===== The room and the walls.-)\n%-%- ===== Pillar B v1")
+assert(block, "no room/walls block in main.lua")
+
+-- names <-> fake FName indices (cmp, num 0)
+local NAMES, IDX = {}, {}
+local function fname(s)
+    if not IDX[s] then NAMES[#NAMES + 1] = s; IDX[s] = #NAMES end
+    return IDX[s], 0
+end
+
+-- the mock world: boxes { x1, x2, y1, y2, z1, z2, mesh = name }
+local WORLD = {}
+local function seg_box(sx, sy, sz, ex, ey, ez, b)
+    local t0, t1 = 0, 1
+    local s, d = { sx, sy, sz }, { ex - sx, ey - sy, ez - sz }
+    local lo, hi = { b[1], b[3], b[5] }, { b[2], b[4], b[6] }
+    for i = 1, 3 do
+        if math.abs(d[i]) < 1e-9 then
+            if s[i] < lo[i] or s[i] > hi[i] then return nil end
+        else
+            local a, c = (lo[i] - s[i]) / d[i], (hi[i] - s[i]) / d[i]
+            if a > c then a, c = c, a end
+            if a > t0 then t0 = a end
+            if c < t1 then t1 = c end
+            if t0 > t1 then return nil end
+        end
+    end
+    return t0
+end
+local function trace(sx, sy, sz, ex, ey, ez)
+    local best, bb
+    for _, b in ipairs(WORLD) do
+        local t = seg_box(sx, sy, sz, ex, ey, ez, b)
+        if t and (not best or t < best) then best, bb = t, b end
+    end
+    if not best then return false end
+    local len = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2 + (ez - sz) ^ 2)
+    return true, best * len, bb
+end
+
+local function setup(opts)
+    opts = opts or {}
+    local said, binds, reverb, occl, logs = {}, {}, {}, {}, {}
+    local clock = 100
+    local traces = 0
+    local rows = opts.rows or {}
+    local shim = {
+        DtFind = function(dt, kc, kn) return rows[NAMES[kc]] and (0x100000 * kc) or nil end,
+        PeekFName = function(a) local r = opts.rowof and opts.rowof(a); if r then return fname(r.name) end end,
+        Peek = function(a, kind)
+            -- the LevelTable rows: kind @0x10, area @0x11, torch @0x84, reverb @0x85
+            for id, r in pairs(rows) do
+                local base = 0x100000 * IDX[id]
+                if a == base + 0x10 then return r.kind end
+                if a == base + 0x11 then return r.area end
+                if a == base + 0x84 then return r.torch and 1 or 0 end
+                if a == base + 0x85 then return r.reverb and 1 or 0 end
+            end
+            return nil
+        end,
+        AudioSetReverb = function(...) reverb[#reverb + 1] = { ... } end,
+        AudioSetOcclusion = function(slot, g, fc) occl[#occl + 1] = { slot = slot, g = g, fc = fc } end,
+        Trace = function(ctx, sx, sy, sz, ex, ey, ez, ch)
+            traces = traces + 1
+            local hit, d = trace(sx, sy, sz, ex, ey, ez)
+            return true, hit, d
+        end,
+        TraceHit = function(ctx, sx, sy, sz, ex, ey, ez, ch)
+            traces = traces + 1
+            local hit, d, b = trace(sx, sy, sz, ex, ey, ez)
+            if not hit then return true, false, 0 end
+            local mc, mn = fname(b.mesh or "SM_Thing")
+            local ac, an = fname(b.actor or "StaticMeshActor_1")
+            return true, true, d, mc, mn, ac, an
+        end,
+        ObjArraySetup = function() return 0x7FF600001000 end,
+    }
+    local env = setmetatable({
+        speak = function(t) said[#said + 1] = t end,
+        tr = function(s) return s end,
+        N_ = function(s) return s end,
+        log = function(s) logs[#logs + 1] = s end,
+        shim = shim,
+        read_actor_pos = function(o) return o.x, o.y, o.z end,
+        RegisterKeyBind = function(key, a, b)
+            local mods, fn = a, b
+            if type(a) == "function" then mods, fn = nil, a end
+            binds[#binds + 1] = { key = key, shift = mods ~= nil, fn = fn }
+            return true
+        end,
+        Key = { R = 0x52 },
+        ModifierKey = { SHIFT = 0x10 },
+        StaticFindObject = function() return { GetAddress = function() return 0x51BC6CA600 end } end,
+        os = setmetatable({ clock = function() return clock end }, { __index = os }),
+    }, { __index = _G })
+    local doors = opts.doors or {}
+    local M = {
+        level_id = function() return opts.level end,
+        area_said = "Area",
+        find_all = function(cls) return cls == "HouseEnterTriggerBP_C" and doors or {} end,
+        house_is_zone = function(a) return a == 0xDEAD end,
+        house_entered = function(a) return opts.inside == a end,
+        dt_addr = function() return 0x5000 end,
+        fname_of = function(s) return fname(s) end,
+        fname_str = function(c, n) return NAMES[c] or "?" end,
+        mod_dir_abs = function() return tmp end,
+        tr_native = true, tr_addr = 0x7000,
+    }
+    env.M = M
+    local chunk = assert(load(block, "=room-walls", "t", env))
+    chunk()
+    return {
+        M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
+        set_clock = function(t) clock = t end, opts = opts,
+        traces = function() return traces end,
+    }
+end
+
+local failed, passed = 0, 0
+local function test(name, fn)
+    local ok, err = pcall(fn)
+    if ok then passed = passed + 1; print("PASS " .. name)
+    else failed = failed + 1; print("FAIL " .. name .. ": " .. tostring(err)) end
+end
+local function near(a, b) return math.abs(a - b) < 1e-6 end
+os.remove(tmp .. "settings.txt")
+
+-- ---------------------------------------------------------------- the room
+test("the room by the level", function()
+    local T = setup()
+    local M = T.M
+    local n, p = M.env_room_for({ kind = 2, area = 3, reverb = true })
+    assert(n == "cave" and p.rt == 3.3 and p.pre == 10 and p.cut == 8100, n)
+    n = M.env_room_for({ kind = 2, area = 7, reverb = false })
+    assert(n == "ruins", n)
+    n = M.env_room_for({ kind = 0, area = 1, reverb = false })
+    assert(n == "town", n)
+    n = M.env_room_for({ kind = 1, area = 1, reverb = false })
+    assert(n == "field", n)
+    n = M.env_room_for({ kind = 0, area = 3, reverb = true })   -- a town part with the flag
+    assert(n == "cave", n)
+    n = M.env_room_for(nil)
+    assert(n == "default", n)
+    n = M.env_room_for({ kind = 2, reverb = true }, true)   -- a room inside: the house wins
+    assert(n == "house", n)
+end)
+
+test("regions shade towns and fields, not caves", function()
+    local T = setup()
+    local M = T.M
+    local _, p = M.env_room_for({ kind = 0, area = 0 })   -- a snow town
+    assert(near(p.rt, 1.1 * 0.8) and near(p.rth, 0.65 * 0.8 * 0.6) and near(p.wet, 0.9 * 0.9), p.rt .. " " .. p.rth)
+    _, p = M.env_room_for({ kind = 2, area = 0, reverb = true })   -- a snow cave: the game's
+    assert(p.rt == 3.3 and p.rth == 2.4, p.rt)
+    for _, lv in ipairs({ { kind = 0, area = 7 }, { kind = 1, area = 6 }, { kind = 1, area = 4 } }) do
+        _, p = M.env_room_for(lv)
+        assert(p.rth <= p.rt, "highs never decay slower than the lows")
+    end
+end)
+
+test("the level row: kind, area, the cave flag", function()
+    local T = setup({ level = 21, rows = { ["21"] = { name = "D_Mount_1_1", kind = 2, area = 3, reverb = true, torch = true } },
+                      rowof = function(a) if a == 0x100000 * IDX["21"] + 8 then return { name = "D_Mount_1_1" } end end })
+    fname("21")
+    local lv = T.M.env_level_info(21)
+    assert(lv and lv.kind == 2 and lv.area == 3 and lv.reverb == true and lv.torch == true, "row")
+    assert(lv.name == "D_Mount_1_1", lv.name)
+    assert(T.M.env_level_info(21) == lv, "cached")
+    assert(T.M.env_level_info(99) == nil, "no row: nil")
+end)
+
+test("env_step: the cave's reverb once, then only on a change", function()
+    fname("21")
+    local T = setup({ level = 21, rows = { ["21"] = { name = "D_Mount_1_1", kind = 2, area = 3, reverb = true } } })
+    local M = T.M
+    M.env_step(100, 0, 0, 0)
+    assert(#T.reverb == 1, "sent once")
+    local r = T.reverb[1]
+    assert(r[1] == 3.3 and r[2] == 2.4 and r[3] == 10 and r[4] == 1.6 and r[5] == 8100 and near(r[6], 1.4), "cave values")
+    M.env_step(100.2, 0, 0, 0)
+    T.set_clock(101)
+    M.env_step(101, 0, 0, 0)
+    assert(#T.reverb == 1, "the same room: nothing new")
+    T.opts.level = nil   -- a fade: the last level holds
+    M.env_step(102, 0, 0, 0)
+    assert(#T.reverb == 1, "in a fade: the same")
+    assert(T.logs[1]:find("ROOM cave", 1, true), T.logs[1])
+end)
+
+test("env_step: inside a house, a small room; a lighting zone is no house", function()
+    fname("40")
+    local doors = { { x = 100, y = 0, z = 0, GetAddress = function() return 0xA1 end },
+                    { x = 50, y = 0, z = 0, GetAddress = function() return 0xDEAD end } }
+    local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } }, doors = doors })
+    local M = T.M
+    M.env_step(100, 0, 0, 0)
+    assert(T.reverb[#T.reverb][1] == 1.1, "town first")
+    T.opts.inside = 0xDEAD   -- the zone's flag: not a house
+    M.env_step(101, 0, 0, 0)
+    assert(#T.reverb == 1, "a zone changes nothing")
+    T.opts.inside = 0xA1
+    M.env_step(102, 0, 0, 0)
+    assert(#T.reverb == 2 and T.reverb[2][1] == 0.55 and T.reverb[2][4] == 0.3, "house")
+    T.opts.inside = 0xA1
+    M.env_step(103, 9000, 0, 0)   -- that door 9000 away: not yours
+    assert(T.reverb[#T.reverb][1] == 1.1, "far door: town again")
+end)
+
+test("R: the strength scales the level and is saved", function()
+    fname("40")
+    local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    local M = T.M
+    local r_key, sr_key
+    for _, b in ipairs(T.binds) do
+        if b.key == 0x52 and not b.shift then r_key = b.fn end
+        if b.key == 0x52 and b.shift then sr_key = b.fn end
+    end
+    assert(r_key and sr_key, "R and Shift + R bound")
+    M.env_step(100, 0, 0, 0)
+    assert(near(T.reverb[1][6], 0.9), "normal")
+    r_key()
+    assert(T.said[#T.said] == "Reverb strong", T.said[#T.said])
+    M.env_step(100.1, 0, 0, 0)   -- (the key cleared the throttle)
+    assert(near(T.reverb[2][6], 0.9 * 1.6), "strong")
+    r_key()
+    assert(T.said[#T.said] == "Reverb off", T.said[#T.said])
+    M.env_step(100.2, 0, 0, 0)
+    assert(T.reverb[3][6] == 0, "off")
+    local fh = assert(io.open(tmp .. "settings.txt", "rb"))
+    local s = fh:read("a"); fh:close()
+    assert(s:find("reverb=0", 1, true) and s:find("walls=1", 1, true), s)
+    -- a new start reads it back
+    local T2 = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    assert(T2.M.env_strength == 0, "reverb off after a restart")
+    r_key(); r_key()   -- off -> quiet -> normal
+    assert(T.said[#T.said] == "Reverb normal", T.said[#T.said])
+    sr_key()
+    assert(T.said[#T.said] == "Wall muffling off" and T.M.occ_on == false, "walls off")
+    local T3 = setup()
+    assert(T3.M.occ_on == false and T3.M.env_strength == 2, "walls off after a restart")
+    sr_key()
+    assert(T.said[#T.said] == "Wall muffling on", T.said[#T.said])
+    os.remove(tmp .. "settings.txt")
+end)
+
+-- ---------------------------------------------------------------- the walls
+test("materials by name", function()
+    local M = setup().M
+    local cases = {
+        { "ObjMD_Grass_Wall_Short_B", nil, "light" },
+        { "Co_BPI_Mount_Fence_E", nil, "light" },
+        { "ObjMD_Tree_H", nil, "light" },
+        { "MrmMD_Anim_Door_A", nil, "wood" },
+        { "ObjMD_Box_A", nil, "wood" },
+        { "ObjMD_Barrel_A", nil, "wood" },
+        { "KSMapEditorBP_T_Mount_L_A_T_Cliff_0", nil, "stone" },
+        { "BPI_Pillar_A_S", nil, "stone" },
+        { "Co_Com_F_Chip_J", nil, "stone" },
+        { "MbdMD_Mount_add_Window_room", nil, "wall" },
+        { "", "KSMapEditorBP_T_Mount_L_A_T_Collision", "light" },
+        { "SM_Unknown", "Wooden_Hut_3", "wood" },
+        { "", "", "wall" },
+    }
+    for _, c in ipairs(cases) do
+        local m = M.occ_classify(c[1], c[2])
+        assert(m == c[3], c[1] .. "/" .. tostring(c[2]) .. " -> " .. m)
+    end
+end)
+
+test("the effect of walls, never silent", function()
+    local M = setup().M
+    local g, fc = M.occ_effect(0, nil)
+    assert(g == 1 and fc == 21000, "open")
+    g, fc = M.occ_effect(1, "stone")
+    assert(g == 0.5 and fc == 800, "stone")
+    g, fc = M.occ_effect(1, "light")
+    assert(g == 0.85 and fc == 5000, "a hedge")
+    g, fc = M.occ_effect(2, "stone")
+    assert(near(g, 0.325) and near(fc, 480), "two stone walls " .. g .. " " .. fc)
+    g, fc = M.occ_effect(2, "light")
+    assert(near(g, 0.55 * 0.65) and near(fc, 1100 * 0.6), "tree before a house: at least a wall")
+    M.OCC_MORE = { g = 0.1, fc = 0.1 }
+    g, fc = M.occ_effect(2, "stone")
+    assert(g == 0.3 and fc == 400, "floored")
+end)
+
+-- you at (0, 0, 82) (capsule center, floor 0), objects at x = 1000
+local function wall(x1, x2, h, mesh) return { x1, x2, -500, 500, 0, h, mesh = mesh } end
+test("rays: open, one wall, a fence, an open door, two walls, a thick cliff, close by", function()
+    local M = setup().M
+    local obj = { x = 1000, y = 0, z = 0 }
+    WORLD = {}
+    assert(M.occ_trace(0, 0, 82, obj) == 0, "open")
+    WORLD = { wall(500, 520, 600, "KSMapEditorBP_T_Plain_L_A_T_Cliff_3") }
+    M.occ_objs = true
+    local w, m = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1 and m == "stone", "a house wall: " .. tostring(w) .. " " .. tostring(m))
+    WORLD = { wall(500, 520, 120, "Co_BPI_Mount_Fence_E") }
+    assert(M.occ_trace(0, 0, 82, obj) == 0, "a fence: the high ray passes over")
+    -- a wall with an open door: the lintel above 200 blocks the high ray, the low one passes
+    WORLD = { { 500, 520, -500, -60, 0, 600 }, { 500, 520, 60, 500, 0, 600 }, { 500, 520, -60, 60, 200, 600 } }
+    assert(M.occ_trace(0, 0, 82, obj) == 0, "an open door lets it through")
+    WORLD = { wall(300, 320, 600, "MbdMD_House"), wall(700, 720, 600, "MbdMD_House") }
+    w = M.occ_trace(0, 0, 82, obj)
+    assert(w == 2, "two walls with a room between: " .. tostring(w))
+    WORLD = { wall(400, 700, 600, "Rock_Cliff") }
+    w = M.occ_trace(0, 0, 82, obj)
+    assert(w == 2, "a 300 thick cliff counts as more")
+    WORLD = { wall(500, 580, 600, "Stone_Wall") }
+    w = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1, "an 80 thick wall: one")
+    WORLD = { wall(50, 60, 600) }
+    assert(M.occ_trace(0, 0, 82, { x = 120, y = 0, z = 0 }) == 0, "within 150: never muffled")
+    -- the chest's own box at its spot: the rays stop 70 short of it
+    WORLD = { { 960, 1040, -40, 40, 0, 300, mesh = "TreasureBox" } }
+    assert(M.occ_trace(0, 0, 82, obj) == 0, "the object itself is no wall")
+end)
+
+test("occ_step: new ones first, a few per pump, only changes sent", function()
+    local T = setup()
+    local M = T.M
+    M.occ_objs = nil
+    local p = { GetAddress = function() return 0x7000 end }
+    WORLD = { wall(500, 520, 600, "Stone_Wall") }
+    local inrange, slotof = {}, {}
+    for i = 1, 12 do
+        inrange[i] = { x = 1000, y = (i - 6) * 10, z = 0, cat = "chest" }
+        slotof[i] = i - 1
+    end
+    M.occ_step(100, p, 0, 0, 82, inrange, slotof)
+    assert(M.occ_objs == true, "object array set up once")
+    assert(#T.occl == 8, "8 per pump: " .. #T.occl)
+    assert(T.occl[1].g == 0.5 and T.occl[1].fc == 800, "stone wall sent")
+    M.occ_step(100.1, p, 0, 0, 82, inrange, slotof)
+    assert(#T.occl == 12, "the other 4 next pump: " .. #T.occl)
+    local n = T.traces()
+    M.occ_step(100.2, p, 0, 0, 82, inrange, slotof)
+    assert(T.traces() == n, "not due yet: no traces")
+    M.occ_step(100.6, p, 0, 0, 82, inrange, slotof)
+    assert(#T.occl == 12, "traced again, unchanged: nothing sent")
+    WORLD = {}
+    M.occ_step(101.2, p, 0, 0, 82, inrange, slotof)
+    M.occ_step(101.3, p, 0, 0, 82, inrange, slotof)
+    assert(#T.occl == 24 and T.occl[24].g == 1 and T.occl[24].fc == 21000, "the wall gone: open again")
+    -- another player object (a level change): wait for wall_step's traces
+    local before = T.traces()
+    M.occ_step(103, { GetAddress = function() return 0x9999 end }, 0, 0, 82, inrange, slotof)
+    assert(T.traces() == before, "another player: no traces")
+    -- an object back in range in a new slot: its walls at once
+    WORLD = { wall(500, 520, 600, "Stone_Wall") }
+    M.occ_reset()
+    M.occ_step(104, p, 0, 0, 82, { [1] = inrange[1] }, { [1] = 5 })
+    local c = #T.occl
+    M.occ_resend(1, 9)
+    assert(#T.occl == c + 1 and T.occl[c + 1].slot == 9 and T.occl[c + 1].g == 0.5, "resent to the new slot")
+end)
+
+test("Shift + R: walls off opens every slot, no more traces", function()
+    local T = setup()
+    local M = T.M
+    local p = { GetAddress = function() return 0x7000 end }
+    WORLD = { wall(500, 520, 600, "Stone_Wall") }
+    M.occ_step(100, p, 0, 0, 82, { [1] = { x = 1000, y = 0, z = 0 } }, { [1] = 3 })
+    local sr_key
+    for _, b in ipairs(T.binds) do if b.key == 0x52 and b.shift then sr_key = b.fn end end
+    sr_key()
+    local last = T.occl[#T.occl]
+    assert(last.slot == 3 and last.g == 1 and last.fc == 21000, "opened")
+    local n = T.traces()
+    M.occ_step(101, p, 0, 0, 82, { [1] = { x = 1000, y = 0, z = 0 } }, { [1] = 3 })
+    assert(T.traces() == n, "off: no traces")
+    sr_key()   -- (on again, and the file goes)
+    os.remove(tmp .. "settings.txt")
+end)
+
+print(string.format("%d passed, %d failed", passed, failed))
+os.exit(failed == 0 and 0 or 1)

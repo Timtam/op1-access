@@ -26,6 +26,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include <windows.h>   // GetForegroundWindow (miniaudio already pulls it in on Windows)
+#include <xmmintrin.h> // _mm_getcsr / _mm_setcsr: denormals flushed on the audio thread
 
 extern "C" {
 #include "phonon.h"
@@ -38,6 +39,7 @@ extern "C" {
 #include <vector>
 
 #include "SpatialAudio.h"
+#include "Reverb.h"
 
 namespace {
 
@@ -87,6 +89,11 @@ struct Source {
     float  dryPrev = 0.0f, sendPrev = 0.0f, dkPrev = 0.0f;   // the last block's, ramped from
     float  dirX = 0.0f, dirY = 0.0f, dirZ = -1.0f;  // smoothed direction
     bool   warm = false;           // the smoothers hold values (cleared once fully silent)
+    // A WALL BETWEEN (SA_SetOcclusion, 2026-11-29): the direct sound's gain and a lowpass
+    // cutoff, wanted (g_mtx) and smoothed (audio thread), and the lowpass's state.
+    float  occG = 1.0f, occFc = 21000.0f;
+    float  occGS = 1.0f, occLf = 14.36f;   // (log2 of the cutoff: smoothed in octaves)
+    float  bqZ1 = 0.0f, bqZ2 = 0.0f;
     IPLBinauralEffect effect = nullptr;
 };
 
@@ -192,16 +199,32 @@ float dist_attenuation(float dist, bool wall, float range) {
     return g;
 }
 
-// --- light Freeverb-style stereo reverb: room ambience to externalize the cues
-// (sounds outside the head are easier to localize + tell apart). Applied to the
-// whole mix; dry stays at full level so cues never get quieter from it.
-constexpr int   RV_COMB = 4, RV_AP = 2;
-constexpr int   rvCombL[RV_COMB] = { 1214, 1293, 1390, 1476 };
-constexpr int   rvCombR[RV_COMB] = { 1237, 1316, 1413, 1499 };
-constexpr int   rvApL[RV_AP]     = { 605, 480 };
-constexpr int   rvApR[RV_AP]     = { 628, 503 };
-constexpr float RV_FB = 0.80f, RV_DAMP = 0.25f, RV_APFB = 0.5f;
-float g_rvWet = 0.10f;            // master wet level (tunable)
+// --- THE ROOM (2026-11-29): reverb to externalize the cues (sounds outside the head are
+// easier to localize and tell apart) that sounds like where you are. Until then one fixed
+// Freeverb-style reverb (RT60 0.68 s) everywhere, open fields included. Now an FDN
+// (Reverb.h) whose decay, size, pre-delay and brightness main.lua picks from the game's
+// level data (SA_SetReverb): in caves the game's own cave reverb (3.3 s, 50 m, 10 ms, highs
+// cut above 8.1 kHz), a small room in houses, towns and fields of our own. Applied to the
+// whole mix; the dry sound stays at full level so cues never get quieter from it.
+// CHANGING ROOMS: the new room takes the input over XF_LEN while the old one rings out on
+// its own -- leaving a cave, its echo fades behind you. Two instances take turns; one still
+// ringing from before is faded out (CLR_FADE) before it is set up anew.
+// REV_CAL: the FDN's level in the default room = the old reverb's (tests/cpp/reverb_test.cpp
+// measures both); so wet 1.0 = as loud as before.
+constexpr float REV_CAL  = 0.4946f;
+constexpr int   XF_LEN   = (int)(0.08 * SR);
+constexpr int   CLR_FADE = (int)(0.03 * SR);
+op1rev::FDN    g_rev[2];
+op1rev::Params g_revWant;              // the room asked for (g_mtx)
+float          g_revWetWant = 1.0f;    // its level (g_mtx)
+// audio thread only:
+bool           g_revReady = false;     // both rooms set up (the first block)
+int            g_revAct   = 0;         // the room taking the input
+int            g_revStage = 0;         // 0 steady, 1 clearing the other room, 2 handing the input over
+op1rev::Params g_revNext;              // the room being switched to
+float          g_revIn[2]  = { 1.0f, 0.0f };   // input gains
+float          g_revOut[2] = { 1.0f, 1.0f };   // output gains (down while a room is cleared)
+float          g_revWet    = 1.0f;     // smoothed level
 // reverb SEND rises with distance: the direct sound drops (attenuation) while the
 // room's reverberant field stays ~constant, so the wet/dry ratio grows with
 // distance -- the natural "farther = more reverberant" cue.
@@ -212,37 +235,80 @@ inline float send_factor(float dist) {
     if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
     return REV_SEND_MIN + t * (REV_SEND_MAX - REV_SEND_MIN);
 }
-float rvCombBufL[RV_COMB][1600], rvCombBufR[RV_COMB][1600];
-int   rvCombPosL[RV_COMB] = {0},  rvCombPosR[RV_COMB] = {0};
-float rvCombStL[RV_COMB]  = {0},  rvCombStR[RV_COMB]  = {0};
-float rvApBufL[RV_AP][700], rvApBufR[RV_AP][700];
-int   rvApPosL[RV_AP] = {0}, rvApPosR[RV_AP] = {0};
-
-inline float rv_comb(float in, float* buf, int len, int& pos, float& st) {
-    float out = buf[pos];
-    st = out * (1.0f - RV_DAMP) + st * RV_DAMP;
-    buf[pos] = in + st * RV_FB;
-    if (++pos >= len) pos = 0;
-    return out;
-}
-inline float rv_ap(float in, float* buf, int len, int& pos) {
-    float bo = buf[pos];
-    float out = bo - in;
-    buf[pos] = in + bo * RV_APFB;
-    if (++pos >= len) pos = 0;
-    return out;
-}
-void reverb_process(float* L, float* R) {
-    for (int i = 0; i < FS; ++i) {
-        float input = (L[i] + R[i]) * 0.5f;
-        float wL = 0.0f, wR = 0.0f;
-        for (int c = 0; c < RV_COMB; ++c) wL += rv_comb(input, rvCombBufL[c], rvCombL[c], rvCombPosL[c], rvCombStL[c]);
-        for (int c = 0; c < RV_COMB; ++c) wR += rv_comb(input, rvCombBufR[c], rvCombR[c], rvCombPosR[c], rvCombStR[c]);
-        for (int a = 0; a < RV_AP; ++a)   wL = rv_ap(wL, rvApBufL[a], rvApL[a], rvApPosL[a]);
-        for (int a = 0; a < RV_AP; ++a)   wR = rv_ap(wR, rvApBufR[a], rvApR[a], rvApPosR[a]);
-        L[i] = wL * g_rvWet;   // output the WET only (caller adds it to the dry mix)
-        R[i] = wR * g_rvWet;
+// L/R hold the reverb send; on return the wet signal (the caller adds it to the dry mix).
+void room_process(float* L, float* R) {
+    op1rev::Params want;
+    float wetWant;
+    {
+        std::lock_guard<std::mutex> lk(g_mtx);
+        want = g_revWant;
+        wetWant = g_revWetWant;
     }
+    want.clamp();
+    if (!g_revReady) {   // the first block: straight into the room asked for
+        g_rev[0].configure(want, (float)SR);
+        g_rev[1].configure(want, (float)SR);
+        g_revAct = 0; g_revStage = 0;
+        g_revIn[0] = 1.0f; g_revIn[1] = 0.0f; g_revOut[0] = g_revOut[1] = 1.0f;
+        g_revWet = wetWant;
+        g_revReady = true;
+    }
+    // a new room: clear the other instance (its old tail faded first), then hand it the
+    // input. A room asked for meanwhile waits for the next turn (newest wins).
+    if (g_revStage == 0 && !want.same(g_rev[g_revAct].params())) {
+        g_revNext = want;
+        g_revStage = 1;
+    }
+    const float outStep = 1.0f / (float)CLR_FADE;
+    const float inStep  = 1.0f / (float)XF_LEN;
+    for (int i = 0; i < FS; ++i) {
+        const int oth = 1 - g_revAct;
+        if (g_revStage == 1) {
+            g_revOut[oth] -= outStep;
+            if (g_revOut[oth] <= 0.0f) {
+                g_rev[oth].configure(g_revNext, (float)SR);   // (clears it)
+                g_revOut[oth] = 1.0f;
+                g_revIn[oth] = 0.0f;
+                g_revStage = 2;
+            }
+        } else if (g_revStage == 2) {
+            g_revIn[g_revAct] -= inStep;
+            g_revIn[oth] += inStep;
+            if (g_revIn[oth] >= 1.0f) {
+                g_revIn[oth] = 1.0f; g_revIn[g_revAct] = 0.0f;
+                g_revAct = oth; g_revStage = 0;
+            }
+        }
+        if (g_revIn[0] < 0.0f) g_revIn[0] = 0.0f;
+        if (g_revIn[1] < 0.0f) g_revIn[1] = 0.0f;
+        g_revWet += (wetWant - g_revWet) * 0.0005f;   // ~40 ms
+        const float input = (L[i] + R[i]) * 0.5f;
+        float l0, r0, l1, r1;
+        g_rev[0].tick(input * g_revIn[0], l0, r0);
+        g_rev[1].tick(input * g_revIn[1], l1, r1);
+        const float k = REV_CAL * g_revWet;
+        L[i] = (l0 * g_revOut[0] + l1 * g_revOut[1]) * k;
+        R[i] = (r0 * g_revOut[0] + r1 * g_revOut[1]) * k;
+    }
+}
+
+// The wall lowpass: a Butterworth biquad (RBJ), coefficients per block from the smoothed
+// cutoff; transposed direct form II.
+struct LpCoef { float b0, b1, b2, a1, a2; };
+LpCoef lp_coef(float fc) {
+    if (fc > 21000.0f) fc = 21000.0f;
+    if (fc < 100.0f) fc = 100.0f;
+    const float w0 = (float)(TWO_PI * fc / SR);
+    const float c = std::cos(w0), s = std::sin(w0);
+    const float al = s / (2.0f * 0.70710678f);
+    const float a0 = 1.0f + al;
+    LpCoef k;
+    k.b0 = (1.0f - c) * 0.5f / a0;
+    k.b1 = (1.0f - c) / a0;
+    k.b2 = k.b0;
+    k.a1 = -2.0f * c / a0;
+    k.a2 = (1.0f - al) / a0;
+    return k;
 }
 
 void render_block() {
@@ -250,6 +316,9 @@ void render_block() {
     static float mixR[FS];
     static float revSendL[FS];
     static float revSendR[FS];
+    // flush denormals on this (miniaudio's) thread: a decaying reverb tail and the wall
+    // lowpasses would otherwise crawl through the slow subnormal range
+    _mm_setcsr(_mm_getcsr() | 0x8040);
     const bool front = app_in_front();
     if (!front && g_master <= 0.0f) {
         // in the background and faded out: nothing to render. A one-shot cue fired
@@ -276,7 +345,7 @@ void render_block() {
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
-            bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz;
+            bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz, occG, occFc;
             const float* cueBuf = nullptr; int cueBufLen = 0;     // the source's cue now
             const float* pBuf = nullptr; int pBufLen = 0;         // the cue of the ping playing
             {
@@ -287,6 +356,7 @@ void render_block() {
                 cueType = S.cueType;
                 sx = S.x; sy = S.y; sz = S.z;
                 gain = S.gain;
+                occG = S.occG; occFc = S.occFc;
                 lx = g_lx; ly = g_ly; lz = g_lz;
                 if (cueType >= 0 && cueType < NUM_CUES) { cueBuf = g_cueBuf[cueType]; cueBufLen = g_cueLen[cueType]; }
                 if (S.pingCue >= 0 && S.pingCue < NUM_CUES) { pBuf = g_cueBuf[S.pingCue]; pBufLen = g_cueLen[S.pingCue]; }
@@ -296,6 +366,7 @@ void render_block() {
                 // fully faded out: silent, and the next activation starts afresh
                 S.warm = false; S.cyclePos = -1; S.pingLen = 0; S.pingCue = -1;
                 S.dryPrev = 0.0f; S.sendPrev = 0.0f;
+                S.bqZ1 = 0.0f; S.bqZ2 = 0.0f;
                 continue;
             }
 
@@ -318,7 +389,18 @@ void render_block() {
             // steps, once per block (21 ms) -- and a wall's point jumps where its trace
             // meets another surface. Now each follows its target smoothly (one-pole, per
             // block), and the gains are ramped sample by sample within the block.
-            const float dryT  = gain * atten;               // direct sound: drops with distance
+            // A WALL BETWEEN (2026-11-29): the direct sound quieter by occG (the reverb send
+            // stays, so a hidden sound seems farther away, as in a real room) and the whole
+            // cue lowpassed at occFc -- both eased over ~100 ms as you walk past a corner.
+            const float occLfT = std::log2(occFc > 100.0f ? occFc : 100.0f);
+            if (!S.warm) {
+                S.occGS = occG; S.occLf = occLfT;
+            } else {
+                constexpr float K_OCC = 0.19f;    // ~100 ms
+                S.occGS += (occG - S.occGS) * K_OCC;
+                S.occLf += (occLfT - S.occLf) * K_OCC;
+            }
+            const float dryT  = gain * atten * S.occGS;     // direct sound: drops with distance (and walls)
             const float sendT = gain * send_factor(dist);   // reverb send: rises with distance
             if (!S.warm) {
                 S.rateDist = dist; S.dryS = dryT; S.sendS = sendT;
@@ -402,6 +484,22 @@ void render_block() {
                 }
             }
             S.phase = std::fmod(ph, TWO_PI);
+
+            // the wall lowpass, on the mono cue before the HRTF (open = 21 kHz: flat to
+            // within a fraction of a dB where the cues have their sound)
+            {
+                const LpCoef k = lp_coef(std::exp2(S.occLf));
+                float z1 = S.bqZ1, z2 = S.bqZ2;
+                float* x = g_inBuf.data[0];
+                for (int n = 0; n < FS; ++n) {
+                    const float in = x[n];
+                    const float y = k.b0 * in + z1;
+                    z1 = k.b1 * in - k.a1 * y + z2;
+                    z2 = k.b2 * in - k.a2 * y;
+                    x[n] = y;
+                }
+                S.bqZ1 = z1; S.bqZ2 = z2;
+            }
 
             // per-source fade env declicks activate/deactivate (~30ms ramp).
             float env = S.env;
@@ -498,7 +596,7 @@ void render_block() {
         }
     }
 
-    reverb_process(revSendL, revSendR);   // revSend buffers now hold the wet signal
+    room_process(revSendL, revSendR);   // revSend buffers now hold the wet signal
     const float mtarget = front ? 1.0f : 0.0f;
     const float mstep = 1.0f / (MASTER_FADE * (float)SR);
     for (int n = 0; n < FS; ++n) {
@@ -589,7 +687,9 @@ void SA_Shutdown(void) {
         g_src[i].env = 0.0f;
         g_src[i].warm = false; g_src[i].cyclePos = -1; g_src[i].pingLen = 0; g_src[i].pingCue = -1;
         g_src[i].dryPrev = 0.0f; g_src[i].sendPrev = 0.0f;
+        g_src[i].occG = 1.0f; g_src[i].occFc = 21000.0f; g_src[i].bqZ1 = 0.0f; g_src[i].bqZ2 = 0.0f;
     }
+    g_revReady = false;   // a new start sets both rooms up afresh
     for (int i = 0; i < NUM_CUES; ++i) { delete[] g_cueBuf[i]; g_cueBuf[i] = nullptr; g_cueLen[i] = 0; }
     g_osCue = -1; g_osPos = 0;
     if (g_inBuf.data)  { iplAudioBufferFree(g_ctx, &g_inBuf);  g_inBuf  = {}; }
@@ -610,9 +710,35 @@ void SA_SetRanges(float objRange, float wallRange) {
     if (wallRange >= 50.0f && wallRange <= 5000.0f) g_wallRange = wallRange;
 }
 
+void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet) {
+    op1rev::Params p;
+    p.rtLow = rtLow; p.rtHigh = rtHigh; p.preDelayMs = preDelayMs; p.size = size; p.hiCut = hiCut;
+    p.clamp();
+    if (!(wet == wet) || wet < 0.0f) wet = 0.0f;
+    if (wet > 4.0f) wet = 4.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_revWant = p;
+    g_revWetWant = wet;
+}
+
+void SA_SetOcclusion(int id, float gain, float cutoffHz) {
+    if (id < 0 || id >= MAX_SOURCES) return;
+    if (!(gain == gain)) gain = 1.0f;
+    if (!(cutoffHz == cutoffHz)) cutoffHz = 21000.0f;
+    if (gain < 0.05f) gain = 0.05f; else if (gain > 1.0f) gain = 1.0f;
+    if (cutoffHz < 200.0f) cutoffHz = 200.0f; else if (cutoffHz > 21000.0f) cutoffHz = 21000.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_src[id].occG = gain;
+    g_src[id].occFc = cutoffHz;
+}
+
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     if (id < 0 || id >= MAX_SOURCES) return;
     std::lock_guard<std::mutex> lk(g_mtx);
+    if (!active) {   // a freed slot starts open: the next object in it is no wall's
+        g_src[id].occG = 1.0f;
+        g_src[id].occFc = 21000.0f;
+    }
     g_src[id].active = (active != 0);
     g_src[id].listenerSpace = false;
     g_src[id].ping = true;                            // all cues ping; the rate encodes distance

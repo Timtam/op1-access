@@ -860,6 +860,17 @@ int l_audio_set_source(lua_State* L) {
                  (int)arg_int(L, 6, 0));
     return 0;
 }
+// AudioSetReverb(rtLow, rtHigh, preDelayMs, size, hiCut, wet): the room (SA_SetReverb)
+int l_audio_set_reverb(lua_State* L) {
+    SA_SetReverb((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3),
+                 (float)arg_num(L, 4), (float)arg_num(L, 5), (float)arg_num(L, 6));
+    return 0;
+}
+// AudioSetOcclusion(id, gain, cutoffHz): a wall between a source and you (SA_SetOcclusion)
+int l_audio_set_occlusion(lua_State* L) {
+    SA_SetOcclusion((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3));
+    return 0;
+}
 int l_audio_load_cue(lua_State* L) {
     lua_pushboolean(L, SA_LoadCue((int)arg_int(L, 1), arg_str(L, 2)));
     return 1;
@@ -1405,6 +1416,154 @@ int l_trace(lua_State* L) {
     return 3;
 }
 
+// --- What a trace hit (2026-11-29: the radar's walls, by material) ------------------
+// The hit's FHitResult (object dump, 4.18) holds the Actor @0x64 and the Component @0x6C
+// as TWeakObjectPtr (ObjectIndex i32, SerialNumber i32), resolved through GUObjectArray:
+// FUObjectArray.ObjObjects @0x10 is 4.18's FFixedUObjectArray { FUObjectItem* Objects;
+// int32 MaxElements; int32 NumElements }, an FUObjectItem 0x18 bytes with Object @0 and
+// SerialNumber @0x10 (UE4SS's log lists the same offsets). The array is found once by
+// scanning the game's .data section for that shape, confirmed by two live objects whose
+// InternalIndex (@0x0C) leads back to them: the KismetSystemLibrary CDO TraceSetup keeps
+// and the StaticMeshComponent class Lua passes. A hit component whose class is, or derives
+// from (UStruct SuperStruct @0x30), StaticMeshComponent names its mesh: StaticMesh @0x6C8
+// -> the mesh's NamePrivate @0x18. Only reads, all SEH-guarded; nothing is called.
+static uintptr_t g_oa = 0;          // the FUObjectArray
+static uintptr_t g_smc_class = 0;   // UClass StaticMeshComponent
+
+static bool oa_item_is(uintptr_t objs, int32_t num, uintptr_t obj) {
+    bool ok = false;
+    __try {
+        const int32_t idx = *reinterpret_cast<int32_t*>(obj + 0x0C);
+        if (idx >= 0 && idx < num)
+            ok = *reinterpret_cast<uintptr_t*>(objs + static_cast<uintptr_t>(idx) * 0x18) == obj;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    return ok;
+}
+
+static uintptr_t oa_scan(uintptr_t a, uintptr_t b) {
+    const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    uintptr_t found = 0;
+    __try {
+        auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+        auto nt  = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+        IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+        for (int i = 0; i < nt->FileHeader.NumberOfSections && !found; ++i, ++sec) {
+            if (std::memcmp(sec->Name, ".data", 6) != 0) continue;
+            const uintptr_t lo = base + sec->VirtualAddress;
+            const uintptr_t hi = lo + sec->Misc.VirtualSize;
+            for (uintptr_t p = lo; p + 0x20 <= hi; p += 8) {
+                const uintptr_t objs = *reinterpret_cast<uintptr_t*>(p + 0x10);
+                const int32_t mx  = *reinterpret_cast<int32_t*>(p + 0x18);
+                const int32_t num = *reinterpret_cast<int32_t*>(p + 0x1C);
+                if (num < 1000 || num > mx || mx > 0x4000000) continue;
+                if (objs < 0x10000 || objs > 0x7FFFFFFFFFFFull || (objs & 7)) continue;
+                if (oa_item_is(objs, num, a) && oa_item_is(objs, num, b)) { found = p; break; }
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { found = 0; }
+    return found;
+}
+
+// a TWeakObjectPtr -> the object, or 0 (gone, or the array not found)
+static uintptr_t oa_weak(const unsigned char* w) {
+    if (!g_oa) return 0;
+    uintptr_t obj = 0;
+    __try {
+        const int32_t idx = *reinterpret_cast<const int32_t*>(w);
+        const int32_t ser = *reinterpret_cast<const int32_t*>(w + 4);
+        const uintptr_t objs = *reinterpret_cast<uintptr_t*>(g_oa + 0x10);
+        const int32_t num = *reinterpret_cast<int32_t*>(g_oa + 0x1C);
+        if (idx >= 0 && idx < num && ser != 0) {
+            const uintptr_t item = objs + static_cast<uintptr_t>(idx) * 0x18;
+            if (*reinterpret_cast<int32_t*>(item + 0x10) == ser) obj = *reinterpret_cast<uintptr_t*>(item);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { obj = 0; }
+    return obj;
+}
+
+static bool obj_fname(uintptr_t obj, uint64_t* out) {
+    bool ok = false;
+    __try {
+        if (obj > 0x10000) { *out = *reinterpret_cast<uint64_t*>(obj + 0x18); ok = true; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    return ok;
+}
+
+static bool comp_mesh_fname(uintptr_t comp, uint64_t* out) {
+    bool ok = false;
+    __try {
+        uintptr_t cls = *reinterpret_cast<uintptr_t*>(comp + 0x10);
+        for (int d = 0; cls > 0x10000 && d < 32; ++d) {
+            if (cls == g_smc_class) {
+                const uintptr_t mesh = *reinterpret_cast<uintptr_t*>(comp + 0x6C8);
+                if (mesh > 0x10000) { *out = *reinterpret_cast<uint64_t*>(mesh + 0x18); ok = true; }
+                break;
+            }
+            cls = *reinterpret_cast<uintptr_t*>(cls + 0x30);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    return ok;
+}
+
+static void push_fname(lua_State* L, bool ok, uint64_t f) {
+    const uint32_t cmp = static_cast<uint32_t>(f & 0xFFFFFFFFu), num = static_cast<uint32_t>(f >> 32);
+    if (ok && cmp > 0 && cmp < 0x400000) {
+        lua_pushinteger(L, cmp);
+        lua_pushinteger(L, num);
+    } else {
+        lua_pushnil(L);
+        lua_pushnil(L);
+    }
+}
+
+// ObjArraySetup(staticMeshComponentClass) -> the FUObjectArray's address | nil. Needs
+// TraceSetup first (its KismetSystemLibrary CDO is one of the two check objects).
+int l_objarray_setup(lua_State* L) {
+    const uintptr_t smc = static_cast<uintptr_t>(arg_int(L, 1));
+    if (!g_oa && g_tr_ksl && smc > 0x10000) g_oa = oa_scan(reinterpret_cast<uintptr_t>(g_tr_ksl), smc);
+    if (g_oa && smc > 0x10000) g_smc_class = smc;
+    if (g_oa) lua_pushinteger(L, static_cast<lua_Integer>(g_oa)); else lua_pushnil(L);
+    return 1;
+}
+
+// TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan) -> ok, hit, distance, meshCmp, meshNum,
+// actorCmp, actorNum: Trace on a channel, plus what it hit -- the static mesh's FName and
+// the actor's (nil when unknown: not a static mesh, the object array not found).
+int l_trace_hit(lua_State* L) {
+    const uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
+    float v[6];
+    for (int i = 0; i < 6; i++) v[i] = static_cast<float>(arg_num(L, 2 + i));
+    const int chan = static_cast<int>(arg_int(L, 8));
+    void* fn = g_tr_fn[0];
+    if (!g_tr_pe || !fn || ctx < 0x10000 || chan < 0) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    unsigned char* b = g_tr_buf;
+    memset(b, 0, 0x100);
+    *reinterpret_cast<uintptr_t*>(b) = ctx;              // WorldContextObject
+    memcpy(b + 0x08, v, sizeof(v));                       // Start, End
+    b[0x20] = static_cast<unsigned char>(chan);           // TraceChannel
+    b[0xC8] = 1;                                          // bIgnoreSelf
+    if (!tr_call(fn)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const bool hit = b[0xF0] != 0;
+    lua_pushboolean(L, 1);
+    lua_pushboolean(L, hit ? 1 : 0);
+    lua_pushnumber(L, *reinterpret_cast<float*>(b + 0x40 + 0x08));
+    if (!hit) return 3;
+    unsigned char wa[8], wc[8];                           // OutHit.Actor, OutHit.Component
+    memcpy(wa, b + 0x40 + 0x64, 8);
+    memcpy(wc, b + 0x40 + 0x6C, 8);
+    uint64_t mf = 0, af = 0;
+    const uintptr_t comp = oa_weak(wc), actor = oa_weak(wa);
+    push_fname(L, comp && comp_mesh_fname(comp, &mf), mf);
+    push_fname(L, actor && obj_fname(actor, &af), af);
+    return 7;
+}
+
 // IsForeground() -> bool. True iff the foreground window belongs to our (the game's)
 // process. When the game loses focus its main thread stops ticking, and calling game
 // UFunctions (line traces, position reads, IsVisible...) then faulted the process (the
@@ -1730,6 +1889,8 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetListener",     l_audio_set_listener},
     {"AudioSetRanges",       l_audio_set_ranges},
     {"AudioSetSource",       l_audio_set_source},
+    {"AudioSetReverb",       l_audio_set_reverb},
+    {"AudioSetOcclusion",    l_audio_set_occlusion},
     {"AudioLoadCue",         l_audio_load_cue},
     {"AudioPlayCue",         l_audio_play_cue},
     {"HoldKeys",             l_hold_keys},
@@ -1750,6 +1911,8 @@ const luaL_Reg op1access_funcs[] = {
     {"ActorLoc",             l_actor_loc},
     {"TraceSetup",           l_trace_setup},
     {"Trace",                l_trace},
+    {"ObjArraySetup",        l_objarray_setup},
+    {"TraceHit",             l_trace_hit},
     {"IsForeground",         l_is_foreground},
     {"HttpGetStart",         l_http_get_start},
     {"HttpGetPoll",          l_http_get_poll},
