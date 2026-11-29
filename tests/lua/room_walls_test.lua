@@ -765,5 +765,15 @@ test("the high ring: a garden wall under the open sky stays a wall", function()
     assert(math.abs(M.echo.shape[5] - 300) < 30, "open above it: the low wall stands: " .. M.echo.shape[5])
 end)
 
+test("the high ring: not in a house (its walls end below it, the street's walls behind)", function()
+    local T = setup()
+    local w = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")             -- a hut's walls, 3 m high
+    w[#w + 1] = { -2000, 2000, 1500, 1520, 0, 900, mesh = "Stone_Wall" }     -- the street's house walls
+    w[#w + 1] = { -2000, 2000, -1520, -1500, 0, 900, mesh = "Stone_Wall" }
+    WORLD = w
+    local hut = measure(T, true, false, "wood")
+    assert(hut.area < 30 and hut.rtM < 0.9, string.format("the hut stays a hut: %.0f m2, %.2f s", hut.area, hut.rtM))
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -9091,6 +9091,8 @@ M.ECHO_LEVEL = 0.3
 -- walls, 16 m apart): the same rays 250 over your capsule's center (~3.3 m over the floor),
 -- four a ring, for the room's shape only. Its wall counts where it lies ECHO_PAST beyond the
 -- low ring's; open there, the low ring's wall stands (a garden wall under the open sky).
+-- Not in a house: its walls in the level end below the high ring (in game 2026-11-29 a house
+-- in Heiligenbrueck measured 130 m2 with it, 28 without -- the street's walls behind).
 M.ECHO_HIGH, M.ECHO_HIGH_PER, M.ECHO_PAST = 250, 4, 150
 M.ECHO_MAT = {   -- reflection, lowpass (Hz)
     stone = { r = 0.9,  fc = 12000 },
@@ -9240,7 +9242,7 @@ M.echo_step = function(now, p, px, py, pz)
         side[3], sidew[3] = side[3] + c * math.max(0, -dx), sidew[3] + math.max(0, -dx)
         side[4], sidew[4] = side[4] + c * math.max(0, -dy), sidew[4] + math.max(0, -dy)
         M.echo_send(i, dx, dy, 0, delay, gain, fc)
-        if (i - 1 - hfirst) % #E.dirs < M.ECHO_HIGH_PER then
+        if ctx ~= "house" and (i - 1 - hfirst) % #E.dirs < M.ECHO_HIGH_PER then
             E.high[i], E.highmat[i] = M.echo_high_ray(sx, sy, ex, ey, pz + M.ECHO_HIGH, enclosed, bx)
         end
     end
