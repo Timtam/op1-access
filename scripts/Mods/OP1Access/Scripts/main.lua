@@ -6581,6 +6581,13 @@ cs_live_instance = function()
     return nil
 end
 
+-- a dialog that opens now (clock), with nbuttons answers: is it the load question? It opens
+-- right over the load list (the list in load mode accepted input within the last 1.5 s:
+-- M.poll_saveload's sl_save_mode / sl_seen_t) and asks yes or no.
+M.dlg_load_question = function(save_mode, seen_t, clock, nbuttons)
+    return save_mode == false and type(seen_t) == "number" and clock - seen_t < 1.5 and (nbuttons or 0) >= 2
+end
+
 -- Forward-declared poll_dialog. The character-select confirmation (and other
 -- title / system prompts) is a shared UICommonDialogBP_C, shown via the widget's
 -- own OpenDialog -- NOT KSUIManager:OpenDialog -- so the old hook never saw it.
@@ -6614,11 +6621,16 @@ poll_dialog = function()
             -- you were at (2026-11-16: after "Return to Title" the same save loaded in
             -- silence) -- reset when the load's fade comes up (radar pump), not before:
             -- the old world's banner still holds its text until then.
-            if dlg_last_focus == 0 and M.sl_save_mode == false and M.sl_seen_t
-                and os.clock() - M.sl_seen_t < 60 then
+            -- (2026-11-29, user: after a chest the radar came back only after ~10 s: within
+            -- a minute of loading, the chest's "Erhalten: ... [Schliessen]" closed with its
+            -- only answer counted as "Ja" here, and the radar waited 8 s for a load's fade
+            -- that never came. Now only the question that opened right over the load list,
+            -- with two answers or more, is the load question -- M.dlg_load_question.)
+            if dlg_last_focus == 0 and M.dlg_over_load then
                 M.load_pending, M.load_pending_t = true, os.clock()
                 log("LOAD confirmed: area and object count will be said again")
             end
+            M.dlg_over_load = nil
         end
         dlg_visible, dlg_last_focus = false, nil
         return false
@@ -6693,6 +6705,7 @@ poll_dialog = function()
 
     if not dlg_visible then
         dlg_visible, dlg_last_focus = true, ef
+        M.dlg_over_load = M.dlg_load_question(M.sl_save_mode, M.sl_seen_t, os.clock(), #buttons)
         -- If the dialog is over the character-select screen, read the focused
         -- traveler's full description (PlayerPanel.PlayerDetail, a KSTextBlock)
         -- so the confirm reads e.g. "You are Ophilia, a Cleric... Begin? Yes".

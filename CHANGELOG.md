@@ -61,6 +61,9 @@ turns that section into the next version and uses it as the release notes.
   floor still comes from above or below. The last metre makes a thing up to 4 dB louder
   (it stopped growing at 1.5 m), and a near thing's echoes are weaker than a far one's,
   as in a real room.
+- The radar comes back at once after the first chest you open after loading a save. It
+  stayed silent up to 10 seconds: closing the chest's “Obtained” message within a minute
+  of loading was taken for confirming a load, and the radar waited for the load.
 - Text the game styles (italics in a tale's description, for example) is no longer read
   out with its tags (“span style italic”).
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
