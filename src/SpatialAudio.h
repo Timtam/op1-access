@@ -43,12 +43,16 @@ void SA_SetRoom(int r, float rtLow, float rtMid, float rtHigh, float preDelayMs,
 // The reverb's energy for a unit impulse at wet 1 (REV_CAL included) with this mid decay and
 // size: main.lua's critical distance sets the level from it.
 float SA_RoomEnergy(float rtMid, float size);
+// With the flat send: a sound's share of the reverb falls slopeDb per doubling of its
+// distance beyond refUnits (outdoors, where the reverberant field is local); 0 = none.
+void SA_SetSendFalloff(float refUnits, float slopeDb);
 // The first version's call: room 0 alone (rtMid between the two), room 1 off.
 void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet);
 
 // The walls around the listener (0 = open .. 1 = right beside you) in front, right, behind
-// and left: the reverb's four virtual speakers come louder from where the walls are.
-void SA_SetRoomWalls(float front, float right, float back, float left);
+// and left: the reverb's four virtual speakers come louder from where the walls are; base
+// (0.05..1, <= 0: 0.35) is every speaker's share regardless -- less outdoors.
+void SA_SetRoomWalls(float front, float right, float back, float left, float base);
 // The first version's call: more of the tail from one side (-1 left .. +1 right).
 void SA_SetRoomTilt(float tilt);
 

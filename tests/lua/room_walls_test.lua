@@ -81,7 +81,7 @@ end
 local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
-    local rooms, walls = {}, {}
+    local rooms, walls, falloffs = {}, {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
@@ -106,7 +106,8 @@ local function setup(opts)
             rooms[#rooms + 1] = q
             if r == 0 then reverb[#reverb + 1] = q end
         end,
-        AudioSetRoomWalls = function(f, r, b, l) walls[#walls + 1] = { f, r, b, l } end,
+        AudioSetRoomWalls = function(f, r, b, l, base) walls[#walls + 1] = { f, r, b, l, base = base } end,
+        AudioSetSendFalloff = function(ref, slope) falloffs[#falloffs + 1] = { ref = ref, slope = slope } end,
         AudioSetOcclusion = function(slot, g, fc) occl[#occl + 1] = { slot = slot, g = g, fc = fc } end,
         Trace = function(ctx, sx, sy, sz, ex, ey, ez, ch)
             traces = traces + 1
@@ -175,7 +176,7 @@ local function setup(opts)
     chunk()
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
-        echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls,
+        echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls, falloffs = falloffs,
         set_clock = function(t) clock = t end, opts = opts,
         traces = function() return traces end,
     }
@@ -1009,6 +1010,64 @@ test("the level follows the radar's own law: at 9 dB per doubling the reverb is 
     local direct = (150 / 280) ^ (9 / 6.0206)
     assert(math.abs(w9 * M.ROOM_SEND_FLAT * math.sqrt(e * M.ROOM_CH) - direct) < 1e-6, "as loud as the direct sound at rc")
     assert(w9 < w6, string.format("steeper law, lower level: %.2f < %.2f", w9, w6))
+end)
+
+test("outdoors open to the sky: the trapped share, a farther critical distance, a lateral tail", function()
+    local function street(top)
+        local T = setup({ phys = true })
+        WORLD = { { -4000, 4000, -420, -400, 0, top, mesh = "Stone_Wall" }, { -4000, 4000, 400, 420, 0, top, mesh = "Stone_Wall" } }
+        T.M.env.inhouse, T.M.env.lv = false, { id = 40, kind = 0 }
+        T.M.echo.floor = "stone"
+        T.M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return T.M.room_now, T
+    end
+    local tall, Tt = street(1200)
+    local low = street(250)
+    print(string.format("  facades 12 m: trapped %.2f, critical distance %.1f m; walls 2.5 m: trapped %.2f, %.1f m",
+        tall.trap, tall.rc, low.trap, low.rc))
+    assert(tall.trap > 0.5 and low.trap < 0.25, "tall facades keep the sound, low walls let it go up")
+    assert(low.rc > tall.rc, "less trapped: the reverb farther off")
+    local base = Tt.walls[#Tt.walls].base
+    assert(base and base < 0.35, "outdoors the tail comes from the walls: base " .. tostring(base))
+    -- indoors all around
+    local T = setup()
+    WORLD = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")
+    measure(T, true, false, "wood")
+    assert(T.walls[#T.walls].base == 0.35, "indoors: 0.35")
+end)
+
+test("outdoors far sounds feed the reverb less: the falloff beyond the critical distance", function()
+    fname("40")
+    local T = setup({ phys = true, level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    local M = T.M
+    M.room_now = { key = "out:40", ctx = "out", rtL = 0.9, rtM = 0.8, rtH = 0.5, pre = 15, size = 0.6, cut = 12000,
+                   wet = 0.6, rc = 5.5 }
+    M.env_step(100, 0, 0, 0)
+    local f = T.falloffs[#T.falloffs]
+    assert(f and f.ref == 550 and f.slope > 6 and f.slope < 6.1, "outdoors: 6 dB per doubling beyond 5.5 m")
+    -- in a house: none (one reverberant field for the whole room)
+    local door = { x = 0, y = 0, z = 0, GetAddress = function() return 0xB0 end }
+    local T2 = setup({ phys = true, level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } },
+                       doors = { door }, inside = 0xB0 })
+    T2.M.house_plane = function() return { cx = 0, cy = 0, nx = 1, ny = 0 } end
+    T2.M.house_box = function() return { minx = -400, maxx = 400, miny = -400, maxy = 400 } end
+    T2.M.env_step(100, 10, 0, 0)
+    local f2 = T2.falloffs[#T2.falloffs]
+    assert(f2 and f2.slope == 0, "in a house: none")
+end)
+
+test("flutter outdoors escapes over the walls; under a ceiling it stays", function()
+    local function corridor(inhouse)
+        local T = setup()
+        WORLD = { { -4000, 4000, 100, 120, 0, 400, mesh = "Stone_Wall" }, { -4000, 4000, -220, -200, 0, 400, mesh = "Stone_Wall" } }
+        T.M.env.inhouse, T.M.env.lv = inhouse, { id = 40, kind = 0 }
+        for _ = 1, 6 do ring(T) end
+        return T.echoes
+    end
+    local out, inside = corridor(false), corridor(true)
+    assert(out[18].gain > 0 and out[18].gain < inside[18].gain * 0.8, "order 2 outdoors weaker")
+    assert(out[24].gain < inside[24].gain * 0.4, "order 5 outdoors much weaker")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

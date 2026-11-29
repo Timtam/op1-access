@@ -305,6 +305,9 @@ int main() {
         check(std::fabs(r1 - r2) < 0.01 && r1 > 1.4 && r1 < 1.6, "  the same factor per doubling (~1.5)", r1, 1.4, 1.6);
         const double s2 = radar::ping_cycle(200, 100, 2500, FAST, SLOW) / 48000.0;
         check(s2 > 0.30 && s2 < 0.36, "  2 m: a ping every ~0.33 s", s2, 0.30, 0.36);
+        check(radar::send_falloff(400, 550, 6.0206f) == 1.0f && std::fabs(radar::send_falloff(1100, 550, 6.0206f) - 0.5f) < 1e-4 &&
+              radar::send_falloff(5000, 550, 0.0f) == 1.0f, "outdoor send: full within 5.5 m, half at 11 m, off at slope 0",
+              radar::send_falloff(1100, 550, 6.0206f), 0.4999, 0.5001);
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

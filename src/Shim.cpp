@@ -888,14 +888,20 @@ int l_audio_set_room(lua_State* L) {
                (float)arg_num(L, 9), lua_isnumber(L, 10) ? (float)lua_tonumber(L, 10) : 0.0f);
     return 0;
 }
+// AudioSetSendFalloff(refUnits, slopeDb): outdoors far sounds feed the reverb less
+int l_audio_set_send_falloff(lua_State* L) {
+    SA_SetSendFalloff((float)arg_num(L, 1), (float)arg_num(L, 2));
+    return 0;
+}
 // AudioRoomEnergy(rtMid, size) -> the reverb's energy for a unit impulse at wet 1
 int l_audio_room_energy(lua_State* L) {
     lua_pushnumber(L, SA_RoomEnergy((float)arg_num(L, 1), (float)arg_num(L, 2)));
     return 1;
 }
-// AudioSetRoomWalls(front, right, back, left): where the walls are (SA_SetRoomWalls)
+// AudioSetRoomWalls(front, right, back, left [, base]): where the walls are (SA_SetRoomWalls)
 int l_audio_set_room_walls(lua_State* L) {
-    SA_SetRoomWalls((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4));
+    SA_SetRoomWalls((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
+                    lua_isnumber(L, 5) ? (float)lua_tonumber(L, 5) : 0.0f);
     return 0;
 }
 // AudioEchoCount() -> how many echo directions the shim renders
@@ -2040,6 +2046,7 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetEcho",         l_audio_set_echo},
     {"AudioSetRoom",         l_audio_set_room},
     {"AudioRoomEnergy",      l_audio_room_energy},
+    {"AudioSetSendFalloff",  l_audio_set_send_falloff},
     {"AudioSetRoomWalls",    l_audio_set_room_walls},
     {"AudioEchoCount",       l_audio_echo_count},
     {"AudioSetRoomTilt",     l_audio_set_room_tilt},

@@ -249,8 +249,11 @@ game's gamepad options stays the game's.
   is reverb depends on its distance, as in a real room: the reverb is equally loud all
   through the room, only the sound itself fades with distance, and beyond the room's
   critical distance you hear more reverb than sound -- in a cathedral from about 3 m, in
-  a small room from 2 m, in a street from about 6 m, on an open field hardly ever. The
-  tail comes from all around you, more from where the walls are. By a house's door street
+  a small room from 2 m, in a street from about 6 m, on an open field hardly ever. Under
+  the open sky only the sound that stays between the walls rings on, things beyond the
+  critical distance hardly set your street ringing, and the tail comes from the walls,
+  not from the open street. Indoors the tail comes from all around you, more from where
+  the walls are. By a house's door street
   and house blend: from the doorway you hear the room inside ring out, more with the door
   open. **R** sets how much reverb you hear: off, quiet, normal (as in a real room),
   strong.

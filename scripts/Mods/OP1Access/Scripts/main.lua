@@ -8750,6 +8750,13 @@ M.env_step = function(now, px, py, pz)
     E.sent = E.sent or {}
     local c0 = send(0, street, wstreet)
     local c1 = send(1, house, whouse)
+    if phys and shim.AudioSetSendFalloff then
+        local out = M.room_ctx(lv, inhouse) == "out"
+        local ref = out and math.floor((here.rc or 6) * 100 + 0.5) or 0
+        local slope = out and M.ROOM_SEND_SLOPE_OUT or 0
+        local fk = ref .. " " .. slope
+        if E.falloffkey ~= fk then E.falloffkey = fk; pcall(shim.AudioSetSendFalloff, ref, slope) end
+    end
     if (c0 or c1) and now - (E.logt or -99) > 2 then
         E.logt = now
         log(string.format("ROOM %s: rt %.2f/%.2f/%.2f s, pre %.0f ms, size %.2f, wet %.2f%s%s | street %.2f, house %.2f%s (level %s %s kind %s area %s reverb %s, house %s)",
@@ -9398,12 +9405,16 @@ M.echo_step = function(now, p, px, py, pz)
     -- the room's acoustics from this ring (smoothed), then the floor's and ceiling's echoes
     pcall(M.room_update, E, ctx)
     M.echo_floor_ceiling(E, s)
-    M.echo_flutter(E, s)
+    M.echo_flutter(E, s, ctx)
     -- the reverb from where the walls are (its four virtual speakers)
     for k = 1, 4 do side[k] = sidew[k] > 0 and side[k] / sidew[k] or 0 end
     if shim.AudioSetRoomWalls then
-        local key = string.format("%.2f %.2f %.2f %.2f", side[1], side[2], side[3], side[4])
-        if key ~= E.wallskey then E.wallskey = key; pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4]) end
+        -- (every speaker's share regardless: indoors 0.35, a hall's tail all around; outdoors
+        -- from the walls, 0.1 + 0.25 x the trapped share -- an open street's tail is no dome)
+        local rm = M.room_now
+        local base = (ctx == "out") and (0.1 + 0.25 * math.min(1, (rm and rm.trap) or 0.5)) or 0.35
+        local key = string.format("%.2f %.2f %.2f %.2f %.2f", side[1], side[2], side[3], side[4], base)
+        if key ~= E.wallskey then E.wallskey = key; pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4], base) end
     elseif shim.AudioSetRoomTilt then
         pcall(shim.AudioSetRoomTilt, (side[2] - side[4]) / (side[2] + side[4] + 0.3))
     end
@@ -9454,7 +9465,10 @@ end
 -- shim's echoes 18..25: the orders 2..5, the a side then the b side.
 M.FLUTTER_IDX, M.FLUTTER_ORDERS = 19, 4   -- (M.echo_send's index 19 = the shim's 18)
 M.FLUTTER_COS, M.FLUTTER_MIN, M.FLUTTER_MAX, M.FLUTTER_SCATTER = 0.85, 150, 2000, 0.85
-M.echo_flutter = function(E, s)
+-- (outdoors, 2026-11-29: each run across loses what rises over the lower of the two walls
+-- -- after n runs only the share under its top, its height over your ears / (n x W); a
+-- corridor has a ceiling and keeps it)
+M.echo_flutter = function(E, s, ctx)
     local n = #E.dirs
     local best
     for i = 1, n // 2 do
@@ -9480,6 +9494,12 @@ M.echo_flutter = function(E, s)
                 local way = (ord % 2 == 0) and ord * best.W or (ord - 1) * best.W + 2 * (side == 1 and best.a or best.b)
                 local dv = E.dirs[side == 1 and best.i or best.j]
                 local gain = M.ECHO_LEVEL * best.r ^ ord * M.FLUTTER_SCATTER ^ (ord - 1) * 150 / (150 + way) * s
+                if ctx == "out" then
+                    local ta, tb = E.shapetop and E.shapetop[best.i], E.shapetop and E.shapetop[best.j]
+                    local ear = E.ear or 152
+                    local up = math.min(ta and math.max(0, ta - ear) or 300, tb and math.max(0, tb - ear) or 300)
+                    gain = gain * math.min(1, up / (ord * best.W))
+                end
                 local fc = best.fc * 0.85 ^ (ord - 1) * (1 - math.min(0.6, way / 10000))
                 M.echo_send(idx, dv[1], dv[2], 0, way / 34.3, gain, fc)
             else
@@ -9570,6 +9590,12 @@ M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plai
 -- The R key's strength comes on top.
 M.ROOM_CH, M.ROOM_SEND_FLAT, M.ROOM_RC_MIN, M.ROOM_RC_MAX = 0.8, 0.35, 2.0, 40.0
 M.ENV_RC = { house = 2.0, cave = 2.5, ruins = 4, town = 6, field = 13, default = 5 }   -- (the presets)
+-- OUTDOORS THE REVERB IS LOCAL (2026-11-29, user: the town sounded heavy and closed): in a
+-- room every sound sets the same reverberant field ringing, wherever it is; under the sky
+-- something two streets away hardly sets yours ringing. With the radar's 25 m and its 28
+-- sounds their tails added up to a wash. Outdoors a sound's share of the reverb falls
+-- ROOM_SEND_SLOPE_OUT dB per doubling of its distance beyond the critical distance.
+M.ROOM_SEND_SLOPE_OUT = 6.0206
 M.room_phys = function() return (shim and shim.AudioRoomEnergy) ~= nil end
 -- volume (m3), mid decay (s) -> the critical distance (m)
 M.room_rc = function(V, rtM)
@@ -9649,12 +9675,23 @@ M.room_shape = function(free, mats, range, enclosed, tops, ear)
     end
     sh.closed = near / n
     sh.closed_eff = ceff / n
-    local tsum, tn = 0, 0
+    -- (sh.trap, 2026-11-29, user: "the town sounds too closed, though its houses stand
+    -- close"): of all the sound you hear going out in every direction, the share that meets a
+    -- wall before the sky -- per ray the band of elevations under its wall's top, sin(atan(
+    -- height over your ears / distance)), the ground a mirror below; open rays nothing; a wall
+    -- of unknown height 3 m. Under the sky only that share stays to ring between the walls.
+    local tsum, tn, trap = 0, 0, 0
     for i = 1, n do
         local t = tops and tops[i]
-        if t and (free[i] or range) < math.min(range, 2000) then tsum, tn = tsum + t / 100, tn + 1 end
+        local fi = free[i] or range
+        if fi < math.min(range, 2000) then
+            if t then tsum, tn = tsum + t / 100, tn + 1 end
+            local up = (t and ear) and math.max(0, t - ear) / 100 or 3
+            trap = trap + math.sin(math.atan(up, math.max(math.min(fi, range) / 100, 0.3)))
+        end
     end
     sh.top_mean = tn > 0 and tsum / tn or nil   -- (m: how high the walls around stand)
+    sh.trap = trap / n
     sh.meanhit = near > 0 and nsum / near or 20
     for b = 1, 3 do refl[b] = nrefl > 0 and refl[b] / nrefl or 0.9 end
     sh.refl = refl
@@ -9720,11 +9757,15 @@ M.room_outdoor = function(sh, ctx)
     local function ground(b) return fa and (1 - 0.5 * fa[b]) or 1 end
     for b = 1, 3 do rt[b] = (0.2 + 1.8 * f * f * sh.refl[b] * g * ground(b)) * air[b] end
     local rtM, size = cl(rt[2], 0.15, 3), cl(2 * d / 16, 0.3, 2.0)
+    -- (the critical distance as for a closed room (Sabine) assumes the sound spreads evenly
+    -- through it; under the sky what goes upward is gone at once, only the trapped share
+    -- (sh.trap) rings on between the walls: its level x trap, the distance / sqrt(trap))
     local rc = M.room_rc(math.max(sh.area, 4) * (sh.top_mean or 4), rtM)
+    rc = M.room_clamp(rc / math.sqrt(math.max(sh.trap or 1, 0.02)), M.ROOM_RC_MIN, M.ROOM_RC_MAX)
     local wet = M.room_phys() and M.room_wet(rtM, size, rc) or cl(0.3 + 1.0 * f * sh.refl[2] * ground(2), 0.3, 1.3)
     return { rtL = cl(rt[1], 0.15, 3), rtM = rtM, rtH = cl(rt[3], 0.1, 2.5),
              pre = cl(d / 0.343, 5, 80), size = size, cut = 12000, wet = wet, rc = rc, enclosed = false,
-             area = sh.area, width = sh.width, closed = sh.closed, closed_eff = sh.closed_eff }
+             area = sh.area, width = sh.width, closed = sh.closed, closed_eff = sh.closed_eff, trap = sh.trap }
 end
 -- the walls' measured height (m): the upper quarter of the tops round you (pews and tables
 -- under it don't pull it down), hard walls only (no trees or curtains); nil: fewer than
@@ -9778,7 +9819,7 @@ M.room_update = function(E, ctx)
         end
         R.raw_size = R.raw_size + (a.size - R.raw_size) * k
         R.cut, R.enclosed, R.ceil_mat, R.Hm, R.Hn, R.Hest = a.cut, a.enclosed, a.ceil_mat, a.Hm, a.Hn, a.Hest
-        R.closed, R.closed_eff = a.closed, a.closed_eff
+        R.closed, R.closed_eff, R.trap = a.closed, a.closed_eff, a.trap
     end
     R.size = M.room_size_step(R.raw_size, R.size_q)
     R.size_q = R.size

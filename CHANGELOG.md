@@ -24,7 +24,10 @@ turns that section into the next version and uses it as the release notes.
   distance you hear more reverb than sound -- in a cathedral from about 3 m, in a small
   room from 2 m, in a street from about 6 m, on an open field hardly ever. Before, the
   reverb grew with every sound's distance everywhere: far sounds were too wet, near ones
-  and small rooms too dry. The tail comes from all around you, more from where the walls
+  and small rooms too dry. Under the open sky only the sound that stays between the walls
+  rings on, things beyond the critical distance hardly set your street ringing, and the
+  tail comes from the walls, not from the open street: a town no longer sounds like a
+  closed hall. Indoors the tail comes from all around you, more from where the walls
   are. By a house's door the street and the house blend, and through an open door the
   room inside rings out. **R** sets how much reverb you hear: off, quiet, normal (as in a
   real room), strong.

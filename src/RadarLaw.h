@@ -49,4 +49,14 @@ inline int ping_cycle(float dist, float pNear, float pFar, int fast, int slow) {
     return (int)((float)fast * std::pow(d / pNear, k) + 0.5f);
 }
 
+// a sound's share of the reverb beyond `ref` (units), slopeDb per doubling less (0: none).
+// (2026-11-29, user: the town sounded heavy and closed. In a room the reverberant field is
+// the same everywhere, wherever the sound is; under the sky it is local: something two
+// streets away hardly sets your street ringing -- with 28 things on the radar their tails
+// added up to a wash. Outdoors main.lua sets it from the critical distance.)
+inline float send_falloff(float dist, float ref, float slopeDb) {
+    if (!(ref > 0.0f) || !(slopeDb > 0.0f) || !(dist > ref)) return 1.0f;
+    return std::pow(ref / dist, slopeDb / 6.0206f);
+}
+
 } // namespace radar

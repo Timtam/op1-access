@@ -238,6 +238,7 @@ op1rev::FDN g_rev[INST_N];
 struct RoomWant { op1rev::Params p; float wet; float weight; };
 RoomWant g_roomWant[ROOM_N] = { { op1rev::Params(), 1.0f, 1.0f }, { op1rev::Params(), 1.0f, 0.0f } };   // (g_mtx)
 float g_wallsWant[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // closeness front, right, back, left (g_mtx)
+float g_wallsBase = 0.35f;                           // every speaker's share regardless (g_mtx)
 // audio thread only:
 struct Inst {
     int   owner;       // the room it serves, -1 = none (ringing out or idle)
@@ -296,6 +297,7 @@ constexpr float REV_SEND_MIN = 0.10f, REV_SEND_MAX = 0.80f;
 // small room's reverb ~15 dB under the physical one).
 constexpr float REV_SEND_FLAT = 0.35f;
 bool g_sendFlat = false;                // (g_mtx)
+float g_sendRef = 0.0f, g_sendSlope = 0.0f;   // outdoors: the send falls beyond ref (g_mtx; RadarLaw.h)
 inline float send_factor(float dist) {
     float t = (dist - REV_NEAR) / (REV_FAR - REV_NEAR);
     if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
@@ -325,9 +327,10 @@ void room_setup(int k, int r, const op1rev::Params& p, float wet) {
 // L/R hold the reverb send; on return the reverb (the caller adds it to the dry mix).
 void room_process(float* L, float* R) {
     RoomWant want[ROOM_N];
-    float walls[4];
+    float walls[4], base;
     {
         std::lock_guard<std::mutex> lk(g_mtx);
+        base = g_wallsBase;
         for (int r = 0; r < ROOM_N; ++r) want[r] = g_roomWant[r];
         for (int w = 0; w < 4; ++w) walls[w] = g_wallsWant[w];
     }
@@ -363,13 +366,15 @@ void room_process(float* L, float* R) {
         if (g_roomInst[r] >= 0) g_inst[g_roomInst[r]].inT = want[r].weight;
     }
     for (int k = 0; k < INST_N; ++k) if (g_inst[k].owner < 0) g_inst[k].inT = 0.0f;
-    // the speakers' gains from the walls around you: 0.35 always (a hall's tail is all
-    // around), plus the closeness of the two walls each faces; the sum of squares kept at 4
+    // the speakers' gains from the walls around you: `base` always (0.35 indoors: a hall's
+    // tail is all around; outdoors less -- under the sky the tail lives between the walls,
+    // not along the open street), plus the closeness of the two walls each faces; the sum
+    // of squares kept at 4
     {
         float raw[op1rev::OUTS];
         const float f = walls[0], rt = walls[1], b = walls[2], lf = walls[3];
-        raw[0] = 0.35f + 0.5f * (f + lf); raw[1] = 0.35f + 0.5f * (f + rt);
-        raw[2] = 0.35f + 0.5f * (b + lf); raw[3] = 0.35f + 0.5f * (b + rt);
+        raw[0] = base + 0.5f * (f + lf); raw[1] = base + 0.5f * (f + rt);
+        raw[2] = base + 0.5f * (b + lf); raw[3] = base + 0.5f * (b + rt);
         float ss = 0.0f;
         for (int k = 0; k < op1rev::OUTS; ++k) ss += raw[k] * raw[k];
         const float norm = std::sqrt(4.0f / (ss > 1e-6f ? ss : 1e-6f));
@@ -508,12 +513,13 @@ void render_block() {
     std::memset(g_erIn, 0, sizeof(g_erIn));
 
     if (g_running && g_ctx && g_hrtf) {
-        float objRange, wallRange, objSlope, wallSlope;
+        float objRange, wallRange, objSlope, wallSlope, sendRef, sendSlope;
         bool sendFlat;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             objRange = g_objRange; wallRange = g_wallRange; sendFlat = g_sendFlat;
             objSlope = g_objSlope; wallSlope = g_wallSlope;
+            sendRef = g_sendRef; sendSlope = g_sendSlope;
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
@@ -580,7 +586,8 @@ void render_block() {
             // reverb send: the same at every distance (the room's own level), or rising with it
             // (flat: faded at the range's edge like the sound itself, so a thing leaving the
             // radar leaves its reverb too)
-            const float sendT = gain * (sendFlat ? REV_SEND_FLAT * fade : send_factor(dist));
+            const float sendT = gain * (sendFlat ? REV_SEND_FLAT * fade * radar::send_falloff(dist, sendRef, sendSlope)
+                                                 : send_factor(dist));
             if (!S.warm) {
                 S.rateDist = dist; S.dryS = dryT; S.sendS = sendT;
                 S.dirX = dir.x; S.dirY = dir.y; S.dirZ = dir.z;
@@ -1007,21 +1014,32 @@ void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float
     SA_SetRoom(1, rtLow, 0.5f * (rtLow + rtHigh), rtHigh, preDelayMs, size, hiCut, wet, 0.0f, 0.0f);
 }
 
+void SA_SetSendFalloff(float refUnits, float slopeDb) {
+    if (!(refUnits == refUnits) || refUnits < 0.0f) refUnits = 0.0f;
+    if (!(slopeDb == slopeDb) || slopeDb < 0.0f) slopeDb = 0.0f;
+    if (slopeDb > 20.0f) slopeDb = 20.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_sendRef = refUnits; g_sendSlope = slopeDb;
+}
+
 float SA_RoomEnergy(float rtMid, float size) {
     return REV_CAL * REV_CAL * op1rev::energy(rtMid, size);
 }
 
-void SA_SetRoomWalls(float front, float right, float back, float left) {
+void SA_SetRoomWalls(float front, float right, float back, float left, float base) {
     float v[4] = { front, right, back, left };
     for (float& x : v) { if (!(x == x) || x < 0.0f) x = 0.0f; if (x > 1.0f) x = 1.0f; }
+    if (!(base == base) || base <= 0.0f) base = 0.35f;
+    if (base < 0.05f) base = 0.05f; else if (base > 1.0f) base = 1.0f;
     std::lock_guard<std::mutex> lk(g_mtx);
     for (int w = 0; w < 4; ++w) g_wallsWant[w] = v[w];
+    g_wallsBase = base;
 }
 
 void SA_SetRoomTilt(float tilt) {
     if (!(tilt == tilt)) tilt = 0.0f;
     if (tilt < -1.0f) tilt = -1.0f; else if (tilt > 1.0f) tilt = 1.0f;
-    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt);
+    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt, 0.35f);
 }
 
 int SA_EchoCount(void) { return ER_N; }
