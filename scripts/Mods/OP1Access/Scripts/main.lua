@@ -8218,8 +8218,10 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
     if p then px, py, pz = read_actor_pos(p) end
     if px then
         pcall(function() shim.AudioSetListener(px, py, pz) end)
-        -- the room you are in (its reverb), also for the guide's sound and with the radar off
+        -- the room you are in (its reverb) and the walls around you (their echoes), also for
+        -- the guide's sound and with the radar off
         if M.env_step then pcall(M.env_step, os.clock(), px, py, pz) end
+        if M.echo_step then pcall(M.echo_step, os.clock(), p, px, py, pz) end
         -- THE PLAYER'S RADAR OFF (the game's O, M.radar_poll): the objects stay known
         -- (navigator, walker, the count), only their pings go -- silenced once, then
         -- nothing to do. The same while THE GUIDE leads (M.guide_on, NV.guide_tick): only
@@ -8640,7 +8642,8 @@ M.env_step = function(now, px, py, pz)
     local inhouse = false
     pcall(function() inhouse = M.env_in_house(px, py, pz) end)
     local name, p = M.env_room_for(lv, inhouse)
-    local wet = p.wet * (M.ENV_STRENGTH[M.env_strength] or 1)
+    -- (how closed in you are shades it: M.echo_step's ring of rays)
+    local wet = p.wet * (M.ENV_STRENGTH[M.env_strength] or 1) * (M.echo_wetmul or 1)
     local key = string.format("%s %.2f %.2f %.0f %.2f %.0f %.2f", name, p.rt, p.rth, p.pre, p.size, p.cut, wet)
     if key == E.key then return end
     E.key = key
@@ -8829,13 +8832,123 @@ M.occ_step = function(now, p, px, py, pz, inrange, slotof)
     end
 end
 
+-- THE WALLS AROUND YOU (user 2026-11-29: closer to a wall, the reverb that way should
+-- differ from the open side; the aim: the obstacle sense blind people have, walls and
+-- things at head height heard by their reflections). A ring of rays at head height (70
+-- over your capsule's center, which is ~82 over the floor) on channel 0, out to
+-- ECHO_RANGE, every ECHO_EVERY. Each ray that hits gives one early echo of every sound
+-- from its direction (the shim's HRTF): its delay is there and back at the speed of sound
+-- (34.3 units a ms: a wall 1 m away answers after 6 ms, 5 m after 29 ms, 15 m after
+-- 87 ms); its gain ECHO_LEVEL x the material's reflection x cos^2 of the angle to the
+-- surface (a flat wall answers mostly from straight in front of it, as a real one) x
+-- 150 / (150 + 2d); a lowpass for the material and the air. Low things (fences, tables)
+-- are under the rays; the invisible walls channel 0 doesn't see, nor people. The tail
+-- leans to the side with the walls (shim.AudioSetRoomTilt), and how closed in you are
+-- shades its level (M.echo_wetmul: 0.75 open .. 1.25 enclosed). T: off, quiet, normal,
+-- strong.
+M.ECHO_EVERY, M.ECHO_RANGE, M.ECHO_HEAD, M.ECHO_START = 0.1, 2000, 70, 10
+M.ECHO_LEVEL = 0.3
+M.ECHO_MAT = {   -- reflection, lowpass (Hz)
+    stone = { r = 0.9,  fc = 12000 },
+    wall  = { r = 0.8,  fc = 9000 },
+    wood  = { r = 0.65, fc = 6000 },
+    light = { r = 0.3,  fc = 3000 },
+}
+M.ECHO_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.8 }
+M.ECHO_SAY = { [0] = N_("Echoes off"), [1] = N_("Echoes quiet"), [2] = N_("Echoes normal"), [3] = N_("Echoes strong") }
+M.echo_strength = 2
+M.echo = { t = -1, sent = {}, logt = -99 }
+M.echo_wetmul = 1.0
+-- one wall: distance d (units), cos of the angle between the ray and the surface's normal,
+-- material, strength -> delay (ms), gain, lowpass (Hz)
+M.echo_tap = function(d, cosi, mat, strength)
+    local m = M.ECHO_MAT[mat] or M.ECHO_MAT.wall
+    local delay = 2 * d / 34.3
+    local gain = M.ECHO_LEVEL * m.r * cosi * cosi * 150 / (150 + 2 * d) * (strength or 1)
+    local fc = m.fc * (1 - math.min(0.6, d / 5000))   -- (the air dulls far echoes)
+    return delay, gain, fc
+end
+-- the ring: n directions in the world's plane, the first straight up the screen (+X),
+-- then clockwise toward the right (+Y)
+M.echo_dirs = function(n)
+    local out = {}
+    for i = 1, n do
+        local a = (i - 1) * 2 * math.pi / n
+        out[i] = { math.cos(a), math.sin(a) }
+    end
+    return out
+end
+-- every pump from beacon_step (also with the radar off: the guide's sound echoes too)
+M.echo_step = function(now, p, px, py, pz)
+    local E = M.echo
+    if now - E.t < M.ECHO_EVERY then return end
+    E.t = now
+    if not (shim and shim.AudioSetEcho and shim.Trace) then return end
+    if M.tr_native ~= true or not M.tr_addr then return end
+    local pa = 0
+    pcall(function() pa = p:GetAddress() end)
+    if pa ~= M.tr_addr then return end
+    if not E.dirs then
+        local n = 16
+        if shim.AudioEchoCount then pcall(function() n = shim.AudioEchoCount() end) end
+        E.dirs = M.echo_dirs(n)
+    end
+    local s = M.ECHO_STRENGTH[M.echo_strength] or 1
+    local z = pz + M.ECHO_HEAD
+    local right, left, csum, parts = 0, 0, 0, {}
+    for i, dv in ipairs(E.dirs) do
+        local dx, dy = dv[1], dv[2]
+        local sx, sy = px + dx * M.ECHO_START, py + dy * M.ECHO_START
+        local ex, ey = px + dx * M.ECHO_RANGE, py + dy * M.ECHO_RANGE
+        local ok, hit, dist, mc, mn, ac, an, nx, ny
+        if shim.TraceHit then
+            ok, hit, dist, mc, mn, ac, an, nx, ny = shim.TraceHit(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
+        else
+            ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
+        end
+        local delay, gain, fc = 0, 0, 12000
+        if ok and hit and type(dist) == "number" then
+            local d = dist + M.ECHO_START
+            -- (the ray is level: the dot with the 3D normal; a slope answers weaker, up)
+            local cosi = 0.7
+            if type(nx) == "number" and type(ny) == "number" then cosi = math.min(1, math.abs(dx * nx + dy * ny)) end
+            local mat = M.occ_material(mc, mn, ac, an)
+            delay, gain, fc = M.echo_tap(d, cosi, mat, s)
+            local c = 1 / (1 + d / 400)
+            csum = csum + c
+            if dy > 0.01 then right = right + c * dy elseif dy < -0.01 then left = left - c * dy end
+            parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, mat:sub(1, 1))
+        end
+        -- (to the shim only on a change: 0.2 ms, 5 % of the gain or the cutoff)
+        local o = E.sent[i]
+        if not o or math.abs(o[1] - delay) > 0.2 or math.abs(o[2] - gain) > 0.05 * math.max(o[2], gain) + 1e-4
+            or math.abs(o[3] - fc) > 0.05 * fc then
+            pcall(shim.AudioSetEcho, i - 1, dx, dy, delay, gain, fc)
+            E.sent[i] = { delay, gain, fc }
+        end
+    end
+    local tilt = (right - left) / (right + left + 1)
+    if shim.AudioSetRoomTilt and (not E.tilt or math.abs(E.tilt - tilt) > 0.05) then
+        E.tilt = tilt
+        pcall(shim.AudioSetRoomTilt, tilt)
+    end
+    local encl = csum / #E.dirs
+    M.echo_wetmul = math.floor((0.75 + 0.5 * math.min(1, encl / 0.6)) * 20 + 0.5) / 20
+    local line = table.concat(parts, " ")
+    if line ~= E.logline and now - E.logt > 5 then
+        E.logline, E.logt = line, now
+        log(string.format("ECHO %s | tilt %.2f, closed in %.2f, tail x%.2f", line ~= "" and line or "open",
+            tilt, encl, M.echo_wetmul))
+    end
+end
+
 -- SETTINGS that outlive a restart (and an update: the installer keeps settings.txt):
--- reverb=<0..3> (R), walls=<0|1> (Shift + R).
+-- reverb=<0..3> (R), walls=<0|1> (Shift + R), echo=<0..3> (T).
 M.SETTINGS_FILE = M.mod_dir_abs() .. "settings.txt"
 M.settings_save = function()
     local f = io.open(M.SETTINGS_FILE, "wb")
     if not f then log("SETTINGS: can't write " .. M.SETTINGS_FILE); return end
-    f:write(string.format("reverb=%d\nwalls=%d\n", M.env_strength, M.occ_on and 1 or 0))
+    f:write(string.format("reverb=%d\nwalls=%d\necho=%d\n", M.env_strength, M.occ_on and 1 or 0, M.echo_strength))
     f:close()
 end
 do
@@ -8847,7 +8960,9 @@ do
         if rv and M.ENV_STRENGTH[rv] then M.env_strength = rv end
         local w = s:match("walls%s*=%s*(%d+)")
         if w then M.occ_on = (w ~= "0") end
-        log(string.format("SETTINGS: reverb %d, walls %s", M.env_strength, tostring(M.occ_on)))
+        local ec = tonumber(s:match("echo%s*=%s*(%d+)"))
+        if ec and M.ECHO_STRENGTH[ec] then M.echo_strength = ec end
+        log(string.format("SETTINGS: reverb %d, walls %s, echo %d", M.env_strength, tostring(M.occ_on), M.echo_strength))
     end
 end
 -- R: the reverb's strength (off, quiet, normal, strong), Shift + R: walls muffle or not
@@ -8861,6 +8976,13 @@ pcall(RegisterKeyBind, Key.R, { ModifierKey.SHIFT }, function()
     M.occ_on = not M.occ_on
     if not M.occ_on then pcall(M.occ_all_open) end
     speak(M.occ_on and tr("Wall muffling on") or tr("Wall muffling off"))
+    M.settings_save()
+end)
+-- T: the echoes of the walls around you (off, quiet, normal, strong)
+pcall(RegisterKeyBind, Key.T, function()
+    M.echo_strength = (M.echo_strength + 1) % 4
+    M.echo.sent, M.echo.t = {}, -1   -- (the next pump sends every echo anew)
+    speak(tr(M.ECHO_SAY[M.echo_strength]))
     M.settings_save()
 end)
 

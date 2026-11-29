@@ -143,6 +143,7 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **O** (the game's own radar key) | Radar off / on: the game's minimap and the mod's object and wall sounds together; kept in the save game, like the minimap |
 | **R** | The radar's reverb: off, quiet, normal, strong |
 | **Shift + R** | Walls muffle the radar's sounds: on / off |
+| **T** | Echoes of the walls around you: off, quiet, normal, strong |
 
 ### In battle
 
@@ -235,11 +236,18 @@ game's gamepad options stays the game's.
   house a small room, in towns short echoes from the houses, and on open fields hardly
   any reverb. Snow swallows the highs, rock and canyons ring longer. **R** sets how much
   reverb you hear: off, quiet, normal, strong.
+- **You hear the walls around you by their echoes**, as blind people hear walls by
+  their reflections. Every radar sound echoes off the walls near you at head height, each
+  echo from its wall's direction: a wall right beside you answers a few thousandths of a
+  second after the sound, a far one later and softer, stone clearly, wood less, hedges
+  hardly; low things like fences and tables don't. The reverb's tail leans to the side
+  where the walls are, and grows a little the more closed in you are. **T** sets the
+  echoes: off, quiet, normal, strong.
 - **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
   dull and quieter, more so through stone than through wood, and duller still behind
   two walls; low things like fences, tables and hedges don't count, and an open door
   lets the sound through. So a muffled sound means you can't walk straight to it. It
-  never goes silent. **Shift + R** turns the muffling off and on. R and Shift + R are
+  never goes silent. **Shift + R** turns the muffling off and on. R, Shift + R and T are
   kept in `Mods\OP1Access\settings.txt`, also over updates.
 - **O**, the game's key for its radar, turns the object and wall sounds off and on with
   the minimap (“Radar off”). The game keeps this in the save game, so it stays after a

@@ -16,7 +16,7 @@ msgstr "Noch keine Meldungen"
 msgid "Tab"
 msgstr "Tab"
 
-#: main.lua:454 main.lua:14087
+#: main.lua:454 main.lua:14209
 msgid "Enter"
 msgstr "Eingabe"
 
@@ -285,7 +285,7 @@ msgstr "Berufsstatus"
 msgid "Save and load"
 msgstr "Speichern und Laden"
 
-#: main.lua:730 main.lua:14399
+#: main.lua:730 main.lua:14521
 msgid "Path action"
 msgstr "Wege-Aktion"
 
@@ -317,7 +317,7 @@ msgstr "Notiz"
 msgid "Staff credits"
 msgstr "Abspann"
 
-#: main.lua:746 main.lua:14276
+#: main.lua:746 main.lua:14398
 msgid "Travel banter"
 msgstr "Reisegeplänkel"
 
@@ -376,7 +376,7 @@ msgstr "%s Stufe %s"
 msgid "can't be chosen"
 msgstr "nicht wählbar"
 
-#: main.lua:1660 main.lua:14088
+#: main.lua:1660 main.lua:14210
 #, lua-format
 msgid "%s: %s"
 msgstr "%s: %s"
@@ -404,7 +404,7 @@ msgstr "Nicht verfügbar"
 msgid "Category %s"
 msgstr "Kategorie %s"
 
-#: main.lua:1880 main.lua:1996 main.lua:14727
+#: main.lua:1880 main.lua:1996 main.lua:14849
 #, lua-format
 msgid "%d of %d"
 msgstr "%d von %d"
@@ -418,7 +418,7 @@ msgstr "Stufe %s"
 msgid "Weapon"
 msgstr "Waffe"
 
-#: main.lua:1989 main.lua:9513
+#: main.lua:1989 main.lua:9635
 msgid "Unknown"
 msgstr "Unbekannt"
 
@@ -469,7 +469,7 @@ msgstr "Game over"
 msgid "Shop"
 msgstr "Laden"
 
-#: main.lua:2541 main.lua:2664 main.lua:4685 main.lua:5614 main.lua:14839
+#: main.lua:2541 main.lua:2664 main.lua:4685 main.lua:5614 main.lua:14961
 #, lua-format
 msgid "%s, unavailable"
 msgstr "%s, nicht verfügbar"
@@ -556,7 +556,7 @@ msgstr "unbekannter Ort"
 msgid "danger level %d to %d"
 msgstr "Gefahrenstufe %d bis %d"
 
-#: main.lua:2893 main.lua:3276 main.lua:15569
+#: main.lua:2893 main.lua:3276 main.lua:15691
 #, lua-format
 msgid "danger level %d"
 msgstr "Gefahrenstufe %d"
@@ -798,7 +798,7 @@ msgstr "Reiter %d"
 msgid "%s, next skill %s LBP"
 msgstr "%s, nächste Fertigkeit %s LBP"
 
-#: main.lua:4683 main.lua:14837
+#: main.lua:4683 main.lua:14959
 msgid "on hand"
 msgstr "im Besitz"
 
@@ -1304,7 +1304,7 @@ msgstr "Kein Gruppenmitglied %d"
 msgid "%s (broken)"
 msgstr "%s (gebrochen)"
 
-#: main.lua:6005 main.lua:14768
+#: main.lua:6005 main.lua:14890
 #, lua-format
 msgid "Now: %s"
 msgstr "Jetzt: %s"
@@ -1549,11 +1549,11 @@ msgstr "Markierung"
 msgid "person"
 msgstr "Person"
 
-#: main.lua:7635 main.lua:8435 main.lua:9557 main.lua:9632 main.lua:12574
+#: main.lua:7635 main.lua:8437 main.lua:9679 main.lua:9754 main.lua:12696
 msgid "In battle"
 msgstr "Im Kampf"
 
-#: main.lua:7635 main.lua:8435 main.lua:9557 main.lua:9632
+#: main.lua:7635 main.lua:8437 main.lua:9679 main.lua:9754
 msgid "Scene running"
 msgstr "Szene läuft"
 
@@ -1668,596 +1668,612 @@ msgstr "%d Objekte hier, Radar aus"
 msgid "%d objects here"
 msgstr "%d Objekte hier"
 
-#: main.lua:8341
+#: main.lua:8343
 msgid "Navigation traces unavailable"
 msgstr "Wegabtastung nicht verfügbar"
 
-#: main.lua:8371
+#: main.lua:8373
 msgid "Navigation traces failed, retrying"
 msgstr "Wegabtastung fehlgeschlagen, neuer Versuch"
 
-#: main.lua:8437 main.lua:9481 main.lua:11691 main.lua:12003 main.lua:12583
+#: main.lua:8439 main.lua:9603 main.lua:11813 main.lua:12125 main.lua:12705
 msgid "No player"
 msgstr "Kein Spieler"
 
-#: main.lua:8440
+#: main.lua:8442
 msgid "No Kismet/pos"
 msgstr "Kein Kismet oder keine Position"
 
-#: main.lua:8452
+#: main.lua:8454
 msgid "No walls near"
 msgstr "Keine Wände in der Nähe"
 
-#: main.lua:8452
+#: main.lua:8454
 #, lua-format
 msgid "Blocked: %s"
 msgstr "Blockiert: %s"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb off"
 msgstr "Hall aus"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb quiet"
 msgstr "Hall leise"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb normal"
 msgstr "Hall normal"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb strong"
 msgstr "Hall stark"
 
-#: main.lua:8863
+#: main.lua:8858
+msgid "Echoes off"
+msgstr "Echos aus"
+
+#: main.lua:8858
+msgid "Echoes quiet"
+msgstr "Echos leise"
+
+#: main.lua:8858
+msgid "Echoes normal"
+msgstr "Echos normal"
+
+#: main.lua:8858
+msgid "Echoes strong"
+msgstr "Echos stark"
+
+#: main.lua:8978
 msgid "Wall muffling on"
 msgstr "Wanddämpfung an"
 
-#: main.lua:8863
+#: main.lua:8978
 msgid "Wall muffling off"
 msgstr "Wanddämpfung aus"
 
-#: main.lua:9479
+#: main.lua:9601
 msgid "No target"
 msgstr "Kein Ziel"
 
-#: main.lua:9482 main.lua:11692
+#: main.lua:9604 main.lua:11814
 msgid "No position"
 msgstr "Keine Position"
 
-#: main.lua:9484 main.lua:12006 main.lua:12586
+#: main.lua:9606 main.lua:12128 main.lua:12708
 msgid "Target lost"
 msgstr "Ziel verloren"
 
-#: main.lua:9497 main.lua:9499
+#: main.lua:9619 main.lua:9621
 msgid "inside a building"
 msgstr "in einem Gebäude"
 
-#: main.lua:9499 main.lua:9502
+#: main.lua:9621 main.lua:9624
 msgid "not reachable"
 msgstr "nicht erreichbar"
 
-#: main.lua:9506
+#: main.lua:9628
 msgid "behind a door"
 msgstr "hinter einer Tür"
 
-#: main.lua:9524
+#: main.lua:9646
 #, lua-format
 msgid "to %s"
 msgstr "nach %s"
 
-#: main.lua:9540 main.lua:14405
+#: main.lua:9662 main.lua:14527
 msgid "knocked out"
 msgstr "besiegt"
 
-#: main.lua:9545
+#: main.lua:9667
 msgid "opened"
 msgstr "geöffnet"
 
-#: main.lua:9547
+#: main.lua:9669
 msgid "purple"
 msgstr "violett"
 
-#: main.lua:9549
+#: main.lua:9671
 #, lua-format
 msgid "%s%s %d of %d: %s%s, %d%s"
 msgstr "%s%s %d von %d: %s%s, %d%s"
 
-#: main.lua:9576
+#: main.lua:9698
 #, lua-format
 msgid ", %d opened"
 msgstr ", %d geöffnet"
 
-#: main.lua:9578
+#: main.lua:9700
 #, lua-format
 msgid "%s, %d target%s. "
 msgid_plural "%s, %d targets%s. "
 msgstr[0] "%s, %d Ziel%s. "
 msgstr[1] "%s, %d Ziele%s. "
 
-#: main.lua:9583
+#: main.lua:9705
 msgid "No targets in any category"
 msgstr "In keiner Kategorie gibt es Ziele"
 
-#: main.lua:9634 main.lua:9639
+#: main.lua:9756 main.lua:9761
 msgid "No targets here, control left or right for categories"
 msgstr "Hier keine Ziele, Strg links oder rechts für die Kategorien"
 
-#: main.lua:9635
+#: main.lua:9757
 #, lua-format
 msgid "%s, %d target. "
 msgid_plural "%s, %d targets. "
 msgstr[0] "%s, %d Ziel. "
 msgstr[1] "%s, %d Ziele. "
 
-#: main.lua:9692
+#: main.lua:9814
 msgid "and more"
 msgstr "und mehr"
 
-#: main.lua:9724
+#: main.lua:9846
 #, lua-format
 msgid "Walking, %s, total %d"
 msgstr "Gehe los, %s, insgesamt %d"
 
-#: main.lua:10092
+#: main.lua:10214
 msgid "Searching again from a bit further back"
 msgstr "Suche noch einmal von etwas weiter hinten"
 
-#: main.lua:10125 main.lua:11735
+#: main.lua:10247 main.lua:11857
 msgid "direct"
 msgstr "direkt"
 
-#: main.lua:10135
+#: main.lua:10257
 msgid "Through the door first"
 msgstr "Erst durch die Tür"
 
-#: main.lua:10137
+#: main.lua:10259
 msgid "through the door"
 msgstr "durch die Tür"
 
-#: main.lua:10146
+#: main.lua:10268
 msgid "The door is shut. Open it with Enter, then backspace again"
 msgstr "Die Tür ist zu. Mit Eingabe öffnen, dann wieder Rücktaste"
 
-#: main.lua:10162
+#: main.lua:10284
 msgid "Stuck, no way on from here. Step aside, then backspace again"
 msgstr "Festgesteckt, von hier geht es nicht weiter. Einen Schritt zur Seite, dann wieder Rücktaste"
 
-#: main.lua:10168
+#: main.lua:10290
 msgid "No route found, search limit reached"
 msgstr "Kein Weg gefunden, Suchgrenze erreicht"
 
-#: main.lua:10180
+#: main.lua:10302
 msgid "Probably inside a building. Routing to its door"
 msgstr "Wohl in einem Gebäude. Route zu seiner Tür"
 
-#: main.lua:10185
+#: main.lua:10307
 msgid "Not reachable, no route found"
 msgstr "Nicht erreichbar, kein Weg gefunden"
 
-#: main.lua:10188
+#: main.lua:10310
 msgid "No route found"
 msgstr "Kein Weg gefunden"
 
-#: main.lua:10264
+#: main.lua:10386
 #, lua-format
 msgid "%s is in the way"
 msgstr "%s steht im Weg"
 
-#: main.lua:10264 main.lua:13420 main.lua:13427
+#: main.lua:10386 main.lua:13542 main.lua:13549
 msgid "Someone"
 msgstr "Jemand"
 
-#: main.lua:10294
+#: main.lua:10416
 msgid "downstairs"
 msgstr "abwärts"
 
-#: main.lua:10295
+#: main.lua:10417
 msgid "upstairs"
 msgstr "aufwärts"
 
-#: main.lua:10300
+#: main.lua:10422
 msgid "A shut door on the way"
 msgstr "Eine geschlossene Tür auf dem Weg"
 
-#: main.lua:10301
+#: main.lua:10423
 msgid "back a bit first"
 msgstr "erst ein Stück zurück"
 
-#: main.lua:10302
+#: main.lua:10424
 msgid "to the door"
 msgstr "zur Tür"
 
-#: main.lua:10302
+#: main.lua:10424
 msgid "traced route"
 msgstr "berechnete Route"
 
-#: main.lua:10305
+#: main.lua:10427
 #, lua-format
 msgid "Path: %s. Total %d%s%s."
 msgstr "Weg: %s. Insgesamt %d%s%s."
 
-#: main.lua:10305
+#: main.lua:10427
 msgid "through a door"
 msgstr "durch eine Tür"
 
-#: main.lua:11088
+#: main.lua:11210
 #, lua-format
 msgid "Entrance not reached, %d person is standing there"
 msgid_plural "Entrance not reached, %d people are standing there"
 msgstr[0] "Eingang nicht erreicht, dort steht %d Person"
 msgstr[1] "Eingang nicht erreicht, dort stehen %d Personen"
 
-#: main.lua:11090
+#: main.lua:11212
 msgid "Entrance not reached"
 msgstr "Eingang nicht erreicht"
 
-#: main.lua:11668
+#: main.lua:11790
 msgid "Searching the whole area"
 msgstr "Suche im ganzen Gebiet"
 
-#: main.lua:11682 main.lua:11686
+#: main.lua:11804 main.lua:11808
 msgid "Still routing"
 msgstr "Suche noch den Weg"
 
-#: main.lua:11714
+#: main.lua:11836
 msgid "close by"
 msgstr "ganz nah"
 
-#: main.lua:11716
+#: main.lua:11838
 msgid "Right here"
 msgstr "Genau hier"
 
-#: main.lua:11738
+#: main.lua:11860
 #, lua-format
 msgid "Path: straight ahead, %d"
 msgstr "Weg: geradeaus, %d"
 
-#: main.lua:11997 main.lua:12577
+#: main.lua:12119 main.lua:12699
 msgid "Targets changed, none here"
 msgstr "Ziele geändert, hier keine"
 
-#: main.lua:11998 main.lua:12578
+#: main.lua:12120 main.lua:12700
 #, lua-format
 msgid "Targets changed. %s, %d target. "
 msgid_plural "Targets changed. %s, %d targets. "
 msgstr[0] "Ziele geändert. %s, %d Ziel. "
 msgstr[1] "Ziele geändert. %s, %d Ziele. "
 
-#: main.lua:12002
+#: main.lua:12124
 msgid "No target selected. Home and end pick a category, page up and down a target."
 msgstr "Kein Ziel gewählt. Pos1 und Ende wählen eine Kategorie, Bild auf und Bild ab ein Ziel."
 
-#: main.lua:12010
+#: main.lua:12132
 msgid "same level"
 msgstr "gleiche Ebene"
 
-#: main.lua:12013
+#: main.lua:12135
 #, lua-format
 msgid "%s %d of %d, %s, %d, %s. "
 msgstr "%s %d von %d, %s, %d, %s. "
 
-#: main.lua:12017
+#: main.lua:12139
 #, lua-format
 msgid "Path: %s. Total %d."
 msgstr "Weg: %s. Insgesamt %d."
 
-#: main.lua:12019
+#: main.lua:12141
 msgid "Routing."
 msgstr "Suche Weg."
 
-#: main.lua:12369 main.lua:13406
+#: main.lua:12491 main.lua:13528
 msgid "That side can't be reached, trying another side"
 msgstr "Diese Seite ist nicht erreichbar, versuche eine andere"
 
-#: main.lua:12369
+#: main.lua:12491
 msgid "Not in reach here, trying another side"
 msgstr "Hier nicht in Reichweite, versuche eine andere Seite"
 
-#: main.lua:12375
+#: main.lua:12497
 #, lua-format
 msgid "%s is not within reach"
 msgstr "%s ist nicht in Reichweite"
 
-#: main.lua:12375
+#: main.lua:12497
 msgid "Not within reach"
 msgstr "Nicht in Reichweite"
 
-#: main.lua:12399
+#: main.lua:12521
 msgid "That side can't be reached"
 msgstr "Diese Seite ist nicht erreichbar"
 
-#: main.lua:12456
+#: main.lua:12578
 msgid "Opening the door"
 msgstr "Öffne die Tür"
 
-#: main.lua:12491
+#: main.lua:12613
 msgid "The door doesn't open. Press Enter yourself, then backspace again"
 msgstr "Die Tür geht nicht auf. Selbst Eingabe drücken, dann wieder Rücktaste"
 
-#: main.lua:12551
+#: main.lua:12673
 msgid "same route as before"
 msgstr "dieselbe Route wie vorhin"
 
-#: main.lua:12564
+#: main.lua:12686
 msgid "Guide stopped"
 msgstr "Wegweiser aus"
 
-#: main.lua:12566 main.lua:12571 main.lua:12820
+#: main.lua:12688 main.lua:12693 main.lua:12942
 msgid "Walk stopped"
 msgstr "Angehalten"
 
-#: main.lua:12567
+#: main.lua:12689
 msgid "Routing cancelled"
 msgstr "Wegsuche abgebrochen"
 
-#: main.lua:12574
+#: main.lua:12696
 msgid "Scene running, try again after"
 msgstr "Szene läuft, danach erneut versuchen"
 
-#: main.lua:12582
+#: main.lua:12704
 msgid "No target selected"
 msgstr "Kein Ziel gewählt"
 
-#: main.lua:12623
+#: main.lua:12745
 #, lua-format
 msgid "Leaving the building first. Routing to its door, %d"
 msgstr "Erst aus dem Gebäude hinaus. Route zur Tür, %d"
 
-#: main.lua:12644
+#: main.lua:12766
 #, lua-format
 msgid "%s is inside a building. Routing to its door, %d"
 msgstr "%s ist in einem Gebäude. Route zur Tür, %d"
 
-#: main.lua:12655
+#: main.lua:12777
 msgid "Not reachable from here. Press again to try anyway"
 msgstr "Von hier nicht erreichbar. Nochmal drücken, um es trotzdem zu versuchen"
 
-#: main.lua:12661
+#: main.lua:12783
 msgid "navmesh path"
 msgstr "Navmesh-Weg"
 
-#: main.lua:12665
+#: main.lua:12787
 #, lua-format
 msgid "Routing to %s, %d"
 msgstr "Suche Weg: %s, %d"
 
-#: main.lua:12692
+#: main.lua:12814
 #, lua-format
 msgid "Guiding, %s, total %d"
 msgstr "Wegweiser an, %s, insgesamt %d"
 
-#: main.lua:12740 main.lua:12762 main.lua:12935 main.lua:13101 main.lua:13152 main.lua:13158
-#: main.lua:13165 main.lua:13279 main.lua:13285
+#: main.lua:12862 main.lua:12884 main.lua:13057 main.lua:13223 main.lua:13274 main.lua:13280
+#: main.lua:13287 main.lua:13401 main.lua:13407
 msgid "Arrived"
 msgstr "Angekommen"
 
-#: main.lua:12772
+#: main.lua:12894
 msgid "Off the route, routing again"
 msgstr "Vom Weg abgekommen, suche neu"
 
-#: main.lua:12863
+#: main.lua:12985
 msgid "Trying another way"
 msgstr "Versuche einen anderen Weg"
 
-#: main.lua:12863 main.lua:13289
+#: main.lua:12985 main.lua:13411
 msgid "Rerouting"
 msgstr "Neue Route"
 
-#: main.lua:12866
+#: main.lua:12988
 msgid "Walk interrupted, backspace to resume"
 msgstr "Unterbrochen, Rücktaste zum Fortsetzen"
 
-#: main.lua:12984 main.lua:13141
+#: main.lua:13106 main.lua:13263
 #, lua-format
 msgid "Still shut. %s, then backspace again"
 msgstr "Noch zu. %s, dann wieder Rücktaste"
 
-#: main.lua:12984 main.lua:13120 main.lua:13141
+#: main.lua:13106 main.lua:13242 main.lua:13263
 msgid "press Enter"
 msgstr "Eingabe drücken"
 
-#: main.lua:12985 main.lua:13143
+#: main.lua:13107 main.lua:13265
 msgid "then backspace again"
 msgstr "dann wieder Rücktaste"
 
-#: main.lua:13007
+#: main.lua:13129
 msgid "At the door. Open it, then backspace again"
 msgstr "An der Tür. Öffnen, dann wieder Rücktaste"
 
-#: main.lua:13008
+#: main.lua:13130
 msgid "At the exit, no way through"
 msgstr "Am Ausgang, kein Durchgang"
 
-#: main.lua:13063
+#: main.lua:13185
 msgid "Walk cancelled"
 msgstr "Abgebrochen"
 
-#: main.lua:13120
+#: main.lua:13242
 #, lua-format
 msgid "Still shut. %s"
 msgstr "Noch zu. %s"
 
-#: main.lua:13172
+#: main.lua:13294
 msgid "Walk ended, went through a door"
 msgstr "Beendet, durch eine Tür gegangen"
 
-#: main.lua:13195
+#: main.lua:13317
 msgid "Walk interrupted"
 msgstr "Unterbrochen"
 
-#: main.lua:13215
+#: main.lua:13337
 #, lua-format
 msgid "Waiting for %s"
 msgstr "Warte auf %s"
 
-#: main.lua:13215
+#: main.lua:13337
 msgid "Waiting for someone to walk on"
 msgstr "Warte, bis jemand weitergeht"
 
-#: main.lua:13294
+#: main.lua:13416
 #, lua-format
 msgid "Can't reach, closest %d"
 msgstr "Nicht erreichbar, am nächsten %d"
 
-#: main.lua:13388
+#: main.lua:13510
 msgid "someone else"
 msgstr "jemand anderen"
 
-#: main.lua:13407
+#: main.lua:13529
 #, lua-format
 msgid "Here Enter goes to %s, trying another side"
 msgstr "Hier ginge Eingabe an %s, versuche eine andere Seite"
 
-#: main.lua:13407
+#: main.lua:13529
 msgid "No prompt here, trying another side"
 msgstr "Keine Aktionsanzeige hier, versuche eine andere Seite"
 
-#: main.lua:13421 main.lua:13428
+#: main.lua:13543 main.lua:13550
 msgid "That side can't be reached, and no other side found"
 msgstr "Diese Seite ist nicht erreichbar, und keine andere Seite gefunden"
 
-#: main.lua:13422
+#: main.lua:13544
 #, lua-format
 msgid "Here Enter goes to %s, and no other side found"
 msgstr "Hier ginge Eingabe an %s, und keine andere Seite gefunden"
 
-#: main.lua:13423
+#: main.lua:13545
 msgid "No prompt here, and no other side found"
 msgstr "Keine Aktionsanzeige hier und keine andere Seite gefunden"
 
-#: main.lua:13429
+#: main.lua:13551
 #, lua-format
 msgid "Here Enter goes to %s, not to the item"
 msgstr "Hier ginge Eingabe an %s, nicht ans Objekt"
 
-#: main.lua:13429
+#: main.lua:13551
 msgid "No prompt at this item"
 msgstr "Keine Aktionsanzeige an diesem Gegenstand"
 
-#: main.lua:14156
+#: main.lua:14278
 msgid "Hold Backspace to skip"
 msgstr "Rücktaste halten zum Überspringen"
 
-#: main.lua:14276
+#: main.lua:14398
 #, lua-format
 msgid "Travel banter: %s"
 msgstr "Reisegeplänkel: %s"
 
-#: main.lua:14295
+#: main.lua:14417
 #, lua-format
 msgid "Travel banter available, press %s"
 msgstr "Reisegeplänkel verfügbar, %s drücken"
 
-#: main.lua:14377 main.lua:14426
+#: main.lua:14499 main.lua:14548
 msgid "Save point"
 msgstr "Speicherpunkt"
 
-#: main.lua:14399
+#: main.lua:14521
 msgid "Talk"
 msgstr "Sprechen"
 
-#: main.lua:14600
+#: main.lua:14722
 #, lua-format
 msgid "action %s"
 msgstr "Aktion %s"
 
-#: main.lua:14668 main.lua:14700
+#: main.lua:14790 main.lua:14822
 msgid "done"
 msgstr "erledigt"
 
-#: main.lua:14668 main.lua:14701
+#: main.lua:14790 main.lua:14823
 msgid "not possible"
 msgstr "nicht möglich"
 
-#: main.lua:14702
+#: main.lua:14824
 msgid "unavailable"
 msgstr "nicht verfügbar"
 
-#: main.lua:14768
+#: main.lua:14890
 #, lua-format
 msgid "New: %s"
 msgstr "Neu: %s"
 
-#: main.lua:14838
+#: main.lua:14960
 msgid "stolen"
 msgstr "gestohlen"
 
-#: main.lua:14838
+#: main.lua:14960
 msgid "bought"
 msgstr "gekauft"
 
-#: main.lua:14851
+#: main.lua:14973
 msgid "strength"
 msgstr "Stärke"
 
-#: main.lua:15048 main.lua:15049
+#: main.lua:15170 main.lua:15171
 msgid "save point"
 msgstr "Speicherpunkt"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "hidden item"
 msgstr "verborgenes Objekt"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "objective"
 msgstr "Hauptziel"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "side story"
 msgstr "Nebengeschichte"
 
-#: main.lua:15049
+#: main.lua:15171
 msgid "exit toward objective"
 msgstr "Ausgang zum Hauptziel"
 
-#: main.lua:15049
+#: main.lua:15171
 msgid "traveler to recruit"
 msgstr "Reisender zum Anwerben"
 
-#: main.lua:15181
+#: main.lua:15303
 #, lua-format
 msgid "Marker gone: %s"
 msgstr "Markierung weg: %s"
 
-#: main.lua:15220
+#: main.lua:15342
 #, lua-format
 msgid "New marker: %s, %s, %d"
 msgstr "Neue Markierung: %s, %s, %d"
 
-#: main.lua:15377
+#: main.lua:15499
 #, lua-format
 msgid "marker type %d"
 msgstr "Markierungstyp %d"
 
-#: main.lua:15385
+#: main.lua:15507
 #, lua-format
 msgid "%s, collected"
 msgstr "%s, eingesammelt"
 
-#: main.lua:15397
+#: main.lua:15519
 #, lua-format
 msgid "%s, to %s"
 msgstr "%s, nach %s"
 
-#: main.lua:15401
+#: main.lua:15523
 #, lua-format
 msgid "%s place"
 msgstr "%s, Ort"
 
-#: main.lua:15443
+#: main.lua:15565
 msgid "boss fight"
 msgstr "Bosskampf"
 
-#: main.lua:15445
+#: main.lua:15567
 msgid "object to examine"
 msgstr "Objekt zum Untersuchen"
 
-#: main.lua:15741
+#: main.lua:15863
 msgid "Radar off"
 msgstr "Radar aus"
 
-#: main.lua:15741
+#: main.lua:15863
 msgid "Radar on"
 msgstr "Radar an"
 

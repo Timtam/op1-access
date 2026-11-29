@@ -166,6 +166,44 @@ int main() {
         }
     }
 
+    // 8) an early echo (EchoTap): an impulse comes back after its delay, at its gain; the
+    // delay glides; a big jump fades the echo out first and starts it anew from silence
+    {
+        constexpr int LINE = 16384, BLK = 1024;
+        static float line[LINE];
+        static float out[BLK];
+        op1rev::EchoTap tap = {};
+        int pos = 0;
+        auto block = [&](bool impulse, float delay, float gain) {
+            const int start = pos;
+            for (int i = 0; i < BLK; ++i) { line[pos] = (impulse && i == 0) ? 1.0f : 0.0f; pos = (pos + 1) & (LINE - 1); }
+            tap.process(line, LINE - 1, start, BLK, delay, gain, 0.0f, out);
+        };
+        block(false, 100.0f, 0.5f);   // warms up: the gain ramps in from 0
+        block(true, 100.0f, 0.5f);    // an impulse at the block's start
+        int peak = 0;
+        for (int i = 1; i < BLK; ++i) if (std::fabs(out[i]) > std::fabs(out[peak])) peak = i;
+        check(peak == 100, "the echo after its delay (samples)", peak, 100, 100);
+        check(std::fabs(out[100] - 0.5f) < 1e-4, "at its gain", out[100], 0.4999, 0.5001);
+        // a small change glides: the impulse lands between the old and the new delay
+        block(true, 140.0f, 0.5f);
+        peak = 0;
+        for (int i = 1; i < BLK; ++i) if (std::fabs(out[i]) > std::fabs(out[peak])) peak = i;
+        check(peak >= 100 && peak <= 104, "a glide moves it gently (peak sample)", peak, 100, 104);
+        // a jump to 3000: this block fades out at the old delay, the next starts from silence
+        block(false, 3000.0f, 0.5f);
+        check(std::fabs(tap.gain) < 1e-6, "a jump: faded out first", tap.gain, 0.0, 0.0);
+        check(std::fabs(tap.delay - 3000.0f) < 1e-3, "  then at the new delay", tap.delay, 3000.0, 3000.0);
+        // fractional delays interpolate
+        op1rev::EchoTap t2 = {};
+        pos = 0;
+        std::fill(line, line + LINE, 0.0f);
+        tap = t2;
+        block(false, 50.5f, 1.0f);
+        block(true, 50.5f, 1.0f);
+        check(std::fabs(out[50] - 0.5f) < 1e-4 && std::fabs(out[51] - 0.5f) < 1e-4, "half a sample: split in two", out[50], 0.4999, 0.5001);
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

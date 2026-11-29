@@ -171,4 +171,42 @@ private:
     float hcA_, hcL_, hcR_;
 };
 
+// One early reflection (2026-11-29: the walls around you): reads a shared delay line at a
+// delay that glides as you walk (a slight Doppler, like a real echo), with its gain ramped
+// over the block and a one-pole lowpass (the wall's material, the air). A big jump -- a ray
+// that slid past a corner onto a far wall -- fades the echo out at the old delay first; the
+// next block starts it at the new one from silence.
+struct EchoTap {
+    float delay;   // samples
+    float gain;
+    float lp;      // lowpass state
+    bool  warm;    // (zeroed globals: cold)
+
+    // line: the delay line, mask = its size - 1 (a power of two); start: the index the
+    // block's first input sample was written to; out: n samples
+    void process(const float* line, int mask, int start, int n, float wantDelay, float wantGain,
+                 float lpA, float* out) {
+        if (!warm) { delay = wantDelay; gain = 0.0f; lp = 0.0f; warm = true; }
+        const float jumpTh = std::fmax(0.25f * delay, 240.0f);   // (240 samples = 5 ms)
+        const bool jump = std::fabs(wantDelay - delay) > jumpTh;
+        const float d0 = delay, d1 = jump ? delay : wantDelay;
+        const float g0 = gain, g1 = jump ? 0.0f : wantGain;
+        for (int i = 0; i < n; ++i) {
+            const float a = (float)(i + 1) / (float)n;
+            const float d = d0 + (d1 - d0) * a;
+            const float g = g0 + (g1 - g0) * a;
+            const float pos = (float)(start + i) - d;
+            const float fl = std::floor(pos);
+            const int i0 = (int)fl;
+            const float fr = pos - fl;
+            const float s0 = line[i0 & mask], s1 = line[(i0 + 1) & mask];
+            const float x = (s0 + (s1 - s0) * fr) * g;
+            lp = (1.0f - lpA) * x + lpA * lp;
+            out[i] = lp;
+        }
+        delay = jump ? wantDelay : d1;
+        gain = g1;
+    }
+};
+
 } // namespace op1rev

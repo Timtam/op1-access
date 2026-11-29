@@ -225,6 +225,27 @@ op1rev::Params g_revNext;              // the room being switched to
 float          g_revIn[2]  = { 1.0f, 0.0f };   // input gains
 float          g_revOut[2] = { 1.0f, 1.0f };   // output gains (down while a room is cleared)
 float          g_revWet    = 1.0f;     // smoothed level
+// THE TILT (SA_SetRoomTilt): more of the tail from the side where the walls are (+1 right,
+// -1 left), from main.lua's ring of rays around you.
+float          g_tiltWant  = 0.0f;     // (g_mtx)
+float          g_tilt      = 0.0f;     // smoothed (audio thread)
+
+// --- THE WALLS AROUND YOU (2026-11-29): early reflections. main.lua casts a ring of rays
+// at head height around you (ER_N directions) and sets one echo per direction
+// (SA_SetEcho): the wall's direction, the delay there and back at the speed of sound,
+// a gain by distance, angle and material, a lowpass for the material. Every sound feeds
+// the echoes with its direct sound (pre-HRTF mono x its fade x its dry gain): a wall
+// close by answers each ping a few ms later from its side -- what blind people hear walls
+// by. The echoes are placed by the HRTF like the sounds themselves.
+constexpr int ER_N    = 16;
+constexpr int ER_LINE = 16384;          // the shared delay line: 341 ms, a power of two
+float g_erLine[ER_LINE];                // (zeroed)
+int   g_erPos = 0;
+float g_erIn[FS];                       // this block's input (audio thread)
+struct EchoWant { float x, y, delayMs, gain, fc; };
+EchoWant g_erWant[ER_N];                // (g_mtx; zeroed = all off)
+op1rev::EchoTap g_erTap[ER_N];          // (audio thread)
+IPLBinauralEffect g_erFx[ER_N];
 // reverb SEND rises with distance: the direct sound drops (attenuation) while the
 // room's reverberant field stays ~constant, so the wet/dry ratio grows with
 // distance -- the natural "farther = more reverberant" cue.
@@ -238,11 +259,12 @@ inline float send_factor(float dist) {
 // L/R hold the reverb send; on return the wet signal (the caller adds it to the dry mix).
 void room_process(float* L, float* R) {
     op1rev::Params want;
-    float wetWant;
+    float wetWant, tiltWant;
     {
         std::lock_guard<std::mutex> lk(g_mtx);
         want = g_revWant;
         wetWant = g_revWetWant;
+        tiltWant = g_tiltWant;
     }
     want.clamp();
     if (!g_revReady) {   // the first block: straight into the room asked for
@@ -282,13 +304,52 @@ void room_process(float* L, float* R) {
         if (g_revIn[0] < 0.0f) g_revIn[0] = 0.0f;
         if (g_revIn[1] < 0.0f) g_revIn[1] = 0.0f;
         g_revWet += (wetWant - g_revWet) * 0.0005f;   // ~40 ms
+        g_tilt   += (tiltWant - g_tilt) * 0.0001f;    // ~200 ms
         const float input = (L[i] + R[i]) * 0.5f;
         float l0, r0, l1, r1;
         g_rev[0].tick(input * g_revIn[0], l0, r0);
         g_rev[1].tick(input * g_revIn[1], l1, r1);
         const float k = REV_CAL * g_revWet;
-        L[i] = (l0 * g_revOut[0] + l1 * g_revOut[1]) * k;
-        R[i] = (r0 * g_revOut[0] + r1 * g_revOut[1]) * k;
+        const float kl = k * std::sqrt(1.0f - 0.7f * g_tilt), kr = k * std::sqrt(1.0f + 0.7f * g_tilt);
+        L[i] = (l0 * g_revOut[0] + l1 * g_revOut[1]) * kl;
+        R[i] = (r0 * g_revOut[0] + r1 * g_revOut[1]) * kr;
+    }
+}
+
+// The echoes of this block (g_erIn) into the mix, each from its wall's direction.
+void echo_process(float* mixL, float* mixR) {
+    EchoWant want[ER_N];
+    {
+        std::lock_guard<std::mutex> lk(g_mtx);
+        for (int t = 0; t < ER_N; ++t) want[t] = g_erWant[t];
+    }
+    const int start = g_erPos;
+    for (int n = 0; n < FS; ++n) {
+        g_erLine[g_erPos] = g_erIn[n];
+        g_erPos = (g_erPos + 1) & (ER_LINE - 1);
+    }
+    for (int t = 0; t < ER_N; ++t) {
+        op1rev::EchoTap& T = g_erTap[t];
+        const float wg = want[t].gain > 0.0f ? want[t].gain : 0.0f;
+        if (wg <= 0.0f && (!T.warm || T.gain <= 1e-5f)) { T.warm = false; continue; }
+        if (!g_erFx[t]) continue;
+        float wd = want[t].delayMs * (float)SR / 1000.0f;
+        if (!(wd == wd) || wd < 1.0f) wd = 1.0f;
+        if (wd > (float)(ER_LINE - FS - 2)) wd = (float)(ER_LINE - FS - 2);
+        float fc = want[t].fc;
+        if (!(fc == fc) || fc < 500.0f) fc = 500.0f; else if (fc > 20000.0f) fc = 20000.0f;
+        const float lpA = std::exp(-6.2831853f * fc / (float)SR);
+        T.process(g_erLine, ER_LINE - 1, start, FS, wd, wg, lpA, g_inBuf.data[0]);   // (g_inBuf: scratch)
+        IPLBinauralEffectParams p = {};
+        p.direction     = world_delta_to_sa(want[t].x, want[t].y, 0.0f);
+        p.interpolation = IPL_HRTFINTERPOLATION_BILINEAR;
+        p.spatialBlend  = 1.0f;
+        p.hrtf          = g_hrtf;
+        iplBinauralEffectApply(g_erFx[t], &p, &g_inBuf, &g_outBuf);
+        for (int n = 0; n < FS; ++n) {
+            mixL[n] += g_outBuf.data[0][n];
+            mixR[n] += g_outBuf.data[1][n];
+        }
     }
 }
 
@@ -336,6 +397,7 @@ void render_block() {
     std::memset(mixR, 0, sizeof(mixR));
     std::memset(revSendL, 0, sizeof(revSendL));
     std::memset(revSendR, 0, sizeof(revSendR));
+    std::memset(g_erIn, 0, sizeof(g_erIn));
 
     if (g_running && g_ctx && g_hrtf) {
         float objRange, wallRange;
@@ -530,6 +592,7 @@ void render_block() {
                 else if (env > target) { env -= step; if (env < target) env = target; }
                 float l = g_outBuf.data[0][n] * env;
                 float r = g_outBuf.data[1][n] * env;
+                g_erIn[n] += g_inBuf.data[0][n] * env * dryG;   // (the echoes: the direct sound, before the HRTF)
                 lpL += 0.12f * (l - lpL);
                 lpR += 0.12f * (r - lpR);
                 l = l * (1.0f - dkn) + lpL * dkn;
@@ -594,6 +657,7 @@ void render_block() {
                 if (g_osPos >= len) g_osCue = -1;
             }
         }
+        echo_process(mixL, mixR);   // the walls around you answer
     }
 
     room_process(revSendL, revSendR);   // revSend buffers now hold the wet signal
@@ -658,6 +722,12 @@ int SA_Init(void) {
             set_status("iplBinauralEffectCreate failed"); SA_Shutdown(); return 0;
         }
     }
+    for (int t = 0; t < ER_N; ++t) {   // the echoes' (a failure only costs that echo)
+        IPLBinauralEffectSettings es = {};
+        es.hrtf = g_hrtf;
+        if (iplBinauralEffectCreate(g_ctx, &g_audio, &es, &g_erFx[t]) != IPL_STATUS_SUCCESS) g_erFx[t] = nullptr;
+        g_erTap[t].warm = false;
+    }
 
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format   = ma_format_f32;
@@ -690,6 +760,11 @@ void SA_Shutdown(void) {
         g_src[i].occG = 1.0f; g_src[i].occFc = 21000.0f; g_src[i].bqZ1 = 0.0f; g_src[i].bqZ2 = 0.0f;
     }
     g_revReady = false;   // a new start sets both rooms up afresh
+    for (int t = 0; t < ER_N; ++t) {
+        if (g_erFx[t]) { iplBinauralEffectRelease(&g_erFx[t]); g_erFx[t] = nullptr; }
+        g_erTap[t].warm = false;
+        g_erWant[t].gain = 0.0f;
+    }
     for (int i = 0; i < NUM_CUES; ++i) { delete[] g_cueBuf[i]; g_cueBuf[i] = nullptr; g_cueLen[i] = 0; }
     g_osCue = -1; g_osPos = 0;
     if (g_inBuf.data)  { iplAudioBufferFree(g_ctx, &g_inBuf);  g_inBuf  = {}; }
@@ -719,6 +794,27 @@ void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float
     std::lock_guard<std::mutex> lk(g_mtx);
     g_revWant = p;
     g_revWetWant = wet;
+}
+
+int SA_EchoCount(void) { return ER_N; }
+
+void SA_SetEcho(int i, float dirX, float dirY, float delayMs, float gain, float cutoffHz) {
+    if (i < 0 || i >= ER_N) return;
+    if (!(gain == gain) || gain < 0.0f) gain = 0.0f;
+    if (gain > 2.0f) gain = 2.0f;
+    if (!(delayMs == delayMs) || delayMs < 0.0f) delayMs = 0.0f;
+    if (delayMs > 300.0f) delayMs = 300.0f;
+    if (!(dirX == dirX)) dirX = 0.0f;
+    if (!(dirY == dirY)) dirY = 0.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_erWant[i] = { dirX, dirY, delayMs, gain, cutoffHz };
+}
+
+void SA_SetRoomTilt(float tilt) {
+    if (!(tilt == tilt)) tilt = 0.0f;
+    if (tilt < -1.0f) tilt = -1.0f; else if (tilt > 1.0f) tilt = 1.0f;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_tiltWant = tilt;
 }
 
 void SA_SetOcclusion(int id, float gain, float cutoffHz) {

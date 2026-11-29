@@ -28,7 +28,7 @@ ue4ss/
       Assets/                          ← radar sounds (your own ones stay on updates)
       logs/                            ← session-1..3.log (the last three game sessions),
                                          last-report.txt; kept on updates
-      settings.txt                     ← reverb=0..3 (R), walls=0|1 (Shift + R); written by
+      settings.txt                     ← reverb=0..3 (R), walls=0|1 (Shift + R), echo=0..3 (T); written by
                                          the mod, kept on updates
       OP1AccessInstaller.exe, README.txt, LICENSE.txt, THIRD-PARTY-NOTICES.txt, licenses/
 ```

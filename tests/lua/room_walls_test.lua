@@ -23,37 +23,41 @@ end
 
 -- the mock world: boxes { x1, x2, y1, y2, z1, z2, mesh = name }
 local WORLD = {}
+-- -> the entry fraction t and the face's normal { x, y, z }, or nil
 local function seg_box(sx, sy, sz, ex, ey, ez, b)
     local t0, t1 = 0, 1
     local s, d = { sx, sy, sz }, { ex - sx, ey - sy, ez - sz }
     local lo, hi = { b[1], b[3], b[5] }, { b[2], b[4], b[6] }
+    local axis
     for i = 1, 3 do
         if math.abs(d[i]) < 1e-9 then
             if s[i] < lo[i] or s[i] > hi[i] then return nil end
         else
             local a, c = (lo[i] - s[i]) / d[i], (hi[i] - s[i]) / d[i]
             if a > c then a, c = c, a end
-            if a > t0 then t0 = a end
+            if a > t0 then t0, axis = a, i end
             if c < t1 then t1 = c end
             if t0 > t1 then return nil end
         end
     end
-    return t0
+    local n = { 0, 0, 0 }
+    if axis then n[axis] = d[axis] > 0 and -1 or 1 end
+    return t0, n
 end
 local function trace(sx, sy, sz, ex, ey, ez)
-    local best, bb
+    local best, bb, bn
     for _, b in ipairs(WORLD) do
-        local t = seg_box(sx, sy, sz, ex, ey, ez, b)
-        if t and (not best or t < best) then best, bb = t, b end
+        local t, n = seg_box(sx, sy, sz, ex, ey, ez, b)
+        if t and (not best or t < best) then best, bb, bn = t, b, n end
     end
     if not best then return false end
     local len = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2 + (ez - sz) ^ 2)
-    return true, best * len, bb
+    return true, best * len, bb, bn
 end
 
 local function setup(opts)
     opts = opts or {}
-    local said, binds, reverb, occl, logs = {}, {}, {}, {}, {}
+    local said, binds, reverb, occl, logs, echoes, tilts = {}, {}, {}, {}, {}, {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
@@ -80,13 +84,16 @@ local function setup(opts)
         end,
         TraceHit = function(ctx, sx, sy, sz, ex, ey, ez, ch)
             traces = traces + 1
-            local hit, d, b = trace(sx, sy, sz, ex, ey, ez)
+            local hit, d, b, n = trace(sx, sy, sz, ex, ey, ez)
             if not hit then return true, false, 0 end
             local mc, mn = fname(b.mesh or "SM_Thing")
             local ac, an = fname(b.actor or "StaticMeshActor_1")
-            return true, true, d, mc, mn, ac, an
+            return true, true, d, mc, mn, ac, an, n[1], n[2], n[3]
         end,
         ObjArraySetup = function() return 0x7FF600001000 end,
+        AudioSetEcho = function(i, dx, dy, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, delay = delay, gain = gain, fc = fc } end,
+        AudioEchoCount = function() return 16 end,
+        AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
     }
     local env = setmetatable({
         speak = function(t) said[#said + 1] = t end,
@@ -101,7 +108,7 @@ local function setup(opts)
             binds[#binds + 1] = { key = key, shift = mods ~= nil, fn = fn }
             return true
         end,
-        Key = { R = 0x52 },
+        Key = { R = 0x52, T = 0x54 },
         ModifierKey = { SHIFT = 0x10 },
         StaticFindObject = function() return { GetAddress = function() return 0x51BC6CA600 end } end,
         os = setmetatable({ clock = function() return clock end }, { __index = os }),
@@ -124,6 +131,7 @@ local function setup(opts)
     chunk()
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
+        echoes = echoes, tilts = tilts,
         set_clock = function(t) clock = t end, opts = opts,
         traces = function() return traces end,
     }
@@ -384,6 +392,98 @@ test("Shift + R: walls off opens every slot, no more traces", function()
     assert(T.traces() == n, "off: no traces")
     sr_key()   -- (on again, and the file goes)
     os.remove(tmp .. "settings.txt")
+end)
+
+-- ---------------------------------------------------------------- the echoes
+test("an echo: delay there and back, gain by distance, angle, material", function()
+    local M = setup().M
+    local d, g, fc = M.echo_tap(343, 1, "stone", 1)
+    assert(near(d, 20), "3.43 m: 20 ms, got " .. d)
+    assert(near(g, 0.3 * 0.9 * 150 / (150 + 686)), "gain " .. g)
+    assert(near(fc, 12000 * (1 - 343 / 5000)), "air")
+    local _, g2 = M.echo_tap(343, 0.5, "stone", 1)
+    assert(near(g2, g * 0.25), "cos^2: a glancing wall answers less")
+    local _, g3 = M.echo_tap(343, 1, "light", 1)
+    assert(g3 < g / 2, "a hedge reflects little")
+    local _, g4 = M.echo_tap(1000, 1, "stone", 1)
+    assert(g4 < g, "farther: quieter")
+    local _, g5 = M.echo_tap(343, 1, "stone", 0)
+    assert(g5 == 0, "echoes off")
+end)
+
+-- the ring from (0, 0, 82): rays at head height, z = 152
+local function ring(T, x, y)
+    local M = T.M
+    M.echo.t = -1
+    M.echo_step(200, { GetAddress = function() return 0x7000 end }, x or 0, y or 0, 82)
+end
+test("the ring: a wall on the right answers from the right, the tail leans right", function()
+    local T = setup()
+    WORLD = { { -2000, 2000, 150, 170, 0, 600, mesh = "Stone_Wall" } }   -- right: +Y, 1.5 m away
+    ring(T)
+    local e = T.echoes
+    -- ray 5 (index 4) points straight right (+Y)
+    assert(e[4] and e[4].gain > 0 and near(e[4].dy, 1), "the right ray answers")
+    assert(math.abs(e[4].delay - 2 * 150 / 34.3) < 0.01, "after 8.7 ms: " .. e[4].delay)
+    assert(e[12] and e[12].gain == 0, "the left ray: nothing there")
+    assert(e[0] and e[0].gain == 0, "straight ahead: open")
+    assert(e[3].gain < e[4].gain and e[3].delay > e[4].delay, "a slanted ray: weaker and later")
+    assert(T.tilts[#T.tilts] > 0.5, "the tail leans right: " .. T.tilts[#T.tilts])
+    assert(T.M.echo_wetmul > 0.75, "closed in on one side")
+    -- a corridor: both sides, the tail stays in the middle
+    WORLD[2] = { -2000, 2000, -170, -150, 0, 600, mesh = "Stone_Wall" }
+    ring(T)
+    assert(T.echoes[12].gain > 0 and math.abs(T.tilts[#T.tilts]) < 0.05, "corridor: balanced")
+end)
+
+test("the ring: head height, open field, only changes sent", function()
+    local T = setup()
+    WORLD = { { -2000, 2000, 150, 170, 0, 120, mesh = "Co_BPI_Mount_Fence_E" } }   -- a fence, below the head
+    ring(T)
+    for i = 0, 15 do assert(T.echoes[i] and T.echoes[i].gain == 0, "a fence under the rays: no echo") end
+    assert(T.M.echo_wetmul == 0.75, "open: the tail at 0.75")
+    local n = 0
+    for _ in pairs(T.echoes) do n = n + 1 end
+    T.echoes[0] = nil
+    ring(T)
+    assert(T.echoes[0] == nil, "nothing changed: nothing sent again")
+end)
+
+test("T: the echoes' strength, saved", function()
+    local T = setup()
+    local t_key
+    for _, b in ipairs(T.binds) do if b.key == 0x54 then t_key = b.fn end end
+    assert(t_key, "T bound")
+    WORLD = { { -2000, 2000, 150, 170, 0, 600, mesh = "Stone_Wall" } }
+    ring(T)
+    local g = T.echoes[4].gain
+    t_key()
+    assert(T.said[#T.said] == "Echoes strong", T.said[#T.said])
+    ring(T)
+    assert(near(T.echoes[4].gain, g * 1.8), "strong")
+    t_key()
+    assert(T.said[#T.said] == "Echoes off", T.said[#T.said])
+    ring(T)
+    assert(T.echoes[4].gain == 0, "off")
+    local fh = assert(io.open(tmp .. "settings.txt", "rb"))
+    local s = fh:read("a"); fh:close()
+    assert(s:find("echo=0", 1, true), s)
+    local T2 = setup()
+    assert(T2.M.echo_strength == 0, "off after a restart")
+    t_key(); t_key()
+    assert(T.M.echo_strength == 2, "normal again")
+    os.remove(tmp .. "settings.txt")
+end)
+
+test("the tail's level follows how closed in you are", function()
+    fname("40")
+    local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
+    local M = T.M
+    M.env_step(100, 0, 0, 0)
+    assert(near(T.reverb[1][6], 0.9), "town")
+    M.echo_wetmul = 1.25
+    M.env_step(101, 0, 0, 0)
+    assert(near(T.reverb[2][6], 0.9 * 1.25), "enclosed: louder tail")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

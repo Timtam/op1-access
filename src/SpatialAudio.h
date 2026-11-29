@@ -35,6 +35,16 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
 // takes the input over 80 ms while the old one's tail rings out.
 void SA_SetReverb(float rtLow, float rtHigh, float preDelayMs, float size, float hiCut, float wet);
 
+// The walls around the listener (2026-11-29): early reflection `i` (0..SA_EchoCount()-1)
+// comes from the world direction (dirX, dirY) -- a wall there -- delayMs after each
+// sound's direct sound (there and back), at gain (0..2; 0 = no wall), lowpassed at
+// cutoffHz (its material). Every sound feeds the echoes; delays glide as they change.
+void SA_SetEcho(int i, float dirX, float dirY, float delayMs, float gain, float cutoffHz);
+int  SA_EchoCount(void);
+
+// More of the reverb's tail from one side (-1 left .. +1 right): where the walls are.
+void SA_SetRoomTilt(float tilt);
+
 // An obstacle between source `id` and the listener (2026-11-29): its direct sound scaled
 // by gain (0.05..1) and lowpassed at cutoffHz (200..21000; 21000 = open), both eased over
 // ~100 ms. Its reverb send stays. Open again when the source is switched off.

@@ -18,7 +18,7 @@ msgstr "暂无消息"
 msgid "Tab"
 msgstr "Tab 键"
 
-#: main.lua:454 main.lua:14087
+#: main.lua:454 main.lua:14209
 msgid "Enter"
 msgstr "回车键"
 
@@ -287,7 +287,7 @@ msgstr "职业状态"
 msgid "Save and load"
 msgstr "保存与读取"
 
-#: main.lua:730 main.lua:14399
+#: main.lua:730 main.lua:14521
 msgid "Path action"
 msgstr "地图指令"
 
@@ -319,7 +319,7 @@ msgstr "旁白备注"
 msgid "Staff credits"
 msgstr "制作人员名单"
 
-#: main.lua:746 main.lua:14276
+#: main.lua:746 main.lua:14398
 msgid "Travel banter"
 msgstr "队伍对话"
 
@@ -378,7 +378,7 @@ msgstr "%s，等级 %s"
 msgid "can't be chosen"
 msgstr "无法选择"
 
-#: main.lua:1660 main.lua:14088
+#: main.lua:1660 main.lua:14210
 #, lua-format
 msgid "%s: %s"
 msgstr "%s：%s"
@@ -406,7 +406,7 @@ msgstr "不可用"
 msgid "Category %s"
 msgstr "类别 %s"
 
-#: main.lua:1880 main.lua:1996 main.lua:14727
+#: main.lua:1880 main.lua:1996 main.lua:14849
 #, lua-format
 msgid "%d of %d"
 msgstr "%d/%d"
@@ -420,7 +420,7 @@ msgstr "等级 %s"
 msgid "Weapon"
 msgstr "武器"
 
-#: main.lua:1989 main.lua:9513
+#: main.lua:1989 main.lua:9635
 msgid "Unknown"
 msgstr "未知"
 
@@ -471,7 +471,7 @@ msgstr "游戏结束"
 msgid "Shop"
 msgstr "商店"
 
-#: main.lua:2541 main.lua:2664 main.lua:4685 main.lua:5614 main.lua:14839
+#: main.lua:2541 main.lua:2664 main.lua:4685 main.lua:5614 main.lua:14961
 #, lua-format
 msgid "%s, unavailable"
 msgstr "%s，不可用"
@@ -558,7 +558,7 @@ msgstr "未知地点"
 msgid "danger level %d to %d"
 msgstr "危险等级 %d 至 %d"
 
-#: main.lua:2893 main.lua:3276 main.lua:15569
+#: main.lua:2893 main.lua:3276 main.lua:15691
 #, lua-format
 msgid "danger level %d"
 msgstr "危险等级 %d"
@@ -800,7 +800,7 @@ msgstr "标签页 %d"
 msgid "%s, next skill %s LBP"
 msgstr "%s，习得下个技能需要 %s LBP"
 
-#: main.lua:4683 main.lua:14837
+#: main.lua:4683 main.lua:14959
 msgid "on hand"
 msgstr "持有数"
 
@@ -1306,7 +1306,7 @@ msgstr "没有第 %d 位队员"
 msgid "%s (broken)"
 msgstr "%s（已破防）"
 
-#: main.lua:6005 main.lua:14768
+#: main.lua:6005 main.lua:14890
 #, lua-format
 msgid "Now: %s"
 msgstr "当前行动：%s"
@@ -1551,11 +1551,11 @@ msgstr "标记"
 msgid "person"
 msgstr "人物"
 
-#: main.lua:7635 main.lua:8435 main.lua:9557 main.lua:9632 main.lua:12574
+#: main.lua:7635 main.lua:8437 main.lua:9679 main.lua:9754 main.lua:12696
 msgid "In battle"
 msgstr "正在战斗"
 
-#: main.lua:7635 main.lua:8435 main.lua:9557 main.lua:9632
+#: main.lua:7635 main.lua:8437 main.lua:9679 main.lua:9754
 msgid "Scene running"
 msgstr "正在播放剧情"
 
@@ -1670,596 +1670,612 @@ msgstr "此处有 %d 个对象，雷达已关闭"
 msgid "%d objects here"
 msgstr "此处有 %d 个对象"
 
-#: main.lua:8341
+#: main.lua:8343
 msgid "Navigation traces unavailable"
 msgstr "无法进行导航射线检测"
 
-#: main.lua:8371
+#: main.lua:8373
 msgid "Navigation traces failed, retrying"
 msgstr "导航射线检测失败，正在重试"
 
-#: main.lua:8437 main.lua:9481 main.lua:11691 main.lua:12003 main.lua:12583
+#: main.lua:8439 main.lua:9603 main.lua:11813 main.lua:12125 main.lua:12705
 msgid "No player"
 msgstr "找不到玩家角色"
 
-#: main.lua:8440
+#: main.lua:8442
 msgid "No Kismet/pos"
 msgstr "无法获取 Kismet 或位置"
 
-#: main.lua:8452
+#: main.lua:8454
 msgid "No walls near"
 msgstr "附近没有墙"
 
-#: main.lua:8452
+#: main.lua:8454
 #, lua-format
 msgid "Blocked: %s"
 msgstr "受阻：%s"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb off"
 msgstr "混响：关"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb quiet"
 msgstr "混响：弱"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb normal"
 msgstr "混响：中"
 
-#: main.lua:8563
+#: main.lua:8565
 msgid "Reverb strong"
 msgstr "混响：强"
 
-#: main.lua:8863
+#: main.lua:8858
+msgid "Echoes off"
+msgstr "回声：关"
+
+#: main.lua:8858
+msgid "Echoes quiet"
+msgstr "回声：弱"
+
+#: main.lua:8858
+msgid "Echoes normal"
+msgstr "回声：中"
+
+#: main.lua:8858
+msgid "Echoes strong"
+msgstr "回声：强"
+
+#: main.lua:8978
 msgid "Wall muffling on"
 msgstr "墙壁遮挡声音：开"
 
-#: main.lua:8863
+#: main.lua:8978
 msgid "Wall muffling off"
 msgstr "墙壁遮挡声音：关"
 
-#: main.lua:9479
+#: main.lua:9601
 msgid "No target"
 msgstr "没有目标"
 
-#: main.lua:9482 main.lua:11692
+#: main.lua:9604 main.lua:11814
 msgid "No position"
 msgstr "无法获取位置"
 
-#: main.lua:9484 main.lua:12006 main.lua:12586
+#: main.lua:9606 main.lua:12128 main.lua:12708
 msgid "Target lost"
 msgstr "目标丢失"
 
-#: main.lua:9497 main.lua:9499
+#: main.lua:9619 main.lua:9621
 msgid "inside a building"
 msgstr "在建筑内"
 
-#: main.lua:9499 main.lua:9502
+#: main.lua:9621 main.lua:9624
 msgid "not reachable"
 msgstr "无法到达"
 
-#: main.lua:9506
+#: main.lua:9628
 msgid "behind a door"
 msgstr "在门后"
 
-#: main.lua:9524
+#: main.lua:9646
 #, lua-format
 msgid "to %s"
 msgstr "通往%s"
 
-#: main.lua:9540 main.lua:14405
+#: main.lua:9662 main.lua:14527
 msgid "knocked out"
 msgstr "已被击倒"
 
-#: main.lua:9545
+#: main.lua:9667
 msgid "opened"
 msgstr "已打开"
 
-#: main.lua:9547
+#: main.lua:9669
 msgid "purple"
 msgstr "紫色"
 
-#: main.lua:9549
+#: main.lua:9671
 #, lua-format
 msgid "%s%s %d of %d: %s%s, %d%s"
 msgstr "%s%s，%d/%d：%s%s，距离 %d%s"
 
-#: main.lua:9576
+#: main.lua:9698
 #, lua-format
 msgid ", %d opened"
 msgstr "，%d 个已打开"
 
-#: main.lua:9578
+#: main.lua:9700
 #, lua-format
 msgid "%s, %d target%s. "
 msgid_plural "%s, %d targets%s. "
 msgstr[0] "%s，%d 个目标%s。"
 msgstr[1] "%s，%d 个目标%s。"
 
-#: main.lua:9583
+#: main.lua:9705
 msgid "No targets in any category"
 msgstr "所有类别都没有目标"
 
-#: main.lua:9634 main.lua:9639
+#: main.lua:9756 main.lua:9761
 msgid "No targets here, control left or right for categories"
 msgstr "此类别没有目标，按 Ctrl 加左或右方向键切换类别"
 
-#: main.lua:9635
+#: main.lua:9757
 #, lua-format
 msgid "%s, %d target. "
 msgid_plural "%s, %d targets. "
 msgstr[0] "%s，%d 个目标。"
 msgstr[1] "%s，%d 个目标。"
 
-#: main.lua:9692
+#: main.lua:9814
 msgid "and more"
 msgstr "还有更多"
 
-#: main.lua:9724
+#: main.lua:9846
 #, lua-format
 msgid "Walking, %s, total %d"
 msgstr "正在行走，%s，总距离 %d"
 
-#: main.lua:10092
+#: main.lua:10214
 msgid "Searching again from a bit further back"
 msgstr "从更靠后的位置重新搜索"
 
-#: main.lua:10125 main.lua:11735
+#: main.lua:10247 main.lua:11857
 msgid "direct"
 msgstr "直达"
 
-#: main.lua:10135
+#: main.lua:10257
 msgid "Through the door first"
 msgstr "先穿过这扇门"
 
-#: main.lua:10137
+#: main.lua:10259
 msgid "through the door"
 msgstr "穿过这扇门"
 
-#: main.lua:10146
+#: main.lua:10268
 msgid "The door is shut. Open it with Enter, then backspace again"
 msgstr "门关着。按回车键开门，再按退格键"
 
-#: main.lua:10162
+#: main.lua:10284
 msgid "Stuck, no way on from here. Step aside, then backspace again"
 msgstr "卡住了，从这里走不通。往旁边挪一点，再按退格键"
 
-#: main.lua:10168
+#: main.lua:10290
 msgid "No route found, search limit reached"
 msgstr "已达到搜索上限，未找到路线"
 
-#: main.lua:10180
+#: main.lua:10302
 msgid "Probably inside a building. Routing to its door"
 msgstr "目标可能在建筑内。正在规划通往入口的路线"
 
-#: main.lua:10185
+#: main.lua:10307
 msgid "Not reachable, no route found"
 msgstr "无法到达，未找到路线"
 
-#: main.lua:10188
+#: main.lua:10310
 msgid "No route found"
 msgstr "未找到路线"
 
-#: main.lua:10264
+#: main.lua:10386
 #, lua-format
 msgid "%s is in the way"
 msgstr "%s挡住了路"
 
-#: main.lua:10264 main.lua:13420 main.lua:13427
+#: main.lua:10386 main.lua:13542 main.lua:13549
 msgid "Someone"
 msgstr "有人"
 
-#: main.lua:10294
+#: main.lua:10416
 msgid "downstairs"
 msgstr "在楼下"
 
-#: main.lua:10295
+#: main.lua:10417
 msgid "upstairs"
 msgstr "在楼上"
 
-#: main.lua:10300
+#: main.lua:10422
 msgid "A shut door on the way"
 msgstr "路上有一扇关着的门"
 
-#: main.lua:10301
+#: main.lua:10423
 msgid "back a bit first"
 msgstr "先往后退一点"
 
-#: main.lua:10302
+#: main.lua:10424
 msgid "to the door"
 msgstr "前往门口"
 
-#: main.lua:10302
+#: main.lua:10424
 msgid "traced route"
 msgstr "射线检测得出的路线"
 
-#: main.lua:10305
+#: main.lua:10427
 #, lua-format
 msgid "Path: %s. Total %d%s%s."
 msgstr "路线：%s。总距离 %d%s%s。"
 
-#: main.lua:10305
+#: main.lua:10427
 msgid "through a door"
 msgstr "穿过一扇门"
 
-#: main.lua:11088
+#: main.lua:11210
 #, lua-format
 msgid "Entrance not reached, %d person is standing there"
 msgid_plural "Entrance not reached, %d people are standing there"
 msgstr[0] "未到达入口，有 %d 人站在那里"
 msgstr[1] "未到达入口，有 %d 人站在那里"
 
-#: main.lua:11090
+#: main.lua:11212
 msgid "Entrance not reached"
 msgstr "未到达入口"
 
-#: main.lua:11668
+#: main.lua:11790
 msgid "Searching the whole area"
 msgstr "正在搜索整个区域"
 
-#: main.lua:11682 main.lua:11686
+#: main.lua:11804 main.lua:11808
 msgid "Still routing"
 msgstr "仍在规划路线"
 
-#: main.lua:11714
+#: main.lua:11836
 msgid "close by"
 msgstr "就在附近"
 
-#: main.lua:11716
+#: main.lua:11838
 msgid "Right here"
 msgstr "就在这里"
 
-#: main.lua:11738
+#: main.lua:11860
 #, lua-format
 msgid "Path: straight ahead, %d"
 msgstr "路线：直走，距离 %d"
 
-#: main.lua:11997 main.lua:12577
+#: main.lua:12119 main.lua:12699
 msgid "Targets changed, none here"
 msgstr "目标已变化，此类别现在没有目标"
 
-#: main.lua:11998 main.lua:12578
+#: main.lua:12120 main.lua:12700
 #, lua-format
 msgid "Targets changed. %s, %d target. "
 msgid_plural "Targets changed. %s, %d targets. "
 msgstr[0] "目标已变化。%s，%d 个目标。"
 msgstr[1] "目标已变化。%s，%d 个目标。"
 
-#: main.lua:12002
+#: main.lua:12124
 msgid "No target selected. Home and end pick a category, page up and down a target."
 msgstr "尚未选择目标。按 Home 或 End 键选择类别，按 Page Up 或 Page Down 键选择目标。"
 
-#: main.lua:12010
+#: main.lua:12132
 msgid "same level"
 msgstr "同一高度"
 
-#: main.lua:12013
+#: main.lua:12135
 #, lua-format
 msgid "%s %d of %d, %s, %d, %s. "
 msgstr "%s，%d/%d，%s，距离 %d，%s。"
 
-#: main.lua:12017
+#: main.lua:12139
 #, lua-format
 msgid "Path: %s. Total %d."
 msgstr "路线：%s。总距离 %d。"
 
-#: main.lua:12019
+#: main.lua:12141
 msgid "Routing."
 msgstr "正在规划路线。"
 
-#: main.lua:12369 main.lua:13406
+#: main.lua:12491 main.lua:13528
 msgid "That side can't be reached, trying another side"
 msgstr "这一侧无法到达，正在尝试另一侧"
 
-#: main.lua:12369
+#: main.lua:12491
 msgid "Not in reach here, trying another side"
 msgstr "从这里够不到，正在尝试另一侧"
 
-#: main.lua:12375
+#: main.lua:12497
 #, lua-format
 msgid "%s is not within reach"
 msgstr "够不到%s"
 
-#: main.lua:12375
+#: main.lua:12497
 msgid "Not within reach"
 msgstr "够不到目标"
 
-#: main.lua:12399
+#: main.lua:12521
 msgid "That side can't be reached"
 msgstr "这一侧无法到达"
 
-#: main.lua:12456
+#: main.lua:12578
 msgid "Opening the door"
 msgstr "正在开门"
 
-#: main.lua:12491
+#: main.lua:12613
 msgid "The door doesn't open. Press Enter yourself, then backspace again"
 msgstr "门没打开。请手动按回车键，再按退格键"
 
-#: main.lua:12551
+#: main.lua:12673
 msgid "same route as before"
 msgstr "沿用上一次的路线"
 
-#: main.lua:12564
+#: main.lua:12686
 msgid "Guide stopped"
 msgstr "已关闭引导"
 
-#: main.lua:12566 main.lua:12571 main.lua:12820
+#: main.lua:12688 main.lua:12693 main.lua:12942
 msgid "Walk stopped"
 msgstr "已停止行走"
 
-#: main.lua:12567
+#: main.lua:12689
 msgid "Routing cancelled"
 msgstr "已取消路线规划"
 
-#: main.lua:12574
+#: main.lua:12696
 msgid "Scene running, try again after"
 msgstr "正在播放剧情，请等剧情结束后再试"
 
-#: main.lua:12582
+#: main.lua:12704
 msgid "No target selected"
 msgstr "尚未选择目标"
 
-#: main.lua:12623
+#: main.lua:12745
 #, lua-format
 msgid "Leaving the building first. Routing to its door, %d"
 msgstr "先离开建筑。正在规划通往出口的路线，距离 %d"
 
-#: main.lua:12644
+#: main.lua:12766
 #, lua-format
 msgid "%s is inside a building. Routing to its door, %d"
 msgstr "%s在建筑内。正在规划通往入口的路线，距离 %d"
 
-#: main.lua:12655
+#: main.lua:12777
 msgid "Not reachable from here. Press again to try anyway"
 msgstr "从这里无法到达。再按一次可强制尝试"
 
-#: main.lua:12661
+#: main.lua:12783
 msgid "navmesh path"
 msgstr "导航网格路线"
 
-#: main.lua:12665
+#: main.lua:12787
 #, lua-format
 msgid "Routing to %s, %d"
 msgstr "正在规划前往%s的路线，距离 %d"
 
-#: main.lua:12692
+#: main.lua:12814
 #, lua-format
 msgid "Guiding, %s, total %d"
 msgstr "正在引导，%s，总距离 %d"
 
-#: main.lua:12740 main.lua:12762 main.lua:12935 main.lua:13101 main.lua:13152 main.lua:13158
-#: main.lua:13165 main.lua:13279 main.lua:13285
+#: main.lua:12862 main.lua:12884 main.lua:13057 main.lua:13223 main.lua:13274 main.lua:13280
+#: main.lua:13287 main.lua:13401 main.lua:13407
 msgid "Arrived"
 msgstr "已到达"
 
-#: main.lua:12772
+#: main.lua:12894
 msgid "Off the route, routing again"
 msgstr "已偏离路线，重新规划"
 
-#: main.lua:12863
+#: main.lua:12985
 msgid "Trying another way"
 msgstr "正在尝试另一条路"
 
-#: main.lua:12863 main.lua:13289
+#: main.lua:12985 main.lua:13411
 msgid "Rerouting"
 msgstr "正在重新规划路线"
 
-#: main.lua:12866
+#: main.lua:12988
 msgid "Walk interrupted, backspace to resume"
 msgstr "行走已中断，按退格键继续"
 
-#: main.lua:12984 main.lua:13141
+#: main.lua:13106 main.lua:13263
 #, lua-format
 msgid "Still shut. %s, then backspace again"
 msgstr "门仍关着。%s，再按退格键"
 
-#: main.lua:12984 main.lua:13120 main.lua:13141
+#: main.lua:13106 main.lua:13242 main.lua:13263
 msgid "press Enter"
 msgstr "按回车键"
 
-#: main.lua:12985 main.lua:13143
+#: main.lua:13107 main.lua:13265
 msgid "then backspace again"
 msgstr "然后再按退格键"
 
-#: main.lua:13007
+#: main.lua:13129
 msgid "At the door. Open it, then backspace again"
 msgstr "已到门口。开门后再按退格键"
 
-#: main.lua:13008
+#: main.lua:13130
 msgid "At the exit, no way through"
 msgstr "已到出口，无法通过"
 
-#: main.lua:13063
+#: main.lua:13185
 msgid "Walk cancelled"
 msgstr "已取消行走"
 
-#: main.lua:13120
+#: main.lua:13242
 #, lua-format
 msgid "Still shut. %s"
 msgstr "门仍关着。%s"
 
-#: main.lua:13172
+#: main.lua:13294
 msgid "Walk ended, went through a door"
 msgstr "已穿过门，行走结束"
 
-#: main.lua:13195
+#: main.lua:13317
 msgid "Walk interrupted"
 msgstr "行走已中断"
 
-#: main.lua:13215
+#: main.lua:13337
 #, lua-format
 msgid "Waiting for %s"
 msgstr "正在等待%s让开"
 
-#: main.lua:13215
+#: main.lua:13337
 msgid "Waiting for someone to walk on"
 msgstr "正在等待挡路的人走开"
 
-#: main.lua:13294
+#: main.lua:13416
 #, lua-format
 msgid "Can't reach, closest %d"
 msgstr "无法到达，最近距离 %d"
 
-#: main.lua:13388
+#: main.lua:13510
 msgid "someone else"
 msgstr "其他人"
 
-#: main.lua:13407
+#: main.lua:13529
 #, lua-format
 msgid "Here Enter goes to %s, trying another side"
 msgstr "在这里按回车键会与%s互动，正在尝试另一侧"
 
-#: main.lua:13407
+#: main.lua:13529
 msgid "No prompt here, trying another side"
 msgstr "此处没有交互提示，正在尝试另一侧"
 
-#: main.lua:13421 main.lua:13428
+#: main.lua:13543 main.lua:13550
 msgid "That side can't be reached, and no other side found"
 msgstr "这一侧无法到达，也找不到其他可到达的位置"
 
-#: main.lua:13422
+#: main.lua:13544
 #, lua-format
 msgid "Here Enter goes to %s, and no other side found"
 msgstr "在这里按回车键会与%s互动，也找不到其他可用的位置"
 
-#: main.lua:13423
+#: main.lua:13545
 msgid "No prompt here, and no other side found"
 msgstr "此处没有交互提示，也找不到其他可用的位置"
 
-#: main.lua:13429
+#: main.lua:13551
 #, lua-format
 msgid "Here Enter goes to %s, not to the item"
 msgstr "在这里按回车键会与%s互动，无法拾取道具"
 
-#: main.lua:13429
+#: main.lua:13551
 msgid "No prompt at this item"
 msgstr "这个道具没有交互提示"
 
-#: main.lua:14156
+#: main.lua:14278
 msgid "Hold Backspace to skip"
 msgstr "长按退格键跳过"
 
-#: main.lua:14276
+#: main.lua:14398
 #, lua-format
 msgid "Travel banter: %s"
 msgstr "队伍对话：%s"
 
-#: main.lua:14295
+#: main.lua:14417
 #, lua-format
 msgid "Travel banter available, press %s"
 msgstr "可以进行队伍对话，按%s键"
 
-#: main.lua:14377 main.lua:14426
+#: main.lua:14499 main.lua:14548
 msgid "Save point"
 msgstr "存档点"
 
-#: main.lua:14399
+#: main.lua:14521
 msgid "Talk"
 msgstr "交谈"
 
-#: main.lua:14600
+#: main.lua:14722
 #, lua-format
 msgid "action %s"
 msgstr "指令 %s"
 
-#: main.lua:14668 main.lua:14700
+#: main.lua:14790 main.lua:14822
 msgid "done"
 msgstr "已完成"
 
-#: main.lua:14668 main.lua:14701
+#: main.lua:14790 main.lua:14823
 msgid "not possible"
 msgstr "无法执行"
 
-#: main.lua:14702
+#: main.lua:14824
 msgid "unavailable"
 msgstr "不可用"
 
-#: main.lua:14768
+#: main.lua:14890
 #, lua-format
 msgid "New: %s"
 msgstr "新增：%s"
 
-#: main.lua:14838
+#: main.lua:14960
 msgid "stolen"
 msgstr "已偷取"
 
-#: main.lua:14838
+#: main.lua:14960
 msgid "bought"
 msgstr "已购买"
 
-#: main.lua:14851
+#: main.lua:14973
 msgid "strength"
 msgstr "强度"
 
-#: main.lua:15048 main.lua:15049
+#: main.lua:15170 main.lua:15171
 msgid "save point"
 msgstr "存档点"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "hidden item"
 msgstr "隐藏道具"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "objective"
 msgstr "目标"
 
-#: main.lua:15048
+#: main.lua:15170
 msgid "side story"
 msgstr "支线故事"
 
-#: main.lua:15049
+#: main.lua:15171
 msgid "exit toward objective"
 msgstr "通往目标的出口"
 
-#: main.lua:15049
+#: main.lua:15171
 msgid "traveler to recruit"
 msgstr "可招募的旅人"
 
-#: main.lua:15181
+#: main.lua:15303
 #, lua-format
 msgid "Marker gone: %s"
 msgstr "标记已消失：%s"
 
-#: main.lua:15220
+#: main.lua:15342
 #, lua-format
 msgid "New marker: %s, %s, %d"
 msgstr "新标记：%s，%s，距离 %d"
 
-#: main.lua:15377
+#: main.lua:15499
 #, lua-format
 msgid "marker type %d"
 msgstr "标记类型 %d"
 
-#: main.lua:15385
+#: main.lua:15507
 #, lua-format
 msgid "%s, collected"
 msgstr "%s，已收集"
 
-#: main.lua:15397
+#: main.lua:15519
 #, lua-format
 msgid "%s, to %s"
 msgstr "%s，通往%s"
 
-#: main.lua:15401
+#: main.lua:15523
 #, lua-format
 msgid "%s place"
 msgstr "%s的位置"
 
-#: main.lua:15443
+#: main.lua:15565
 msgid "boss fight"
 msgstr "首领战"
 
-#: main.lua:15445
+#: main.lua:15567
 msgid "object to examine"
 msgstr "可调查的物体"
 
-#: main.lua:15741
+#: main.lua:15863
 msgid "Radar off"
 msgstr "雷达已关闭"
 
-#: main.lua:15741
+#: main.lua:15863
 msgid "Radar on"
 msgstr "雷达已开启"
 

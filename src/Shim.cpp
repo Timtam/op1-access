@@ -871,6 +871,22 @@ int l_audio_set_occlusion(lua_State* L) {
     SA_SetOcclusion((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3));
     return 0;
 }
+// AudioSetEcho(i, dirX, dirY, delayMs, gain, cutoffHz): a wall's echo (SA_SetEcho)
+int l_audio_set_echo(lua_State* L) {
+    SA_SetEcho((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3),
+               (float)arg_num(L, 4), (float)arg_num(L, 5), (float)arg_num(L, 6));
+    return 0;
+}
+// AudioEchoCount() -> how many echo directions the shim renders
+int l_audio_echo_count(lua_State* L) {
+    lua_pushinteger(L, SA_EchoCount());
+    return 1;
+}
+// AudioSetRoomTilt(tilt): more of the tail from the walls' side (SA_SetRoomTilt)
+int l_audio_set_room_tilt(lua_State* L) {
+    SA_SetRoomTilt((float)arg_num(L, 1));
+    return 0;
+}
 int l_audio_load_cue(lua_State* L) {
     lua_pushboolean(L, SA_LoadCue((int)arg_int(L, 1), arg_str(L, 2)));
     return 1;
@@ -1527,8 +1543,9 @@ int l_objarray_setup(lua_State* L) {
 }
 
 // TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan) -> ok, hit, distance, meshCmp, meshNum,
-// actorCmp, actorNum: Trace on a channel, plus what it hit -- the static mesh's FName and
-// the actor's (nil when unknown: not a static mesh, the object array not found).
+// actorCmp, actorNum, nx, ny, nz: Trace on a channel, plus what it hit -- the static mesh's
+// FName and the actor's (nil when unknown: not a static mesh, the object array not found)
+// -- and the surface's normal there (OutHit.ImpactNormal @0x30).
 int l_trace_hit(lua_State* L) {
     const uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
     float v[6];
@@ -1557,11 +1574,14 @@ int l_trace_hit(lua_State* L) {
     unsigned char wa[8], wc[8];                           // OutHit.Actor, OutHit.Component
     memcpy(wa, b + 0x40 + 0x64, 8);
     memcpy(wc, b + 0x40 + 0x6C, 8);
+    float nrm[3];                                         // OutHit.ImpactNormal
+    memcpy(nrm, b + 0x40 + 0x30, sizeof(nrm));
     uint64_t mf = 0, af = 0;
     const uintptr_t comp = oa_weak(wc), actor = oa_weak(wa);
     push_fname(L, comp && comp_mesh_fname(comp, &mf), mf);
     push_fname(L, actor && obj_fname(actor, &af), af);
-    return 7;
+    for (int i = 0; i < 3; i++) lua_pushnumber(L, nrm[i]);
+    return 10;
 }
 
 // IsForeground() -> bool. True iff the foreground window belongs to our (the game's)
@@ -1891,6 +1911,9 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetSource",       l_audio_set_source},
     {"AudioSetReverb",       l_audio_set_reverb},
     {"AudioSetOcclusion",    l_audio_set_occlusion},
+    {"AudioSetEcho",         l_audio_set_echo},
+    {"AudioEchoCount",       l_audio_echo_count},
+    {"AudioSetRoomTilt",     l_audio_set_room_tilt},
     {"AudioLoadCue",         l_audio_load_cue},
     {"AudioPlayCue",         l_audio_play_cue},
     {"HoldKeys",             l_hold_keys},

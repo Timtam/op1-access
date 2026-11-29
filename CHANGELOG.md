@@ -15,8 +15,13 @@ turns that section into the next version and uses it as the release notes.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
   quieter: stone muffles more than wood, and two walls more than one. Fences, tables and
   hedges don't count, and an open door lets the sound through. A sound never goes silent.
-  **Shift + R** turns the muffling off and on. Both settings are kept in `settings.txt`
-  in the mod's folder, also over updates.
+  **Shift + R** turns the muffling off and on.
+- You hear the walls around you by their echoes. Every radar sound echoes off the walls
+  near you at head height, each echo from its wall's direction: a wall right beside you
+  answers within a few thousandths of a second, a far one later and softer. Stone
+  echoes clearly, wood less, hedges hardly. The reverb's tail leans to the side with the
+  walls. **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept
+  in `settings.txt` in the mod's folder, also over updates.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.
