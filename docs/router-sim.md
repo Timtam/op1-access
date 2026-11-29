@@ -57,3 +57,27 @@ Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den ex
   battles. The area box comes from the level's own extent, not from the field objects.
 - The router is cut from `main.lua` at the same markers as the mock router tests; when
   one moves, `route.lua` names it.
+
+## The radar's room at a spot
+
+The same collision answers the radar's echo ring and room model (`main.lua`, "The room and
+the walls"): what the mod measures at a spot and the reverb it makes of it, for tuning by
+numbers instead of by walking there.
+
+    build\shim\lua.exe scripts\router-sim\ring.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\T_River_L_C.lua hall 0,0 -1000,0
+
+- The context is `out` (a town, a field), `house`, `cave` (the game's reverb flag) or
+  `hall` (a level of `M.ROOM_HALLS`; `RING_LEVEL` names it).
+- The world files carry no mesh names: every wall is "unknown" unless `RING_MAT=stone`
+  (or `wall`, `wood`, `light`) says what it is. `RING_FLOOR` sets the floor's footstep
+  material (default stone), `RING_HIGHPER=0` leaves the high ring out.
+- Per spot it prints the ring's free distances, its bounds (channel 1 in enclosed
+  contexts), the room's shape with the high ring, and the room: area, width, the assumed
+  height, the decay of lows, mids and highs, pre-delay, size and level.
+
+Example, the cathedral's nave in Heiligenbrück (2026-11-29, `RING_MAT=stone`):
+
+    at (0,0) floor 100: ... room hall: 788 m2, 16.1 m wide, 15.4 m high -> 7.03/4.88/2.30 s
+    (as outdoors, before the hall: 796 m2 ... -> 1.69/1.52/1.12 s; without the high ring a
+    3.5 m wide corridor between the pews)
