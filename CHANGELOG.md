@@ -15,13 +15,18 @@ turns that section into the next version and uses it as the release notes.
   as the game's own cave reverb, a tunnel less; outdoors streets and alleys answer, open
   fields hardly. Pews and furniture don't make a room small: a second ring of rays above
   your head measures it past them. The cathedrals (such as Heiligenbrück's) and palaces,
-  which the game builds as levels of their own, ring as halls. The tail comes from all
-  around you, more from where the walls are. By a house's door the street and the house
-  blend, and through an open door the room inside rings out. **R** sets how much reverb
-  you hear: off, quiet, normal, strong.
+  which the game builds as levels of their own, ring as halls, as high as their walls and
+  pillars stand. Outdoors the house fronts count by their height: a street between tall
+  houses rings, one between garden walls hardly. The floor counts as far as it reaches,
+  measured all round you, so a carpet runner down a stone nave counts by its share.
+  Curtains, banners, upholstery and full bookshelves swallow sound. The tail comes from
+  all around you, more from where the walls are. By a house's door the street and the
+  house blend, and through an open door the room inside rings out. **R** sets how much
+  reverb you hear: off, quiet, normal, strong.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
-  quieter: stone muffles more than wood, and two walls more than one. Fences, tables and
-  hedges don't count, and an open door lets the sound through. A sound never goes silent.
+  quieter: stone muffles more than wood, and two walls more than one; a curtain hardly.
+  Fences, tables and hedges don't count, and an open door lets the sound through. A sound
+  never goes silent.
   **Shift + R** turns the muffling off and on.
 - Sounds come round corners. When a wall hides a sound and there is a way round it
   nearby, past the wall's end or through an opening, the sound also comes from there:

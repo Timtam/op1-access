@@ -90,15 +90,21 @@ local function setup(opts)
             local hit, d = trace(sx, sy, sz, ex, ey, ez, ch)
             return true, hit, d
         end,
-        TraceHit = function(ctx, sx, sy, sz, ex, ey, ez, ch)
+        TraceHit = function(ctx, sx, sy, sz, ex, ey, ez, ch, bounds)
             traces = traces + 1
             local hit, d, b, n = trace(sx, sy, sz, ex, ey, ez, ch)
             if not hit then return true, false, 0 end
             local mc, mn = fname(b.mesh or "SM_Thing")
             local ac, an = fname(b.actor or "StaticMeshActor_1")
-            return true, true, d, mc, mn, ac, an, n[1], n[2], n[3]
+            local pc, pn
+            if b.phys then pc, pn = fname(b.phys) end
+            if not bounds then return true, true, d, mc, mn, ac, an, n[1], n[2], n[3], pc, pn end
+            -- the drawn bounds: the box's own, or b.top over its collision (the levels' meshes
+            -- collide lower than they are drawn)
+            return true, true, d, mc, mn, ac, an, n[1], n[2], n[3], pc, pn,
+                b[5], b.top or b[6], (b[2] - b[1]) / 2, (b[4] - b[3]) / 2
         end,
-        ObjArraySetup = function() return 0x7FF600001000 end,
+        ObjArraySetup = function() return 0x7FF600001000, true, not opts.nobounds end,
         AudioSetEcho = function(i, dx, dy, dz, delay, gain, fc) echoes[i] = { dx = dx, dy = dy, dz = dz, delay = delay, gain = gain, fc = fc } end,
         AudioEchoCount = function() return 16 end,
         AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
@@ -773,6 +779,111 @@ test("the high ring: not in a house (its walls end below it, the street's walls 
     WORLD = w
     local hut = measure(T, true, false, "wood")
     assert(hut.area < 30 and hut.rtM < 0.9, string.format("the hut stays a hut: %.0f m2, %.2f s", hut.area, hut.rtM))
+end)
+
+test("materials refined: curtains, banners, upholstery, bookshelves, pews, arches", function()
+    local M = setup().M
+    local cases = {
+        { "ObpMD_Curtain_Plain_Castle_A2_1", nil, "cloth" },
+        { "ObjMD_Daiseido_Flag_E", nil, "cloth" },
+        { "ObjMD_Chair_F_Sofa", nil, "cloth" },
+        { "ObjMD_Bookshelf_A", nil, "books" },
+        { "ObpMD_Co_Bench_A_4_1", nil, "wood" },
+        { "ObjMD_Daiseido_Arch", nil, "stone" },
+        { "MbdMD_Plain_add_Window_1F_A", nil, "wall" },   -- (a wall with a window: no pane)
+    }
+    for _, c in ipairs(cases) do
+        local m = M.occ_classify(c[1], c[2])
+        assert(m == c[3], c[1] .. " -> " .. m)
+    end
+    local g1, f1 = M.occ_effect(1, "cloth")
+    local g2, f2 = M.occ_effect(1, "stone")
+    assert(g1 > g2 and f1 > f2, "a curtain muffles less than stone")
+    local _, ec = M.echo_tap(300, 1, "cloth", 1)
+    local _, es = M.echo_tap(300, 1, "stone", 1)
+    assert(ec < es / 3, "a curtain hardly echoes")
+end)
+
+-- a hall measured: walls and pillars that collide up to 5 m but are drawn 14 m high, pews
+local function nave(top)
+    local w = room_walls(-1200, 1200, -700, 700, 500, "ObjMD_Daiseido_Wall_B")
+    for _, b in ipairs(w) do b.top = top end
+    for _, x in ipairs({ -900, -300, 300, 900 }) do
+        w[#w + 1] = { x - 50, x + 50, 400, 500, 0, 500, mesh = "ObjMD_Daiseido_Pillar_A", top = top }
+        w[#w + 1] = { x - 50, x + 50, -500, -400, 0, 500, mesh = "ObjMD_Daiseido_Pillar_A", top = top }
+    end
+    w[#w + 1] = { -1000, 1000, 150, 200, 0, 170, mesh = "ObpMD_Co_Bench_A" }
+    w[#w + 1] = { -1000, 1000, -200, -150, 0, 170, mesh = "ObpMD_Co_Bench_A" }
+    return w
+end
+local function in_hall(T, name, floor)
+    local M = T.M
+    M.env.inhouse = false
+    M.env.lv = { id = 64, kind = 0, name = name or "T_River_L_C" }
+    M.echo.floor = floor or "stone"
+    M.room_now = nil
+    for _ = 1, 30 do ring(T) end
+    return M.room_now
+end
+
+test("a hall's height measured from its walls' and pillars' drawn tops, not its collision", function()
+    local T = setup()
+    WORLD = nave(1400)
+    local h = in_hall(T)
+    print(string.format("  measured %.1f m (%d walls) -> %.1f m high (estimate %.1f), %.2f/%.2f/%.2f s",
+        h.Hm or -1, h.Hn or 0, h.H, h.Hest or -1, h.rtL, h.rtM, h.rtH))
+    assert(h.Hm and math.abs(h.Hm - 14) < 0.5, "the drawn tops: 14 m, not the 5 m collision")
+    assert(math.abs(h.H - 14) < 0.5, "the nave as high as its pillars")
+    local T2 = setup({ nobounds = true })   -- (the same without bounds from the shim: the estimate)
+    local est = in_hall(T2)
+    assert(est.Hm == nil and math.abs(est.H - est.Hest) < 0.1 * est.Hest, "no bounds: the estimate, as before")
+    -- a nave twice as high rings longer
+    local T3 = setup()
+    WORLD = nave(2800)
+    local hi = in_hall(T3)
+    assert(hi.H > 27 and hi.rtM > h.rtM * 1.2, string.format("28 m high: %.2f s against %.2f s", hi.rtM, h.rtM))
+    -- a low proxy mesh (drawn 3 m) doesn't make the nave a cellar: at least 0.6 x the estimate
+    local T4 = setup()
+    WORLD = nave(300)
+    local px = in_hall(T4)
+    assert(px.H >= 0.6 * px.Hest * 0.95, "a proxy's low top: kept at 0.6 x the estimate")
+end)
+
+test("outdoors: tall facades ring, garden walls of the same plan hardly", function()
+    local function street(top)
+        local T = setup()
+        WORLD = { { -4000, 4000, -420, -400, 0, top, mesh = "Stone_Wall" }, { -4000, 4000, 400, 420, 0, top, mesh = "Stone_Wall" } }
+        T.M.env.inhouse = false
+        T.M.env.lv = { id = 40, kind = 0 }
+        T.M.echo.floor = "stone"
+        T.M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return T.M.room_now
+    end
+    local tall, low = street(1000), street(200)
+    print(string.format("  facades 10 m: %.2f s (closed %.2f -> %.2f); garden walls 2 m: %.2f s (closed %.2f -> %.2f)",
+        tall.rtM, tall.closed, tall.closed_eff, low.rtM, low.closed, low.closed_eff))
+    assert(tall.rtM > low.rtM * 1.5, "the facades ring longer")
+    assert(low.closed_eff < 0.3 * low.closed, "a 2 m wall hides little sky")
+end)
+
+test("the floor measured round the room: a rug counts by its share", function()
+    local function room(floor)
+        local T = setup()
+        local w = room_walls(-400, 400, -300, 300, 400, "Wood_Wall")
+        for _, b in ipairs(floor) do w[#w + 1] = b end
+        WORLD = w
+        local r = measure(T, true, false, "stone")
+        return r, T.M
+    end
+    local stone = room({ { -400, 400, -300, 300, -20, 0, phys = "FootStep_Stone", mesh = "Floor" } })
+    local half = room({ { -400, 0, -300, 300, -20, 0, phys = "FootStep_Stone", mesh = "Floor" },
+                        { 0, 400, -300, 300, -20, 0, phys = "FootStep_Carpet", mesh = "Floor" } })
+    local carpet, Mc = room({ { -400, 400, -300, 300, -20, 0, phys = "FootStep_Carpet", mesh = "Floor" } })
+    print(string.format("  stone %.2f s, half carpet %.2f s, carpet %.2f s (%s)", stone.rtM, half.rtM, carpet.rtM,
+        Mc.floor_mix_str(Mc.echo)))
+    assert(stone.rtM > half.rtM and half.rtM > carpet.rtM, "the more carpet, the shorter")
+    assert(Mc.floor_mix_str(Mc.echo):find("carpet 100%", 1, true), "all carpet")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

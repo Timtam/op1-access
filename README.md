@@ -239,8 +239,12 @@ game's gamepad options stays the game's.
   a narrow tunnel less; outdoors an alley or a street answers, an open field hardly.
   Pews, cupboards and stalls don't make a room small: a second ring of rays above your
   head measures it past them. The great halls the game builds as levels of their own,
-  the cathedrals (such as Heiligenbrück's) and palaces, ring as halls. The tail comes
-  from all around you, more from where the walls are. By a house's door street and house
+  the cathedrals (such as Heiligenbrück's) and palaces, ring as halls, as high as their
+  walls and pillars stand. Outdoors the house fronts count by their height: a street
+  between tall houses rings, one between garden walls hardly. The floor counts as far as
+  it reaches, measured all round you: a carpet runner down a stone nave by its share.
+  Curtains, banners, upholstery and full bookshelves swallow sound. The tail comes from
+  all around you, more from where the walls are. By a house's door street and house
   blend: from the doorway you hear the room inside ring out, more with the door open.
   **R** sets how much reverb you hear: off, quiet, normal, strong.
 - **You hear the walls around you by their echoes**, as blind people hear walls by

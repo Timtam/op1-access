@@ -1562,16 +1562,44 @@ static void push_fname(lua_State* L, bool ok, uint64_t f) {
 static void* g_gs_cdo = nullptr;    // Default__GameplayStatics
 static void* g_fn_bhr = nullptr;    // GameplayStatics:BreakHitResult
 alignas(16) static unsigned char g_bhr_buf[0x120];
+// THE WALL'S HEIGHT (2026-11-29): the levels' collision ends low (the cathedral's pillars
+// collide up to 5 m, their meshes stand 12-14 m: made for a camera above), so a ray can't
+// measure a room's height -- but the mesh it hit can: KismetSystemLibrary.
+// GetComponentBounds(Component) -> Origin, BoxExtent, SphereRadius, the component's world
+// bounds as drawn (object dump: Component @0, Origin @0x08, BoxExtent @0x14, SphereRadius
+// @0x20), through the same CDO and ProcessEvent as the traces.
+static void* g_fn_gcb = nullptr;    // KismetSystemLibrary:GetComponentBounds
+alignas(16) static unsigned char g_gcb_buf[0x40];
+// ObjArraySetup(smcClass [, gameplayStaticsCDO, fnBreakHitResult, fnGetComponentBounds])
 int l_objarray_setup(lua_State* L) {
     const uintptr_t smc = static_cast<uintptr_t>(arg_int(L, 1));
     const uintptr_t gs  = static_cast<uintptr_t>(arg_int(L, 2, 0));
     const uintptr_t bhr = static_cast<uintptr_t>(arg_int(L, 3, 0));
+    const uintptr_t gcb = static_cast<uintptr_t>(arg_int(L, 4, 0));
     if (!g_oa && g_tr_ksl && smc > 0x10000) g_oa = oa_scan(reinterpret_cast<uintptr_t>(g_tr_ksl), smc);
     if (smc > 0x10000) g_smc_class = smc;
     if (gs > 0x10000 && bhr > 0x10000) { g_gs_cdo = reinterpret_cast<void*>(gs); g_fn_bhr = reinterpret_cast<void*>(bhr); }
+    if (gcb > 0x10000) g_fn_gcb = reinterpret_cast<void*>(gcb);
     if (g_oa) lua_pushinteger(L, static_cast<lua_Integer>(g_oa)); else lua_pushnil(L);
     lua_pushboolean(L, (g_gs_cdo && g_fn_bhr) ? 1 : 0);
-    return 2;
+    lua_pushboolean(L, g_fn_gcb ? 1 : 0);
+    return 3;
+}
+
+// a component's drawn bounds: z from-to, the half extents in x and y (false: unknown)
+static bool gcb_call(uintptr_t comp, float out[4]) {
+    if (!g_tr_pe || !g_tr_ksl || !g_fn_gcb || comp < 0x10000) return false;
+    bool ok = false;
+    __try {
+        memset(g_gcb_buf, 0, sizeof(g_gcb_buf));
+        *reinterpret_cast<uintptr_t*>(g_gcb_buf) = comp;                 // Component
+        g_tr_pe(g_tr_ksl, g_fn_gcb, g_gcb_buf);
+        const float* o = reinterpret_cast<const float*>(g_gcb_buf + 0x08);   // Origin
+        const float* e = reinterpret_cast<const float*>(g_gcb_buf + 0x14);   // BoxExtent
+        out[0] = o[2] - e[2]; out[1] = o[2] + e[2]; out[2] = e[0]; out[3] = e[1];
+        ok = e[2] >= 0.0f && e[2] < 1.0e6f && out[1] == out[1];
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    return ok;
 }
 
 // The hit's actor, component and physical material by BreakHitResult (0 each when unknown).
@@ -1594,16 +1622,18 @@ static bool bhr_call(const unsigned char* hit, uintptr_t* actor, uintptr_t* comp
 // the last hit's raw data, for the log (TraceHitDebug)
 static char g_hit_dbg[256] = "";
 
-// TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan) -> ok, hit, distance, meshCmp, meshNum,
-// actorCmp, actorNum, nx, ny, nz, physCmp, physNum: Trace on a channel, plus what it hit --
-// the static mesh's FName, the actor's and the physical material's ("FootStep_Stone" on
-// the ground; nil when unknown) -- and the surface's normal there (OutHit.ImpactNormal
-// @0x30).
+// TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan [, bounds]) -> ok, hit, distance, meshCmp,
+// meshNum, actorCmp, actorNum, nx, ny, nz, physCmp, physNum [, bottomZ, topZ, halfX,
+// halfY]: Trace on a channel, plus what it hit -- the static mesh's FName, the actor's and
+// the physical material's ("FootStep_Stone" on the ground; nil when unknown) -- and the
+// surface's normal there (OutHit.ImpactNormal @0x30). With bounds: the hit component's
+// drawn bounds as well (z from-to, half extents; nil when unknown).
 int l_trace_hit(lua_State* L) {
     const uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
     float v[6];
     for (int i = 0; i < 6; i++) v[i] = static_cast<float>(arg_num(L, 2 + i));
     const int chan = static_cast<int>(arg_int(L, 8));
+    const bool wantBounds = lua_toboolean(L, 9) != 0;
     void* fn = g_tr_fn[0];
     if (!g_tr_pe || !fn || ctx < 0x10000 || chan < 0) {
         lua_pushboolean(L, 0);
@@ -1655,7 +1685,14 @@ int l_trace_hit(lua_State* L) {
     push_fname(L, okA, af);
     for (int i = 0; i < 3; i++) lua_pushnumber(L, nrm[i]);
     push_fname(L, okP, pf);
-    return 12;
+    if (!wantBounds) return 12;
+    float bb[4];
+    if (comp && gcb_call(comp, bb)) {
+        for (int i = 0; i < 4; i++) lua_pushnumber(L, bb[i]);
+    } else {
+        for (int i = 0; i < 4; i++) lua_pushnil(L);
+    }
+    return 16;
 }
 
 // TraceHitDebug() -> the last TraceHit hit's raw data (weak pointers, what each way gave)
