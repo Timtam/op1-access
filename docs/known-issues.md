@@ -288,10 +288,19 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   action after the call takes its name (it came with the call, or the menu row it was
   called from). Not heard in the game yet; whether its icon really fades on its turn is
   a guess from the enemies' icons. H'aanit's beasts (BattleTameMonsterBP_C) as before.
-- **Who acts is guessed for several enemies** (0e0e5d7). An action right after your
-  own input is your character's; otherwise it is the only enemy's, or the one whose
-  turn-order icon fades (IsFade, seen once). Not tried with two or more enemies or
-  with more party members. Battle-start messages get no name.
+- **Who acts comes from the battle manager** (2026-11-30). A player's report: after a
+  skill the next enemy's attack was said as "Level Slash: Attack" (also "Defend: Attack",
+  "Thousand Spears: Attack"): the rule for what a command calls in found "Attack" in a
+  help line ("Attack a single foe ..."). Now the battle manager's ActionCharacter (+0x8B0)
+  names the actor; in the user's game (2026-11-29) it was right for all 80 actions
+  (travelers, enemies, a follower; nobody for battle-start passives). The help line counts
+  only for the row the command came from and only as names ("Feger (Schwertangriff).
+  Anspringen (...)", a follower's "Physischer Boost"), and only when the manager can't be
+  read; then the old guesses (your input, the only enemy, a fading turn-order icon).
+  **Not seen in the game:** which character the manager names for Tressa's hireling and
+  H'aanit's beast (Tressa / H'aanit, nobody, or the helper itself: all three are named by
+  the menu row, "Veteran Soldier: Swordplay"). The ACTION log line shows it:
+  "[party, action Tressa, active Tressa]".
 - **Keys 0-9** in OT's own controls were not checked; no side effect showed in about
   10 fights. Q (lower the boost) no longer reads the objective in battle.
 - **H'aanit's beasts and the capture** (new game, 2026-11-15). A called beast's attack

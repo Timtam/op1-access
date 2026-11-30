@@ -80,6 +80,17 @@ turns that section into the next version and uses it as the release notes.
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.
 
+### Battles
+
+- An enemy's action is said with the enemy's name. After one of your travelers used a
+  skill, the next enemy's attack was often said with the skill's name in front (“Level
+  Slash: Attack”, “Defend: Attack”): the mod took the enemy's “Attack” for something your
+  command had called in, because the skill's help line holds the word. Who acts now comes
+  from the battle itself; the mod guesses only when it can't read that.
+- Tressa's hired help and H'aanit's beasts are named by their row in the menu when they
+  attack (“Veteran Soldier: Swordplay”). Before, the attack had no name or an enemy's
+  (“Hoary Bear: Swordplay”).
+
 ## [0.2.0] - 2026-11-27
 
 ### Controller

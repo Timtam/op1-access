@@ -347,7 +347,8 @@ out.
 ### Battles
 
 The commands, skills and items with their costs, the targets, the boost level, who does
-what, damage and healing, breaks, knock-outs, status effects and the results with drops.
+what (also a follower, H'aanit's beast and Tressa's hired help), damage and healing,
+breaks, knock-outs, status effects and the results with drops.
 Weaknesses come in the game's own tile order, with the unknown ones in place (“weak to
 2 unknown, Dark”), so you can tell what an unknown one can still be.
 

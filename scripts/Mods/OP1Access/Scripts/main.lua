@@ -5632,6 +5632,7 @@ M.poll_battle = function()
                 end
                 bt.said = sig
                 bt.item_said = m.text   -- (the row a call came from: a follower's name)
+                bt.item_sig = sig       -- (and which row: M.act_hook takes its help line only)
                 bt.rate_line = nil
                 speak(s)
                 bt.help_at = now + 0.3
@@ -5675,6 +5676,7 @@ M.poll_battle = function()
                 speak(M.bt_addinfo(m.add), false)
             end
             local h = M.bt_help()
+            if h then bt.help_row = sig end   -- (the row this help line is for)
             if h and h ~= bt.help_said then
                 bt.help_said = h
                 speak(h, false)
@@ -5830,48 +5832,149 @@ M.dmg_hook = function(kind)
 end
 -- ACTIONS: BattleActionInfo_C:ActionInfoOpen (no params) opens the name banner; its
 -- text was set just before (SetCommandName). Hooked, every action is said -- the same
--- one twice in a row too, which the text-change poll could not tell apart. With it:
--- Who acts. The order icons' ThisTurnOutline marks the whole round (both icons showed
--- it), and only an ENEMY's icon was IsFade when it acted (2026-11-14). So: an action
--- within 4 s after our own input (command menu or target cursor) is that menu's
--- character; otherwise an enemy -- the only one, or the one whose icon fades. Before
--- the battle's first menu (passives like "Gegner studieren", "Ihr habt Euren Feind ...
--- überrascht!") no name.
+-- one twice in a row too, which the text-change poll could not tell apart.
+-- WHO ACTS: the battle manager's ActionCharacter (+0x8B0, M.bt_turn_state) as the banner
+-- opens. In the user's game (2026-11-29, 80 actions) it was the actor every time: each
+-- traveler, each enemy, a follower in her own turn (ActiveCharacter still her caller,
+-- Ophilia), nobody for the passives before the first menu ("Gegner studieren"). A player's
+-- report (2026-11-30, 0.2.0: "When using a skill in battle, the name of the skill is read
+-- out instead of the enemy attacking") had a Frost Bear's attack as "Level Slash: Attack"
+-- nine times, "Defend: Attack", "Thousand Spears: Attack": the guesses took it for
+-- something Olberic's command had called (M.bt_action_who). So the manager first, the
+-- guesses only when it can't be read: an action within 4 s after our own input (command
+-- menu or target cursor) is that menu's character; otherwise an enemy -- the only one, or
+-- the one whose icon fades (the order icons' ThisTurnOutline marks the whole round, only an
+-- ENEMY's icon was IsFade when it acted, 2026-11-14). Before the battle's first menu
+-- (passives like "Gegner studieren", "Ihr habt Euren Feind ... überrascht!") no guess.
+-- -> { kind, name, addr, active, mine } or nil (no guess). kind: "enemy", "follower",
+-- "party", "other" (a character none of the lists knows: a beast? a hireling?), "none" (the
+-- manager names nobody), "guess" (no manager; name may be nil). mine: our own command.
 M.bt_actor = function()
     local bt = M.bt
-    if not bt.menu_seen then return nil end
     -- (input_was: the last poll, <= 0.1 s ago, still saw our menu or target cursor --
     -- the action can start before the poll notices the input ended: Feuerball once
     -- came out as the enemy's)
-    if bt.menu_who and (bt.input_was or (bt.menu_closed_t and os.clock() - bt.menu_closed_t < 4)) then
-        bt.menu_closed_t, bt.input_was = nil, false
-        -- (second value: it came from our own input)
-        for _, pm in ipairs(M.bt_party()) do if pm.addr == bt.menu_who then return pm.name, true end end
-    end
-    local en = M.bt_living()   -- (a defeated one acts no more: the last one standing is it)
+    local from_menu = bt.menu_who ~= nil
+        and (bt.input_was or (bt.menu_closed_t ~= nil and os.clock() - bt.menu_closed_t < 4))
+    local function used() bt.menu_closed_t, bt.input_was = nil, false end
     local sup = M.bt_supporters()
-    local present = 0
-    for _, s in ipairs(sup) do if not s.gone then present = present + 1 end end
-    -- a follower's own turn (the battle manager, M.bt_turn_state): its name -- the one the
-    -- manager names as acting, else the one still fighting
     local ts = M.bt_turn_state()
     bt.turn_state = ts   -- (for the ACTION log line)
+    local act = ts and ts.action
+    if act then
+        local r = { addr = act, active = ts.active }
+        if act ~= 0 then
+            for _, en in ipairs(M.bt_enemies()) do
+                if en.addr == act then r.kind, r.name = "enemy", en.name; return r end
+            end
+            for _, s in ipairs(sup) do
+                if s.addr == act then r.kind, r.name = "follower", s.name; return r end
+            end
+            for _, pm in ipairs(M.bt_party()) do
+                if pm.addr == act then
+                    r.kind, r.name = "party", pm.name
+                    if from_menu and act == bt.menu_who then r.mine = true; used() end
+                    return r
+                end
+            end
+        end
+        -- (a follower's turn the lists don't show: the one still fighting)
+        if ts.sup_turn then
+            for _, s in ipairs(sup) do
+                if not s.gone then r.kind, r.name = "follower", s.name; return r end
+            end
+        end
+        r.kind = (act == 0) and "none" or "other"
+        return r
+    end
+    if not bt.menu_seen then return nil end
+    if from_menu then
+        used()
+        for _, pm in ipairs(M.bt_party()) do
+            if pm.addr == bt.menu_who then return { kind = "guess", name = pm.name, mine = true } end
+        end
+    end
+    local en = M.bt_living()   -- (a defeated one acts no more: the last one standing is it)
+    local present = 0
+    for _, s in ipairs(sup) do if not s.gone then present = present + 1 end end
+    -- a follower's own turn (the manager's flag): the one it names as active, else the one
+    -- still fighting
     if ts and ts.sup_turn then
-        for _, s in ipairs(sup) do if s.addr == ts.action or s.addr == ts.active then return s.name end end
-        for _, s in ipairs(sup) do if not s.gone then return s.name end end
-        if sup[1] then return sup[1].name end
+        for _, s in ipairs(sup) do if s.addr == ts.active then return { kind = "guess", name = s.name } end end
+        for _, s in ipairs(sup) do if not s.gone then return { kind = "guess", name = s.name } end end
+        if sup[1] then return { kind = "guess", name = sup[1].name } end
     end
     -- one enemy left is it -- not while a follower fights and no manager tells its turn
-    if #en == 1 and (ts ~= nil or present == 0) then return en[1].name end
+    if #en == 1 and (ts ~= nil or present == 0) then return { kind = "guess", name = en[1].name } end
     local names = {}
     for _, e in ipairs(en) do names[e.addr] = e.name end
     for _, s in ipairs(sup) do names[s.addr] = s.name end
     for _, ic in ipairs(M.bt_list("ActionOrderIcon_C")) do
         local a, nx, fade = M.peekp(ic, 0x288), true, false   -- Character
         pcall(function() nx, fade = ic.IsNextOrder, ic.IsFade end)
-        if a and names[a] and fade and not nx then return names[a] end
+        if a and names[a] and fade and not nx then return { kind = "guess", name = names[a] } end
     end
-    return nil
+    return { kind = "guess" }
+end
+-- The names a command's help line holds for what the command calls: a follower's row says
+-- its ability alone ("Physischer Boost", "Schwäche ausnutzen"), a beast's row its skills
+-- ("Feger (Schwertangriff). Anspringen (Stangenwaffenangriff)"). A sentence ("Attack a
+-- single foe with an equipped weapon.", "Attack random foes with a polearm 5 to 10
+-- times.") holds none -- it held the enemy's "Attack" (report 2026-11-30).
+M.help_names = function(h)
+    local out = {}
+    h = (h or ""):gsub("（", "("):gsub("）", ")"):gsub("。", ". ")
+    h = h:match("^%s*(.-)%s*$")
+    for entry in (h:gsub("%.%s+", "\n") .. "\n"):gmatch("([^\n]*)\n") do
+        local name = entry:match("^(.-)%s*%b()%.?$")
+        if name and name ~= "" then out[#out + 1] = name end
+    end
+    if #out == 0 and h ~= "" and not h:find("[%.!%?]$") then out[1] = h end
+    return out
+end
+M.help_has_name = function(h, s)
+    for _, n in ipairs(M.help_names(h)) do if n == s then return true end end
+    return false
+end
+-- Whose name goes in front of an action banner's text s -> name (or nil), mine (our own
+-- command). a: M.bt_actor(); prev: the action before (bt.prev_act: name, mine, t, help,
+-- item, actor, sup_n); now: os.clock(); sup_n, sn: the followers still fighting and the
+-- last one's name.
+M.bt_action_who = function(s, a, prev, now, sup_n, sn)
+    -- a message, not an action ("Ihr habt die Bestie gefangen!" came out as the marmot's,
+    -- 2026-11-15): no one in front
+    if s:find("[%.!%?]$") and s:find(" ") then return nil, false end
+    if not a then return nil, false end
+    if a.kind == "enemy" or a.kind == "follower" then return a.name, false end
+    -- right after our own command, what it brought into the fight acts: H'aanit's beast
+    -- ("Linde", then its "Anspringen" came out as the enemy's, 2026-11-15), Tressa's hireling
+    -- ("Veteran Soldier", then its "Swordplay" as "Hoary Bear: Swordplay" or nameless,
+    -- report 2026-11-30) -- named by the menu row it was called from
+    local recent = prev ~= nil and prev.mine and s ~= prev.name
+    local called = recent and (prev.item or prev.name) or nil
+    if a.kind == "party" then
+        if a.mine then return a.name, true end
+        -- the same traveler once more without our menu: what her command called
+        if called and now - prev.t < 4 and prev.actor == a.addr then return called, false end
+        return a.name, false
+    end
+    if a.kind == "other" or a.kind == "none" then
+        -- someone the lists don't know, or nobody, in the caller's own turn
+        if called and now - prev.t < 4 and prev.actor ~= nil and a.active == prev.actor then
+            return called, false
+        end
+        return nil, false
+    end
+    -- the guess (no manager): our own command is ours; else by the help line said for the
+    -- row the command before came from
+    if a.mine then return a.name, true end
+    if called and now - prev.t < 8 and prev.help and M.help_has_name(prev.help, s) then
+        -- (a follower: its name, not the command's -- "Rufen: Physischer Boost" for Meryls
+        -- Mutter, 2026-11-20. It came with that call: one more in the fight than then.)
+        if sup_n == 1 and sup_n > (prev.sup_n or 0) then return sn, false end
+        return called, false
+    end
+    return a.name, a.mine == true
 end
 M.act_hook = function(ctx)
     if M.trace then log("TR hook act") end
@@ -5880,46 +5983,37 @@ M.act_hook = function(ctx)
         if not s or M.placeholder(s) then return end
         M.act_hook_ok = true
         M.bt.turn_state = nil
-        local who, mine = M.bt_actor()
-        -- a message, not an action ("Ihr habt die Bestie gefangen!" came out as the
-        -- marmot's, 2026-11-15): no one in front
-        if s:find("[%.!%?]$") and s:find(" ") then who, mine = nil, false end
-        -- a called beast's own attack: H'aanit's "Linde", then "Feger" came out as the
-        -- enemy's (2026-11-15). The beast's skills are in the help line of the command
-        -- that called it ("Feger (Schwertangriff). Anspringen ..."), said just before.
         local bt = M.bt
-        local prev = bt.prev_act
-        -- (a follower: its name, not the command's -- "Rufen: Physischer Boost" for Meryls
-        -- Mutter, 2026-11-20. It came with that call: one more in the fight than then.)
+        local a = M.bt_actor()
         local sn, sup_n = nil, 0
         local oks, sup = pcall(M.bt_supporters)
         for _, sp in ipairs(oks and sup or {}) do
             if not sp.gone then sup_n = sup_n + 1; sn = sp.name end
         end
-        if prev and prev.mine and os.clock() - prev.t < 8 and prev.help and s ~= prev.name
-            and prev.help:find(s, 1, true) then
-            -- (else the menu row it was called from: "Meryls Mutter" under "Rufen", the
-            -- beast's name under H'aanit's command)
-            if sup_n == 1 and sup_n > (prev.sup_n or 0) then who = sn else who = prev.item or prev.name end
-            mine = false
-        end
-        bt.prev_act = { name = s, mine = mine == true, t = os.clock(), help = bt.help_said, sup_n = sup_n,
-            item = mine and bt.item_said or nil }
+        local now = os.clock()
+        local who, mine = M.bt_action_who(s, a, bt.prev_act, now, sup_n, sn)
+        -- (the help line counts only when it was said for the row the command came from: the
+        -- top row's "Attack a single foe ..." was still the last one said when Olberic took
+        -- Level Slash from his skills too fast for its own)
+        local help = (bt.help_row ~= nil and bt.help_row == bt.item_sig) and bt.help_said or nil
+        bt.prev_act = { name = s, mine = mine == true, t = now, help = help, sup_n = sup_n,
+            item = mine and bt.item_said or nil, actor = a and a.addr }
         M.bt.act_pending = (who and (who .. ": ") or "") .. s
         M.bt.action = s
-        -- (what the battle manager said, while a follower fights: to check its fields)
+        -- (what the battle manager said: its kind of actor, ActionCharacter, ActiveCharacter)
         local ts, extra = M.bt.turn_state, ""
-        if not ts and sup_n > 0 then ts = M.bt_turn_state() end
-        if ts and sup_n > 0 then
-            local function who_is(a)
-                if not a or a == 0 then return "-" end
-                for _, e in ipairs(M.bt_enemies()) do if e.addr == a then return e.name end end
-                for _, p in ipairs(M.bt_party()) do if p.addr == a then return p.name end end
-                for _, sp in ipairs(oks and sup or {}) do if sp.addr == a then return sp.name end end
-                return string.format("%X", a)
+        if a and a.kind ~= "guess" then
+            local function who_is(x)
+                if not x or x == 0 then return "-" end
+                for _, e in ipairs(M.bt_enemies()) do if e.addr == x then return e.name end end
+                for _, p in ipairs(M.bt_party()) do if p.addr == x then return p.name end end
+                for _, sp in ipairs(oks and sup or {}) do if sp.addr == x then return sp.name end end
+                return string.format("%X", x)
             end
-            extra = string.format(" [follower turn %s, action %s, active %s]", tostring(ts.sup_turn),
-                who_is(ts.action), who_is(ts.active))
+            extra = string.format(" [%s, action %s, active %s%s]", a.kind, who_is(a.addr), who_is(a.active),
+                (ts and ts.sup_turn) and ", follower turn" or "")
+        elseif a then
+            extra = " [guess]"
         end
         log("ACTION " .. M.bt.act_pending .. extra)
     end)
