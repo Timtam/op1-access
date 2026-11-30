@@ -8676,6 +8676,7 @@ M.ENV_ROOMS = {
     town    = { rt = 1.1,  rth = 0.65, pre = 18, size = 1.0, cut = 9000, wet = 0.9 },
     field   = { rt = 0.5,  rth = 0.3,  pre = 25, size = 1.3, cut = 8000, wet = 0.7 },
     ruins   = { rt = 1.0,  rth = 0.55, pre = 12, size = 0.9, cut = 8000, wet = 1.0 },  -- dungeons without the flag
+    manor   = { rt = 1.0,  rth = 0.6,  pre = 6,  size = 0.6, cut = 10000, wet = 1.0 }, -- (M.ROOM_MANORS, until measured)
 }
 -- the regions shade towns and fields: snow swallows the highs, the open desert is dry,
 -- rock and canyons ring longer, leaves dampen
@@ -8702,6 +8703,7 @@ M.env_room_for = function(lv, inhouse)
     local name
     if inhouse then name = "house"
     elseif not lv then name = "default"
+    elseif M.ROOM_MANORS and M.ROOM_MANORS[lv.name] then name = "manor"
     elseif lv.reverb then name = "cave"
     elseif lv.kind == 2 then name = "ruins"
     elseif lv.kind == 0 then name = "town"
@@ -9717,6 +9719,16 @@ M.room_mat = function(mat, cave) if cave and mat == "stone" then return "rock" e
 -- floor. Not here: the coliseum room, the auction room and the theater carry the game's
 -- reverb flag (a cave); a big room with barrels and bottles (T_Desert_M_B) is no hall.
 M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plain_L_C = true, T_Desert_L_B = true }
+-- MANORS (user 2026-11-30, Haus Morlock: "the reverb sounds massive, like indoors, though it
+-- is an estate"): dungeons that are one furnished mansion inside -- walls, windows,
+-- pillars and stairs of the D_Residence set, chairs, sofas, bookshelves, curtains,
+-- chandeliers, carpets. The game flags Haus Morlock with its cave reverb, so it rang as a
+-- bare cave: 15 m high (its wall pieces are drawn that high), rock, no furniture -> 3.3 s.
+-- Found in the 78 dungeon levels' files (2026-11-30, scripts/level-dump.py actors): the
+-- levels whose placed meshes are hundreds of D_Residence pieces. Inside one: a furnished
+-- room, as high as its floor suggests (a house's estimate), its ceiling wood.
+M.ROOM_MANORS = { D_Cliff_1_1 = true, D_Cliff_2_1 = true, D_Mount_2_2 = true, D_Mount_3_1_A = true,
+    D_Mount_3_1_B = true, D_Plain_2_1 = true, D_Plain_2_2 = true, D_River_3_1_B = true, D_Snow_2_2_B = true }
 -- THE CRITICAL DISTANCE ("Hallradius", user 2026-11-29). In a room the reverberant field is
 -- equally loud everywhere; only the direct sound falls with the distance. Where both are
 -- equal is the critical distance, 0.057 x sqrt(volume / decay) (Sabine): a cathedral's ~3 m
@@ -9729,7 +9741,7 @@ M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plai
 -- under 2 m: within it the direct sound stays clear (the radar is for finding things).
 -- The reverb's level (M.ENV_WET) comes on top.
 M.ROOM_CH, M.ROOM_SEND_FLAT, M.ROOM_RC_MIN, M.ROOM_RC_MAX = 0.8, 0.35, 2.0, 40.0
-M.ENV_RC = { house = 2.0, cave = 2.5, ruins = 4, town = 6, field = 13, default = 5 }   -- (the presets)
+M.ENV_RC = { house = 2.0, manor = 3, cave = 2.5, ruins = 4, town = 6, field = 13, default = 5 }   -- (the presets)
 -- OUTDOORS THE REVERB IS LOCAL (2026-11-29, user: the town sounded heavy and closed): in a
 -- room every sound sets the same reverberant field ringing, wherever it is; under the sky
 -- something two streets away hardly sets yours ringing. With the radar's 25 m and its 28
@@ -9749,9 +9761,10 @@ M.room_wet = function(rtM, size, rc)
     local direct = math.min(1, (150 / (rc * 100)) ^ ((M.RADAR_SLOPE or 6.0206) / 6.0206))
     return M.room_clamp(direct / (M.ROOM_SEND_FLAT * math.sqrt(e * M.ROOM_CH)), 0.1, 3.0)
 end
--- the context the measured room belongs to: "house", "hall", "cave" or "out"
+-- the context the measured room belongs to: "house", "manor", "hall", "cave" or "out"
 M.room_ctx = function(lv, inhouse)
     if inhouse then return "house" end
+    if lv and M.ROOM_MANORS[lv.name] then return "manor" end
     if lv and lv.reverb then return "cave" end
     if lv and M.ROOM_HALLS[lv.name] then return "hall" end
     return "out"
@@ -9837,11 +9850,13 @@ M.room_shape = function(free, mats, range, enclosed, tops, ear)
     sh.refl = refl
     return sh
 end
--- an enclosed room (Eyring); ctx = { floor = material, cave = bool, hall = bool, Hm = the
--- walls' measured height (m), floor_alpha = the floor's absorption measured (by band) }.
--- The height: estimated from the floor (a house keeps this: its walls in the levels end low);
--- a hall by its walls' and pillars' drawn height, at least 0.6 x the estimate (a low proxy
--- mesh must not make a nave a cellar); a cave by the higher of both.
+-- an enclosed room (Eyring); ctx = { floor = material, cave = bool, hall = bool, manor =
+-- bool, Hm = the walls' measured height (m), floor_alpha = the floor's absorption measured
+-- (by band) }. The height: estimated from the floor (a house keeps this: its walls in the
+-- levels end low; a manor too: its wall pieces are drawn 15 m high for the camera); a hall
+-- by its walls' and pillars' drawn height, at least 0.6 x the estimate (a low proxy mesh
+-- must not make a nave a cellar); a cave by the higher of both. A manor is furnished like a
+-- house, its ceiling wood.
 M.room_enclosed = function(sh, ctx)
     local cl = M.room_clamp
     local A = math.max(sh.area, 4)
@@ -9865,6 +9880,7 @@ M.room_enclosed = function(sh, ctx)
     end
     local ceil = cm
     if ctx.hall then ceil = (cm == "wood") and "wood" or "stone"   -- (a hall: a vault, or a wooden roof)
+    elseif ctx.manor then ceil = "wood"                            -- (a manor: panelled, beamed)
     elseif not ctx.cave and cm ~= "stone" then ceil = "wood" end   -- (a house: wooden beams)
     add(A, alpha(ceil))                                            -- the ceiling
     for m, len in pairs(sh.walls) do add(len * H, alpha(m)) end
@@ -9940,8 +9956,8 @@ M.room_update = function(E, ctx)
     end
     local Hm, Hn = M.room_height(E)
     local fa = M.floor_alpha(E)
-    local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave", hall = ctx == "hall", Hm = Hm,
-            floor_alpha = fa })
+    local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave", hall = ctx == "hall",
+            manor = ctx == "manor", Hm = Hm, floor_alpha = fa })
         or M.room_outdoor(sh, { floor = E.floor, floor_alpha = fa })
     a.Hm, a.Hn = Hm, Hn
     local key = ctx .. ":" .. tostring(lv and lv.id)

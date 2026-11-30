@@ -702,6 +702,33 @@ test("a hall level: the context by its name; a house inside it, a flagged cave s
     assert(M.room_ctx({ id = 132, kind = 0, name = "T_Sea_L_C", reverb = true }, false) == "cave", "the game's reverb flag first")
 end)
 
+test("a manor: furnished, as high as its floor suggests -- not a bare cave 15 m high", function()
+    local M = setup().M
+    local morlock = { id = 105, kind = 2, area = 6, reverb = true, name = "D_Cliff_2_1" }
+    assert(M.room_ctx(morlock, false) == "manor", "Haus Morlock: a manor, its cave flag or not")
+    assert(M.room_ctx(morlock, true) == "house", "its study rooms: a house")
+    assert(M.room_ctx({ id = 21, kind = 2, name = "D_Mount_1_1", reverb = true }, false) == "cave", "a flagged cave stays")
+    local name, p = M.env_room_for(morlock)
+    assert(name == "manor" and p.rt < 1.5, "until measured: a manor's preset, not a cave's: " .. name)
+    -- the same hall, 13 x 17 m, its walls drawn 15 m high, a carpet: as a cave and as a manor
+    local function hall(lvname)
+        local T = setup()
+        WORLD = room_walls(-650, 650, -850, 850, 1500, "ObpMD_Co_D_Residence_Wall_A2")
+        T.M.env.inhouse, T.M.env.lv = false, { id = 105, kind = 2, reverb = true, name = lvname }
+        T.M.echo.floor = "carpet"
+        T.M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return T.M.room_now
+    end
+    local cave, manor = hall("D_Cave_Test"), hall("D_Cliff_2_1")
+    print(string.format("  the hall as a cave: %.1f m high, %.2f s; as a manor: %.1f m high, %.2f s",
+        cave.H, cave.rtM, manor.H, manor.rtM))
+    assert(cave.ctx == "cave" and manor.ctx == "manor", cave.ctx .. " / " .. manor.ctx)
+    assert(cave.H >= 14, "as a cave: as high as its walls are drawn")
+    assert(manor.H < 10, "a manor: as high as its floor suggests")
+    assert(manor.rtM < 0.6 * cave.rtM and manor.rtM < 2.0, "a manor rings much shorter")
+end)
+
 test("a hall with pews: the high ring finds its walls, it rings like a cathedral", function()
     local T = setup()
     local M = T.M

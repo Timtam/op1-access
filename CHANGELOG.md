@@ -16,7 +16,9 @@ turns that section into the next version and uses it as the release notes.
   fields hardly. Pews and furniture don't make a room small: a second ring of rays above
   your head measures it past them. The cathedrals (such as Heiligenbrück's) and palaces,
   which the game builds as levels of their own, ring as halls, as high as their walls and
-  pillars stand. Outdoors the house fronts count by their height: a street between tall
+  pillars stand. The mansions you explore as dungeons (Haus Morlock and eight others)
+  sound like furnished rooms: the game gives some of them its cave reverb, and they rang
+  three seconds and more, like a bare cave 15 m high. Outdoors the house fronts count by their height: a street between tall
   houses rings, one between garden walls hardly. The floor counts as far as it reaches,
   measured all round you, so a carpet runner down a stone nave counts by its share.
   Curtains, banners, upholstery and full bookshelves swallow sound. How much of a sound
