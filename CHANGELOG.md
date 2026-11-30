@@ -74,6 +74,8 @@ turns that section into the next version and uses it as the release notes.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.
+- A save point is no person in the way. In Haus Morlock the walker said “Someone is in
+  the way” for every chest behind the door beside the save point, and nobody was there.
 
 ### Battles
 

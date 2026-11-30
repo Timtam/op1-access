@@ -12252,15 +12252,34 @@ NV.SLIDES = { 22, -22, 44, -44 }
 -- finds one the walk says who is in the way (nav_route_finish). The background check of
 -- the list leaves people out: they move.
 NV.PEOPLE_R = 70
+-- A SAVE POINT is no person (user 2026-11-30, Haus Morlock: "Jemand steht im Weg" at a door
+-- for every chest behind it, and nobody was there): its book is an NPC actor too, the only
+-- one in that dungeon, standing 2.6 m from the door. The N list and the radar left it out
+-- (M.is_save_point); the router kept away from it and named it. (Asked once per actor and
+-- its unique id: an address can hold a new actor after a level change.)
+NV.save_pts = {}
+NV.is_save_point = function(o)
+    local a, uniq = 0, nil
+    pcall(function() a = o:GetAddress() end)
+    pcall(function() uniq = o.NPCUniqID end)
+    local key = tostring(a) .. ":" .. tostring(uniq)
+    local v = NV.save_pts[key]
+    if v == nil then
+        v = M.is_save_point(o, uniq) == true
+        NV.save_pts[key] = v
+    end
+    return v
+end
 -- the people of the area (FindAllOf at most every 20 s, positions read fresh): circles
--- {x, y, z, actor}; hidden helpers are not people; the one at the target is left out
+-- {x, y, z, actor}; hidden helpers and save points are not people; the one at the target
+-- is left out
 NV.people_scan = function(px, py, pz, ox, oy)
     local out = {}
     for _, o in ipairs(M.find_all("KSFieldNPCCharacter_C", 600)) do
         local okv, hidden = false, false
         pcall(function() okv = o:IsValid() end)
         if okv then pcall(function() hidden = (o.bHidden == true) end) end
-        if okv and not hidden then
+        if okv and not hidden and not NV.is_save_point(o) then
             local x, y, z = read_actor_pos(o)
             if x and not (ox and math.sqrt((x - ox) ^ 2 + (y - oy) ^ 2) < 90) then
                 out[#out + 1] = { x = x, y = y, z = z or pz, actor = o }
