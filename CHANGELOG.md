@@ -66,6 +66,11 @@ turns that section into the next version and uses it as the release notes.
   of loading was taken for confirming a load, and the radar waited for the load.
 - Text the game styles (italics in a tale's description, for example) is no longer read
   out with its tags (“span style italic”).
+- The walker finds the way into the Secret Path on the Road to the Obsidian Parlor
+  (Primrose's chapter 2). It said “Not reachable, no route found”: the exit's trigger zone
+  is tall and set into the rock, and the walker looked for the cave's mouth only around
+  the zone's middle, high up in the rock. It now looks over the zone's whole height, at
+  the level where the game puts you when you come out, first.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.

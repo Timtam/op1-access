@@ -10808,12 +10808,13 @@ NV.solid_at = function(R, ksl, p, x, y, z)
     return false, used
 end
 -- ...and where channel 0 finds no place, the capsule's own profile may: an invisible floor
--- (the bridge's deck). From za+160 to za-240 like nav_ground; a trace that begins inside
--- something solid finds nothing. -> floor or false, traces
-NV.pawn_floor = function(R, ksl, p, x, y, za)
-    local ok, hit, oh = line_blocked(ksl, p, x, y, za + 160, x, y, za - 240, NV_TRACE)
+-- (the bridge's deck). From za+160 to za-240 like nav_ground (or from hi to lo); a trace
+-- that begins inside something solid finds nothing. -> floor or false, traces
+NV.pawn_floor = function(R, ksl, p, x, y, za, hi, lo)
+    hi, lo = hi or (za + 160), lo or (za - 240)
+    local ok, hit, oh = line_blocked(ksl, p, x, y, hi, x, y, lo, NV_TRACE)
     if not (ok and hit and oh and type(oh.Distance) == "number") or oh.Distance < 1 then return false, 1 end
-    local z = NV.stepin_floor(R, x, y, za + 160 - oh.Distance)   -- (not a person's head)
+    local z = NV.stepin_floor(R, x, y, hi - oh.Distance)   -- (not a person's head)
     local inside, u = NV.solid_at(R, ksl, p, x, y, z)
     if inside then return false, 1 + u end
     return z, 1 + u
@@ -10841,23 +10842,23 @@ NV.exit_point = function(actor, rx, ry)
     if M.fade_now then return nil end
     local p = get_player_obj()
     if not p then return nil end
-    local cx, cy, cz, ex, ey, fx, fy
+    local cx, cy, cz, ex, ey, ez, fx, fy
     pcall(function()
         local tb = actor.Trigger
         local cl, e, fv = tb:K2_GetComponentLocation(), tb:GetScaledBoxExtent(), tb:GetForwardVector()
-        cx, cy, cz, ex, ey, fx, fy = cl.X, cl.Y, cl.Z, e.X, e.Y, fv.X, fv.Y
+        cx, cy, cz, ex, ey, ez, fx, fy = cl.X, cl.Y, cl.Z, e.X, e.Y, e.Z, fv.X, fv.Y
     end)
     if not (type(cx) == "number" and type(ex) == "number" and type(fx) == "number") then return nil end
     c = { rx = rx, ry = ry }   -- (kept only once the box was read: a failed read tries again)
     NV.exit_cache[addr] = c
-    local sx, sy = rx, ry
-    pcall(function() local s = actor.SpawnPoint:K2_GetComponentLocation(); sx, sy = s.X, s.Y end)
-    local x, y, z, tried = NV.exit_pick(cx, cy, cz, ex, ey, fx, fy, sx, sy, function(qx, qy, qz)
+    local sx, sy, sz = rx, ry, nil
+    pcall(function() local s = actor.SpawnPoint:K2_GetComponentLocation(); sx, sy, sz = s.X, s.Y, s.Z end)
+    local x, y, z, tried = NV.exit_pick(cx, cy, cz, ex, ey, fx, fy, sx, sy, function(qx, qy, hi, lo)
         local ksl = NV.exit_ksl or StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         NV.exit_ksl = ksl
         if not ksl then return false end
-        return (NV.pawn_floor({ px = qx, py = qy, pz = qz, people = {} }, ksl, p, qx, qy, qz))
-    end)
+        return (NV.pawn_floor({ px = qx, py = qy, pz = (hi + lo) / 2, people = {} }, ksl, p, qx, qy, (hi + lo) / 2, hi, lo))
+    end, type(ez) == "number" and ez or nil, sz)
     c.x, c.y, c.z = x, y, z
     local nm = "?"
     pcall(function() nm = actor:GetFName():ToString() end)
@@ -10980,27 +10981,49 @@ end
 -- forward vector), the spawn point, and floor_at(x, y, z) -> floor z or false. Samples
 -- every 60 along the long middle line (40 in from the ends), nearest to the spawn's spot
 -- on the line first; the first with a floor wins. -> x, y, z (nil: none), samples tried
-NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at)
+-- (2026-11-30, a player's report: "can't find a route" to Primrose's chapter 2 dungeon. The
+-- Secret Path's exit in F_Snow_2_2 is a box 300 x 100 and 800 HIGH, set into a rock face:
+-- its middle line runs inside the rock, the cave's mouth -- where the game puts you when you
+-- come out, the SpawnPoint -- is on the ground at its foot, 400 under the box's middle. The
+-- floor was looked for only from 160 over to 240 under the middle, and only 40 inside the
+-- box's ends: no place, the actor in the rock was the goal, "Not reachable". Now the floor
+-- is looked for over the box's whole height (and 200 under it: the capsule still reaches
+-- in), the line runs 10 past the ends (the capsule's reach), and a place at the spawn's
+-- level is taken first -- under 250 from it; else the nearest one found, by the way and
+-- the height.)
+-- ez: the box's half height (nil: 200 as before), sz: the spawn's height (nil: any)
+NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     local fl = math.sqrt(fx * fx + fy * fy)
     if fl < 0.01 then return nil, nil, nil, 0 end
     fx, fy = fx / fl, fy / fl
     local ux, uy, hl = fx, fy, ex
     if ey > ex then ux, uy, hl = -fy, fx, ey end   -- the box's Y axis (its right vector)
     local s0 = (sx - cx) * ux + (sy - cy) * uy
-    local lim = math.max(0, hl - 40)
+    local lim = math.max(0, hl + 10)
     local ss = {}
     for s = -lim, lim, 60 do ss[#ss + 1] = s end
     if #ss == 0 or ss[#ss] < lim then ss[#ss + 1] = lim end
     ss[#ss + 1] = math.max(-lim, math.min(lim, s0))   -- (the spawn's own spot on the line)
     table.sort(ss, function(a, b) return math.abs(a - s0) < math.abs(b - s0) end)
-    local tried = 0
+    local hz = ez or 200
+    local hi, lo = cz + hz + 100, cz - hz - 200
+    local tried, best, bscore = 0, nil, nil
     for _, s in ipairs(ss) do
         if tried >= 80 then break end
         tried = tried + 1
         local x, y = cx + s * ux, cy + s * uy
-        local z = floor_at(x, y, cz)
-        if z then return x, y, z, tried end
+        -- (first at the spawn's own level: the Secret Path's mouth is a passage under a rock
+        -- whose top, 6 m up, a trace from the box's top found first; then the box's height)
+        local z = sz and floor_at(x, y, sz + 160, sz - 240) or nil
+        if not z then z = floor_at(x, y, hi, lo) end
+        if z then
+            local dz = sz and math.abs(z - sz) or 0
+            if dz < 250 then return x, y, z, tried end
+            local score = math.abs(s - s0) + 2 * dz
+            if not bscore or score < bscore then best, bscore = { x, y, z }, score end
+        end
     end
+    if best then return best[1], best[2], best[3], tried end
     return nil, nil, nil, tried
 end
 
