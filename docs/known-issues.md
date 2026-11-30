@@ -419,6 +419,15 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   instead of 0.087 through UE4SS). The study's long chest route took 0.8 s instead of
   5.6 s, and a town search that failed took 1.5 s instead of up to 16. A grid kept per
   area is no longer needed for speed.
+- **Open doorways: in a unit test only (2026-11-30).** Haus Morlock's study rooms
+  (HouseEnterTriggerBP_StudyRoom33..44) have no door of their own (no DoorObj), like the
+  academy's inner rooms. The router crossed them by door edges and the walk stopped at
+  each: 2 s of pushing for a prompt that never came, then a search from the threshold
+  that found nothing and sent it back to the same door, and in the end "An der Tür.
+  Öffnen, dann wieder Rücktaste". Now a door without a door object (M.door_list .open)
+  costs 2 instead of 25, is no stop (NV.route_first_door) and gets the doorway's middle
+  line as waypoints (NV.through_open_doors). Not walked in the game yet; log
+  "ROUTE through open doorway".
 - **Doors from inside: only the open case is checked.** Leaving the Atlasdam library
   works since 2026-11-14 (af2f147). Its door was open every time: the walker walks on
   when 2 s of pushing into the doorway bring no "Öffnen" prompt, and steps through

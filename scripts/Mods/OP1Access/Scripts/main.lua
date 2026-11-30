@@ -11393,6 +11393,20 @@ local function nav_route_finish(goalnode)
             NV.goal = { x = door.x, y = door.y, z = door.z, cat = "door", key = NV.goal and NV.goal.key }
         end
     end
+    -- the open doorways on the way: straight through their middle (NV.through_open_doors)
+    do
+        local open, seen = {}, {}
+        for i = 1, #chain do
+            local di = R.via and R.via[chain[i].k]
+            local dd = di and R.doors and R.doors[di]
+            if dd and dd.open and not seen[di] then
+                seen[di] = true
+                open[#open + 1] = dd
+                log(string.format("ROUTE through open doorway %s at (%.0f,%.0f)", tostring(dd.name), dd.cx, dd.cy))
+            end
+        end
+        if #open > 0 then raw = NV.through_open_doors(raw, open) end
+    end
     -- PEOPLE IN THE WAY: a way found only without people names the one on it; a way to a
     -- door also checks its last leg (the search ends a cell before the target), where
     -- someone standing in the doorway is
@@ -11474,8 +11488,11 @@ M.door_list = function()
                 if pl then
                     local nm = "?"
                     pcall(function() nm = door:GetFName():ToString() end)
+                    -- (open: a doorway with no door of its own -- nothing to open there,
+                    -- NV.through_open_doors)
                     out[#out + 1] = { actor = door, name = nm, x = dx, y = dy, z = dz or pl.cz,
-                        cx = pl.cx, cy = pl.cy, cz = pl.cz, nx = pl.nx, ny = pl.ny }
+                        cx = pl.cx, cy = pl.cy, cz = pl.cz, nx = pl.nx, ny = pl.ny,
+                        open = not M.house_has_door(daddr) }
                 end
             end
         end
@@ -11789,16 +11806,54 @@ NV.trail_retry = function(R)
     return W
 end
 -- The first shut door a found route goes through (in walking order), and the index in
--- the raw waypoint list (start = 1) of the first cell behind it. nil: no door.
+-- the raw waypoint list (start = 1) of the first cell behind it. nil: no door. An open
+-- doorway is no stop (NV.through_open_doors).
 NV.route_first_door = function(R, goalnode)
     local chain = {}
     local n = goalnode
     while n and n.k ~= R.startk do chain[#chain + 1] = n; n = R.came[n.k] end
     for i = #chain, 1, -1 do
         local di = R.via and R.via[chain[i].k]
-        if di and R.doors[di] then return R.doors[di], #chain - i + 2 end
+        if di and R.doors[di] and not R.doors[di].open then return R.doors[di], #chain - i + 2 end
     end
     return nil
+end
+-- OPEN DOORWAYS (user 2026-11-30, Haus Morlock: "the walker fought the doors, though one
+-- only had to walk through"). A room trigger without a door of its own (no DoorObj,
+-- M.house_has_door: the academy's inner rooms, the manors' study rooms) is an open
+-- doorway. The router crosses it by a door edge all the same (the doorway is narrow for its
+-- traces), and the walk stopped there as at a shut door: pushed 2 s for "Öffnen, E", none
+-- came, walked on -- and the next search from inside the doorway found no way and sent it
+-- back to the same door: "An der Tür. Öffnen, dann wieder Rücktaste" at a door with
+-- nothing to open. Now the walk goes on through: its waypoints get the doorway's middle
+-- line, 70 before the doorway plane, its centre, 70 behind it (no floor: not nudged).
+-- raw: the waypoints { x, y [, z] }; doors: the open doors the route crossed
+-- ({ cx, cy, cz, nx, ny }) -> the waypoints with those points in
+NV.through_open_doors = function(raw, doors)
+    if not doors or #doors == 0 or #raw < 2 then return raw end
+    local out, done = { raw[1] }, {}
+    for j = 2, #raw do
+        local a, b = raw[j - 1], raw[j]
+        for di, dd in ipairs(doors) do
+            if not done[di] then
+                local sa = (a.x - dd.cx) * dd.nx + (a.y - dd.cy) * dd.ny
+                local sb = (b.x - dd.cx) * dd.nx + (b.y - dd.cy) * dd.ny
+                local mx, my = (a.x + b.x) / 2, (a.y + b.y) / 2
+                local off = math.abs((mx - dd.cx) * dd.ny - (my - dd.cy) * dd.nx)
+                local z = a.z or b.z
+                if sa * sb < 0 and off < 160 and not (z and dd.cz and math.abs(z - dd.cz) > 300) then
+                    done[di] = true
+                    local s = (sa < 0) and -1 or 1   -- (the side the walk comes from)
+                    out[#out + 1] = { x = dd.cx + dd.nx * 70 * s, y = dd.cy + dd.ny * 70 * s }
+                    out[#out + 1] = { x = dd.cx, y = dd.cy }
+                    out[#out + 1] = { x = dd.cx - dd.nx * 70 * s, y = dd.cy - dd.ny * 70 * s }
+                    break
+                end
+            end
+        end
+        out[#out + 1] = b
+    end
+    return out
 end
 -- Second try in a bigger box (+20 cells) after the first one ran out of cells: a way
 -- round may leave the small box. From the academy door the guard up-left counted as
@@ -12779,7 +12834,9 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         and (bx - R.ox) ^ 2 + (by - R.oy) ^ 2 > 250 * 250 then
                         softc = 30
                     end
-                    local step = isdoor and 25 or (c[5] == "soft" and softc or (c[6] and 1.41421 or 1))
+                    -- (an open doorway costs no stop: a step a little dearer than a soft one)
+                    local doorc = (isdoor and R.doors[c[5]] and R.doors[c[5]].open) and 2 or 25
+                    local step = isdoor and doorc or (c[5] == "soft" and softc or (c[6] and 1.41421 or 1))
                     -- a slid step: only where the grid has no way (narrow passages)
                     local slid = so and (so[1] ~= 0 or so[2] ~= 0)
                     if slid then step = step + 1 end

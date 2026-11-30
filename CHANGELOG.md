@@ -76,6 +76,10 @@ turns that section into the next version and uses it as the release notes.
 - The marker “exit toward objective” finds its exit where the exit's trigger zone lies
   away from the exit itself: in Steingrad the walker said “No route found” to the way up
   to the Steingrad-Höhen. The marker also says where the exit leads again.
+- The walker walks straight through open doorways: rooms without a door of their own, such
+  as the study rooms in Haus Morlock. It stopped at each one as at a shut door, waited for
+  “Open”, walked back and forth, and at times said “At the door. Open it, then backspace
+  again” where there was nothing to open.
 - A save point is no person in the way. In Haus Morlock the walker said “Someone is in
   the way” for every chest behind the door beside the save point, and nobody was there.
 
