@@ -5,6 +5,8 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-30
+
 ### Exploring
 
 - The radar sounds like the place you are in. Before, it had the same reverb
