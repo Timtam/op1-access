@@ -25,14 +25,11 @@ turns that section into the next version and uses it as the release notes.
   room from 2 m, in a street from about 6 m, on an open field hardly ever. Before, the
   reverb grew with every sound's distance everywhere: far sounds were too wet, near ones
   and small rooms too dry. Under the open sky only the sound that stays between the walls
-  rings on, things beyond the critical distance hardly set your street ringing, and the
-  tail comes from the walls, not from the open street: a town no longer sounds like a
-  closed hall. Indoors the tail comes from all around you, more from where the walls
-  are. By a house's door the street and the house blend, and through an open door the
-  room inside rings out. **R** sets how much reverb you hear: off, quiet, light with clear
-  walls, normal (as in a real room), strong. “Light with clear walls” is a light reverb
-  whose tail comes almost only from where the walls are: the walls stand out without the
-  reverb's wash.
+  rings on, and things beyond the critical distance hardly set your street ringing: a
+  town no longer sounds like a closed hall. The reverb is light, and its tail comes almost
+  only from where the walls are, indoors and out: the walls stand out without the
+  reverb's wash. By a house's door the street and the house blend, and through an open
+  door the room inside rings out.
 - In a house, a wall the game builds from an invisible collision box echoes like a wall.
   It echoed like a hedge, faint and dull: in a room in Klippenland the right wall was hardly
   heard while the left one was clear.
@@ -42,7 +39,6 @@ turns that section into the next version and uses it as the release notes.
   wall across the way counts: a bench on the way and a shelf or a beam somewhere else
   don't make one (in a house, chests right beside you sounded muffled and far off). A
   sound never goes silent.
-  **Shift + R** turns the muffling off and on.
 - Sounds come round corners. When a wall hides a sound and there is a way round it
   nearby, past the wall's end or through an opening, the sound also comes from there:
   quieter for the longer way, duller the sharper it bends. Its part through the wall
@@ -53,8 +49,7 @@ turns that section into the next version and uses it as the release notes.
   echoes clearly, wood less, hedges hardly. The floor answers from below, by what it is
   made of, and in a house or a cave the ceiling from above. Between two parallel walls,
   in a corridor or a narrow alley, the echoes run to and fro, ever weaker: a flutter.
-  **T** sets the echoes: off, quiet, normal, strong. R, Shift + R and T are kept in
-  `settings.txt` in the mod's folder, also over updates.
+  The echoes are strong, so the walls are easy to hear.
 - The radar reaches 25 m instead of 15, and its sounds change by the distance's ratio,
   as the ear judges distance: every time the distance halves, a sound gets 9 dB louder
   (before 6) and repeats 1.5 times faster. A step toward something near changes it much,

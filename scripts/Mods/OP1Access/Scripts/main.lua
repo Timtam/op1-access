@@ -8686,20 +8686,16 @@ M.ENV_AREA = {
     [6] = { rt = 1.15 },                         -- Cliff (Cliftlands)
     [7] = { rth = 0.8 },                         -- Forest (Woodlands)
 }
--- the R key: off, quiet, normal, strong (a factor on wet)
--- (4, user 2026-11-30: "light reverb + more of the walls" -- with more reverb the walls came
--- out more, but so did the reverb's side effects: a light reverb whose tail comes almost only
--- from where the walls are, M.ENV_WALLS. R goes off, quiet, light with walls, normal, strong.)
-M.ENV_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.6, [4] = 0.6 }
-M.ENV_STRENGTH_SAY = { [0] = N_("Reverb off"), [1] = N_("Reverb quiet"), [2] = N_("Reverb normal"), [3] = N_("Reverb strong"),
-                       [4] = N_("Reverb light, walls clear") }
-M.ENV_CYCLE = { [0] = 1, [1] = 4, [4] = 2, [2] = 3, [3] = 0 }
+-- The reverb's level (a factor on wet): light, its tail coming almost only from where the
+-- walls are (M.ENV_WALLS), so the walls stand out without the reverb's wash. (User
+-- 2026-11-30: with more reverb the walls came out more, but so did the reverb's side
+-- effects. Of the R key's levels -- off 0, quiet 0.5, light with clear walls 0.6, normal
+-- 1.0 (as in a real room), strong 1.6, the tail all round at base 0.35, lean 0.5, closeness
+-- by 400 -- this one stayed, the key went.)
+M.ENV_WET = 0.6
 -- the tail's four speakers by the walls: base (every speaker's share), lean (how much the
--- walls' closeness adds), the closeness's distance (c = 1 / (1 + d / it)); the walls level
--- (4) leans hard and judges closeness sharper
-M.ENV_LEAN = { base = 0.35, lean = 0.5, dist = 400 }
+-- walls' closeness adds), the closeness's distance (c = 1 / (1 + d / it))
 M.ENV_WALLS = { base = 0.05, lean = 1.5, dist = 200 }
-M.env_strength = 2
 M.env = { t = -1 }
 -- the room for a level (M.env_level_info's table or nil) -> name, { rt, rth, pre, size, cut, wet }
 M.env_room_for = function(lv, inhouse)
@@ -8849,7 +8845,7 @@ M.env_step = function(now, px, py, pz)
     end
     local okd, a1, a2 = pcall(M.door_blend, px, py, door, inhouse)
     if okd then wstreet, whouse = a1, a2 else wstreet, whouse = inhouse and 0 or 1, inhouse and 1 or 0 end
-    local s = (M.ENV_STRENGTH[M.env_strength] or 1)
+    local s = M.ENV_WET
     local phys = M.room_phys()
     local function send(r, q, w)
         -- (the level by the critical distance already knows how closed in you are)
@@ -8897,7 +8893,7 @@ end
 -- cliff). The material is the first wall's, by the hit mesh's name (shim.TraceHit): stone
 -- muffles most, wood less, plants, cloth and fences little. Each sound is traced again
 -- every ~0.4 s (OCC_PER_TICK per pump, the oldest first; one that just came into range at
--- once). Shift + R turns it off.
+-- once). Always on (Shift + R turned it off until 2026-11-30).
 M.OCC_CH, M.OCC_NEAR, M.OCC_SHORT, M.OCC_HIGH, M.OCC_LOW, M.OCC_THICK = 0, 150, 70, 160, 30, 120
 M.OCC_PER_TICK, M.OCC_EVERY = 8, 0.4
 -- (2026-11-29, user: chests in a house sounded far off and muffled though right beside you:
@@ -8940,7 +8936,6 @@ M.OCC_WORDS = {
     { "cave", "stone" }, { "ruin", "stone" }, { "chip", "stone" }, { "ksmapeditor", "stone" },
     { "arch", "stone" }, { "altar", "stone" }, { "stair", "stone" },
 }
-M.occ_on = true
 M.occ_state = { by = {}, logt = 0, logn = 0 }
 M.occ_mats = {}   -- "mesh|actor" FName key -> material
 M.occ_classify = function(mesh, actor)
@@ -9166,22 +9161,14 @@ end
 -- an object that got a slot again: its last known walls (and way round) at once
 M.occ_resend = function(idx, slot)
     local r = M.occ_state.by[idx]
-    if not (M.occ_on and r and r.g and shim.AudioSetOcclusion) then return end
+    if not (r and r.g and shim.AudioSetOcclusion) then return end
     r.slot = slot
     pcall(shim.AudioSetOcclusion, slot, r.g, r.fc)
     if r.way then M.portal_send(slot, r.way, r.wz) end
 end
--- all muffled slots open (Shift + R off)
-M.occ_all_open = function()
-    for _, r in pairs(M.occ_state.by) do
-        if r.slot and shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, r.slot, 1.0, M.OCC_OPEN) end
-        if r.slot and r.way then M.portal_send(r.slot, nil) end
-    end
-    M.occ_state.by = {}
-end
 -- per pump from beacon_step: the objects in range (idx -> { x, y, z, cat }) and their slots
 M.occ_step = function(now, p, px, py, pz, inrange, slotof)
-    if not (M.occ_on and shim and shim.AudioSetOcclusion and shim.Trace) then return end
+    if not (shim and shim.AudioSetOcclusion and shim.Trace) then return end
     -- the traces wall_step set up, for this very player (a level change: next pump; the
     -- player's Lua object is a new one at each look, so by address)
     if M.tr_native ~= true or not M.tr_addr then return end
@@ -9279,9 +9266,9 @@ M.ECHO_MAT = {   -- reflection, lowpass (Hz)
     metal = { r = 0.9,  fc = 14000 },
     books = { r = 0.35, fc = 3500 },    -- (a full shelf scatters and swallows)
 }
-M.ECHO_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.8 }
-M.ECHO_SAY = { [0] = N_("Echoes off"), [1] = N_("Echoes quiet"), [2] = N_("Echoes normal"), [3] = N_("Echoes strong") }
-M.echo_strength = 2
+-- the echoes' strength, a factor on ECHO_LEVEL: strong (user 2026-11-30; of the T key's
+-- levels -- off 0, quiet 0.5, normal 1.0, strong 1.8 -- this one stayed, the key went)
+M.ECHO_STRENGTH = 1.8
 M.echo = { t = -1, sent = {}, logt = -99 }
 M.echo_wetmul = 1.0
 -- one wall: distance d (units), cos of the angle between the ray and the surface's normal,
@@ -9448,7 +9435,7 @@ M.echo_step = function(now, p, px, py, pz)
     -- the floor under you, every fifth ring: its material (the game's footstep material)
     E.nring = (E.nring or 0) + 1
     if E.nring % 5 == 1 and shim.TraceHit then pcall(M.floor_step, px, py, pz) end
-    local s = M.ECHO_STRENGTH[M.echo_strength] or 1
+    local s = M.ECHO_STRENGTH
     local z = pz + M.ECHO_HEAD
     local ctx = M.room_ctx(M.env.lv, M.env.inhouse)
     local enclosed = ctx ~= "out"
@@ -9519,7 +9506,7 @@ M.echo_step = function(now, p, px, py, pz)
         if d then
             E.free[i], E.bound[i], E.hitmat[i] = d, d, mat
             delay, gain, fc = M.echo_tap(d, cosi, mat, s)
-            c = 1 / (1 + d / ((M.env_strength == 4) and M.ENV_WALLS.dist or M.ENV_LEAN.dist))
+            c = 1 / (1 + d / M.ENV_WALLS.dist)
             csum = csum + c
             parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, M.MAT_LETTER[mat] or "?")
         end
@@ -9553,12 +9540,10 @@ M.echo_step = function(now, p, px, py, pz)
     -- the reverb from where the walls are (its four virtual speakers)
     for k = 1, 4 do side[k] = sidew[k] > 0 and side[k] / sidew[k] or 0 end
     if shim.AudioSetRoomWalls then
-        -- (every speaker's share regardless: indoors 0.35, a hall's tail all around; outdoors
-        -- from the walls, 0.1 + 0.25 x the trapped share -- an open street's tail is no dome)
-        local rm = M.room_now
-        local base = (ctx == "out") and (0.1 + 0.25 * math.min(1, (rm and rm.trap) or 0.5)) or M.ENV_LEAN.base
-        local lean = M.ENV_LEAN.lean
-        if M.env_strength == 4 then base, lean = M.ENV_WALLS.base, M.ENV_WALLS.lean end
+        -- (the tail almost only from where the walls are, indoors and out: M.ENV_WALLS. With
+        -- the R key's other levels a hall's tail came from all around, base 0.35, and an open
+        -- street's from its walls, 0.1 + 0.25 x the trapped share.)
+        local base, lean = M.ENV_WALLS.base, M.ENV_WALLS.lean
         -- (how far the walls around stand, the median of the ring's walls: a sound's share of
         -- the echoes is d / (d + 2 x it) -- near things' echoes weaker, RadarLaw.h echo_share)
         local ws = {}
@@ -9742,7 +9727,7 @@ M.ROOM_HALLS = { T_River_L_C = true, T_Sea_M_C = true, T_Snow_L_C = true, T_Plai
 -- distance (the radar's law, 150 / d; the network's energy from the shim, AudioRoomEnergy;
 -- ROOM_CH: what of a sound's two ears reaches the reverb), with the shim's flat send. Not
 -- under 2 m: within it the direct sound stays clear (the radar is for finding things).
--- The R key's strength comes on top.
+-- The reverb's level (M.ENV_WET) comes on top.
 M.ROOM_CH, M.ROOM_SEND_FLAT, M.ROOM_RC_MIN, M.ROOM_RC_MAX = 0.8, 0.35, 2.0, 40.0
 M.ENV_RC = { house = 2.0, cave = 2.5, ruins = 4, town = 6, field = 13, default = 5 }   -- (the presets)
 -- OUTDOORS THE REVERB IS LOCAL (2026-11-29, user: the town sounded heavy and closed): in a
@@ -9980,50 +9965,9 @@ M.room_update = function(E, ctx)
     R.size_q = R.size
 end
 
--- SETTINGS that outlive a restart (and an update: the installer keeps settings.txt):
--- reverb=<0..3> (R), walls=<0|1> (Shift + R), echo=<0..3> (T).
-M.SETTINGS_FILE = M.mod_dir_abs() .. "settings.txt"
-M.settings_save = function()
-    local f = io.open(M.SETTINGS_FILE, "wb")
-    if not f then log("SETTINGS: can't write " .. M.SETTINGS_FILE); return end
-    f:write(string.format("reverb=%d\nwalls=%d\necho=%d\n", M.env_strength, M.occ_on and 1 or 0, M.echo_strength))
-    f:close()
-end
-do
-    local f = io.open(M.SETTINGS_FILE, "rb")
-    if f then
-        local s = f:read("a") or ""
-        f:close()
-        local rv = tonumber(s:match("reverb%s*=%s*(%d+)"))
-        if rv and M.ENV_STRENGTH[rv] then M.env_strength = rv end
-        local w = s:match("walls%s*=%s*(%d+)")
-        if w then M.occ_on = (w ~= "0") end
-        local ec = tonumber(s:match("echo%s*=%s*(%d+)"))
-        if ec and M.ECHO_STRENGTH[ec] then M.echo_strength = ec end
-        log(string.format("SETTINGS: reverb %d, walls %s, echo %d", M.env_strength, tostring(M.occ_on), M.echo_strength))
-    end
-end
--- R: the reverb's strength (off, quiet, normal, strong), Shift + R: walls muffle or not
-pcall(RegisterKeyBind, Key.R, function()
-    M.env_strength = M.ENV_CYCLE[M.env_strength] or 0
-    M.env.sent, M.env.t = {}, -1   -- (the next pump sends it)
-    M.echo.wallskey = nil          -- (the tail's lean anew)
-    speak(tr(M.ENV_STRENGTH_SAY[M.env_strength]))
-    M.settings_save()
-end)
-pcall(RegisterKeyBind, Key.R, { ModifierKey.SHIFT }, function()
-    M.occ_on = not M.occ_on
-    if not M.occ_on then pcall(M.occ_all_open) end
-    speak(M.occ_on and tr("Wall muffling on") or tr("Wall muffling off"))
-    M.settings_save()
-end)
--- T: the echoes of the walls around you (off, quiet, normal, strong)
-pcall(RegisterKeyBind, Key.T, function()
-    M.echo_strength = (M.echo_strength + 1) % 4
-    M.echo.sent, M.echo.t = {}, -1   -- (the next pump sends every echo anew)
-    speak(tr(M.ECHO_SAY[M.echo_strength]))
-    M.settings_save()
-end)
+-- (No settings of its own since 2026-11-30: the reverb's level, the echoes' and the walls'
+-- muffling are fixed -- M.ENV_WET, M.ENV_WALLS, M.ECHO_STRENGTH; the keys R, Shift + R and T and
+-- the mod's settings.txt that kept them went.)
 
 -- ===== Pillar B v1: target selection + auto-walk =====
 -- Ctrl+Left/Right cycles categories, Ctrl+Up/Down cycles that category's targets

@@ -80,9 +80,6 @@ internal static class GameInstall
     /// <summary>The mod's session logs (logs\session-1.log to -3) and the time of the last problem report.</summary>
     public const string LogsFolderName = "logs";
 
-    /// <summary>The player's settings (main.lua: the radar's reverb, R, and walls, Shift + R): kept on updates.</summary>
-    public const string SettingsFileName = "settings.txt";
-
     public static string BinDir(string gameDir) => Path.Combine(gameDir, "Octopath_Traveler", "Binaries", "Win64");
 
     /// <summary>UE4SS 4's folder: Win64\ue4ss.</summary>
@@ -496,16 +493,10 @@ internal static class GameInstall
             CopyDirectory(logs, keptLogs);
         }
 
-        // So do the player's settings (the radar's reverb and walls).
-        string settings = Path.Combine(modDir, SettingsFileName);
-        byte[] keptSettings = File.Exists(settings) ? File.ReadAllBytes(settings) : null;
-
         try
         {
             DeleteDirectory(modDir);
             CopyDirectory(packagedMod, modDir);
-            if (keptSettings != null && !File.Exists(settings))
-                File.WriteAllBytes(settings, keptSettings);
             Directory.CreateDirectory(logs);
             if (keptLogs != null)
             {

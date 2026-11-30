@@ -1,7 +1,8 @@
 -- Unit test of the radar's room and walls (main.lua, "The room and the walls" block): the
 -- reverb chosen from the game's level data (cave flag, kind, region, inside a house), the
--- muffling by walls between you and a sound (two rays, materials by name), the settings
--- (R, Shift + R, settings.txt). The traces run against boxes in a mock world.
+-- muffling by walls between you and a sound (two rays, materials by name), the echoes and
+-- the fixed levels (light reverb with clear walls, strong echoes; no keys, no settings
+-- file). The traces run against boxes in a mock world.
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\room_walls_test.lua scripts\Mods\OP1Access\Scripts\main.lua <temp dir>
 
@@ -81,6 +82,7 @@ end
 local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
+    -- (binds: a key the block would bind -- none any more)
     local rooms, walls, falloffs = {}, {}, {}
     local clock = 100
     local traces = 0
@@ -189,7 +191,6 @@ local function test(name, fn)
     else failed = failed + 1; print("FAIL " .. name .. ": " .. tostring(err)) end
 end
 local function near(a, b) return math.abs(a - b) < 1e-6 end
-os.remove(tmp .. "settings.txt")
 
 -- ---------------------------------------------------------------- the room
 test("the room by the level", function()
@@ -242,7 +243,8 @@ test("env_step: the cave's reverb once, then only on a change", function()
     M.env_step(100, 0, 0, 0)
     assert(#T.reverb == 1, "sent once")
     local r = T.reverb[1]
-    assert(r.rtM == 3.3 and r.rtH == 2.4 and r.pre == 10 and r.size == 1.6 and r.cut == 8100 and near(r.wet, 1.4) and r.w == 1, "cave values")
+    assert(r.rtM == 3.3 and r.rtH == 2.4 and r.pre == 10 and r.size == 1.6 and r.cut == 8100 and near(r.wet, 1.4 * M.ENV_WET)
+        and r.w == 1, "cave values")
     M.env_step(100.2, 0, 0, 0)
     T.set_clock(101)
     M.env_step(101, 0, 0, 0)
@@ -276,41 +278,17 @@ test("env_step: inside a house, a small room; a lighting zone is no house", func
     assert(T.reverb[#T.reverb].rtM == 1.1 and T.reverb[#T.reverb].w == 1, "far door: town again")
 end)
 
-test("R: the strength scales the level and is saved", function()
+test("the levels are fixed: no keys, no settings file", function()
     fname("40")
     local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
     local M = T.M
-    local r_key, sr_key
-    for _, b in ipairs(T.binds) do
-        if b.key == 0x52 and not b.shift then r_key = b.fn end
-        if b.key == 0x52 and b.shift then sr_key = b.fn end
-    end
-    assert(r_key and sr_key, "R and Shift + R bound")
+    assert(#T.binds == 0, "no key bound")
+    assert(M.ENV_WET == 0.6 and M.ECHO_STRENGTH == 1.8 and M.ECHO_LEVEL == 0.3, "light reverb, strong echoes")
     M.env_step(100, 0, 0, 0)
-    assert(near(T.reverb[1].wet, 0.9), "normal")
-    r_key()
-    assert(T.said[#T.said] == "Reverb strong", T.said[#T.said])
-    M.env_step(100.1, 0, 0, 0)   -- (the key cleared the throttle)
-    assert(near(T.reverb[2].wet, 0.9 * 1.6), "strong")
-    r_key()
-    assert(T.said[#T.said] == "Reverb off", T.said[#T.said])
-    M.env_step(100.2, 0, 0, 0)
-    assert(T.reverb[3].wet == 0, "off")
-    local fh = assert(io.open(tmp .. "settings.txt", "rb"))
-    local s = fh:read("a"); fh:close()
-    assert(s:find("reverb=0", 1, true) and s:find("walls=1", 1, true), s)
-    -- a new start reads it back
-    local T2 = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
-    assert(T2.M.env_strength == 0, "reverb off after a restart")
-    r_key(); r_key(); r_key()   -- off -> quiet -> light with walls -> normal
-    assert(T.said[#T.said] == "Reverb normal", T.said[#T.said])
-    sr_key()
-    assert(T.said[#T.said] == "Wall muffling off" and T.M.occ_on == false, "walls off")
-    local T3 = setup()
-    assert(T3.M.occ_on == false and T3.M.env_strength == 2, "walls off after a restart")
-    sr_key()
-    assert(T.said[#T.said] == "Wall muffling on", T.said[#T.said])
-    os.remove(tmp .. "settings.txt")
+    assert(near(T.reverb[1].wet, 0.9 * 0.6), "a town's reverb at the light level: " .. T.reverb[1].wet)
+    local fh = io.open(tmp .. "settings.txt", "rb")
+    if fh then fh:close() end
+    assert(fh == nil, "no settings.txt written")
 end)
 
 -- ---------------------------------------------------------------- the walls
@@ -433,24 +411,6 @@ test("occ_step: new ones first, a few per pump, only changes sent", function()
     assert(#T.occl == c + 1 and T.occl[c + 1].slot == 9 and T.occl[c + 1].g == 0.5, "resent to the new slot")
 end)
 
-test("Shift + R: walls off opens every slot, no more traces", function()
-    local T = setup()
-    local M = T.M
-    local p = { GetAddress = function() return 0x7000 end }
-    WORLD = { wall(500, 520, 600, "Stone_Wall") }
-    M.occ_step(100, p, 0, 0, 82, { [1] = { x = 1000, y = 0, z = 0 } }, { [1] = 3 })
-    local sr_key
-    for _, b in ipairs(T.binds) do if b.key == 0x52 and b.shift then sr_key = b.fn end end
-    sr_key()
-    local last = T.occl[#T.occl]
-    assert(last.slot == 3 and last.g == 1 and last.fc == 21000, "opened")
-    local n = T.traces()
-    M.occ_step(101, p, 0, 0, 82, { [1] = { x = 1000, y = 0, z = 0 } }, { [1] = 3 })
-    assert(T.traces() == n, "off: no traces")
-    sr_key()   -- (on again, and the file goes)
-    os.remove(tmp .. "settings.txt")
-end)
-
 -- ---------------------------------------------------------------- the echoes
 test("an echo: delay there and back, gain by distance, angle, material", function()
     local M = setup().M
@@ -508,30 +468,14 @@ test("the ring: head height, open field, only changes sent", function()
     assert(T.echoes[0] == nil, "nothing changed: nothing sent again")
 end)
 
-test("T: the echoes' strength, saved", function()
+test("the echoes ring at the strong level", function()
     local T = setup()
-    local t_key
-    for _, b in ipairs(T.binds) do if b.key == 0x54 then t_key = b.fn end end
-    assert(t_key, "T bound")
     WORLD = { { -2000, 2000, 150, 170, 0, 600, mesh = "Stone_Wall" } }
     ring(T)
-    local g = T.echoes[4].gain
-    t_key()
-    assert(T.said[#T.said] == "Echoes strong", T.said[#T.said])
-    ring(T)
-    assert(near(T.echoes[4].gain, g * 1.8), "strong")
-    t_key()
-    assert(T.said[#T.said] == "Echoes off", T.said[#T.said])
-    ring(T)
-    assert(T.echoes[4].gain == 0, "off")
-    local fh = assert(io.open(tmp .. "settings.txt", "rb"))
-    local s = fh:read("a"); fh:close()
-    assert(s:find("echo=0", 1, true), s)
-    local T2 = setup()
-    assert(T2.M.echo_strength == 0, "off after a restart")
-    t_key(); t_key()
-    assert(T.M.echo_strength == 2, "normal again")
-    os.remove(tmp .. "settings.txt")
+    local _, g1 = T.M.echo_tap(150, 1, "stone", 1)
+    local _, g18 = T.M.echo_tap(150, 1, "stone", 1.8)
+    assert(near(g18, g1 * 1.8), "strong: 1.8 times")
+    assert(near(T.echoes[4].gain, g18), "the right wall's echo: " .. T.echoes[4].gain .. ", not " .. g18)
 end)
 
 test("the tail's level follows how closed in you are", function()
@@ -539,10 +483,10 @@ test("the tail's level follows how closed in you are", function()
     local T = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
     local M = T.M
     M.env_step(100, 0, 0, 0)
-    assert(near(T.reverb[1].wet, 0.9), "town")
+    assert(near(T.reverb[1].wet, 0.9 * M.ENV_WET), "town")
     M.echo_wetmul = 1.25
     M.env_step(101, 0, 0, 0)
-    assert(near(T.reverb[2].wet, 0.9 * 1.25), "enclosed: louder tail")
+    assert(near(T.reverb[2].wet, 0.9 * M.ENV_WET * 1.25), "enclosed: louder tail")
 end)
 
 -- ---------------------------------------------------------------- around the corner
@@ -1020,7 +964,7 @@ test("the level follows the radar's own law: at 9 dB per doubling the reverb is 
     assert(w9 < w6, string.format("steeper law, lower level: %.2f < %.2f", w9, w6))
 end)
 
-test("outdoors open to the sky: the trapped share, a farther critical distance, a lateral tail", function()
+test("outdoors open to the sky: the trapped share, a farther critical distance", function()
     local function street(top)
         local T = setup({ phys = true })
         WORLD = { { -4000, 4000, -420, -400, 0, top, mesh = "Stone_Wall" }, { -4000, 4000, 400, 420, 0, top, mesh = "Stone_Wall" } }
@@ -1030,19 +974,12 @@ test("outdoors open to the sky: the trapped share, a farther critical distance, 
         for _ = 1, 30 do ring(T) end
         return T.M.room_now, T
     end
-    local tall, Tt = street(1200)
+    local tall = street(1200)
     local low = street(250)
     print(string.format("  facades 12 m: trapped %.2f, critical distance %.1f m; walls 2.5 m: trapped %.2f, %.1f m",
         tall.trap, tall.rc, low.trap, low.rc))
     assert(tall.trap > 0.5 and low.trap < 0.25, "tall facades keep the sound, low walls let it go up")
     assert(low.rc > tall.rc, "less trapped: the reverb farther off")
-    local base = Tt.walls[#Tt.walls].base
-    assert(base and base < 0.35, "outdoors the tail comes from the walls: base " .. tostring(base))
-    -- indoors all around
-    local T = setup()
-    WORLD = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")
-    measure(T, true, false, "wood")
-    assert(T.walls[#T.walls].base == 0.35, "indoors: 0.35")
 end)
 
 test("outdoors far sounds feed the reverb less: the falloff beyond the critical distance", function()
@@ -1103,27 +1040,19 @@ test("in a house the level editor's collision box is a wall; outdoors a fence", 
     assert(hin.gain > 2 * hout.gain and hin.fc > hout.fc, "in a house: a wall's clear echo")
 end)
 
-test("R: off, quiet, light with walls, normal, strong; the walls level leans the tail hard", function()
+test("the tail comes almost only from where the walls are, indoors and out", function()
+    -- a wall on the right outdoors, a wooden room indoors: a low base and a hard lean both
     local T = setup()
-    local r_key
-    for _, b in ipairs(T.binds) do if b.key == 0x52 and not b.shift then r_key = b.fn end end
-    assert(r_key, "R bound")
-    T.M.env_strength = 0
-    local seen = {}
-    for _ = 1, 5 do r_key(); seen[#seen + 1] = T.M.env_strength end
-    assert(table.concat(seen, " ") == "1 4 2 3 0", table.concat(seen, " "))
-    assert(T.said[2] == "Reverb light, walls clear", tostring(T.said[2]))
-    -- a wall on the right: the walls level sends a low base and a hard lean
     WORLD = { { -2000, 2000, 150, 170, 0, 600, mesh = "Stone_Wall" } }
-    T.M.env_strength = 2
     ring(T)
-    local w2 = T.walls[#T.walls]
-    T.M.env_strength = 4
-    T.M.echo.wallskey = nil
-    ring(T)
-    local w4 = T.walls[#T.walls]
-    assert(w2.base > 0.05 and w4.base == 0.05, "base: " .. tostring(w2.base) .. " / " .. tostring(w4.base))
-    assert(w2.lean == 0.5 and w4.lean == 1.5, "lean: " .. tostring(w2.lean) .. " / " .. tostring(w4.lean))
+    local w = T.walls[#T.walls]
+    assert(w.base == 0.05 and w.lean == 1.5, "outdoors: base " .. tostring(w.base) .. ", lean " .. tostring(w.lean))
+    assert(w[2] > w[4], "it leans right")
+    local T2 = setup()
+    WORLD = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")
+    measure(T2, true, false, "wood")
+    local w2 = T2.walls[#T2.walls]
+    assert(w2.base == 0.05 and w2.lean == 1.5, "indoors: base " .. tostring(w2.base) .. ", lean " .. tostring(w2.lean))
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -44,7 +44,7 @@ internal static class Program
             Run(nameof(BuildLeavesOutOldestWhenTooBig), BuildLeavesOutOldestWhenTooBig);
             Run(nameof(CollectFindsLogsAndNewCrashes), CollectFindsLogsAndNewCrashes);
             Run(nameof(LastReportTimeRoundTrips), LastReportTimeRoundTrips);
-            Run(nameof(ModUpdateKeepsSettingsAndLogs), ModUpdateKeepsSettingsAndLogs);
+            Run(nameof(ModUpdateKeepsLogs), ModUpdateKeepsLogs);
             Run(nameof(ClientSendsReportWithAltcha), ClientSendsReportWithAltcha);
             Run(nameof(ClientMapsErrors), ClientMapsErrors);
             Run(nameof(ClientReportsNoConnection), ClientReportsNoConnection);
@@ -335,7 +335,7 @@ internal static class Program
         True(system.Contains("Speech: NVDA, can speak: true"), "speech: " + system);
     }
 
-    private static void ModUpdateKeepsSettingsAndLogs()
+    private static void ModUpdateKeepsLogs()
     {
         string packaged = Path.Combine(_temp, "package", GameInstall.ModFolderName);
         Directory.CreateDirectory(Path.Combine(packaged, "Scripts"));
@@ -345,20 +345,17 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(modDir, GameInstall.LogsFolderName));
         File.WriteAllText(Path.Combine(modDir, "Scripts", "main.lua"), "-- old");
         File.WriteAllText(Path.Combine(modDir, "Scripts", "gone.lua"), "-- old");
-        File.WriteAllText(Path.Combine(modDir, GameInstall.SettingsFileName), "reverb=3\nwalls=0\n");
+        // (the settings file of the development builds before 2026-11-30, keys R and T: the mod
+        // has no settings any more, so it goes with the old files)
+        File.WriteAllText(Path.Combine(modDir, "settings.txt"), "reverb=3\nwalls=0\n");
         File.WriteAllText(Path.Combine(modDir, GameInstall.LogsFolderName, "session-1.log"), "log");
 
         GameInstall.InstallModFolder(packaged, modDir);
 
         Equal("-- new", File.ReadAllText(Path.Combine(modDir, "Scripts", "main.lua")), "the new mod");
         True(!File.Exists(Path.Combine(modDir, "Scripts", "gone.lua")), "old files gone");
-        Equal("reverb=3\nwalls=0\n", File.ReadAllText(Path.Combine(modDir, GameInstall.SettingsFileName)), "settings kept");
+        True(!File.Exists(Path.Combine(modDir, "settings.txt")), "the old settings file gone");
         Equal("log", File.ReadAllText(Path.Combine(modDir, GameInstall.LogsFolderName, "session-1.log")), "logs kept");
-
-        // a first install: no settings file appears
-        string fresh = Path.Combine(_temp, "fresh", GameInstall.ModFolderName);
-        GameInstall.InstallModFolder(packaged, fresh);
-        True(!File.Exists(Path.Combine(fresh, GameInstall.SettingsFileName)), "none on a first install");
     }
 
     private static void LastReportTimeRoundTrips()

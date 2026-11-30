@@ -141,9 +141,6 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **Shift + Backspace** | Guide to the target: you walk, following a sound at the route's next point; press again to stop |
 | **Ctrl + F9** | What you can do in front of you right now: talk, and which path actions |
 | **O** (the game's own radar key) | Radar off / on: the game's minimap and the mod's object and wall sounds together; kept in the save game, like the minimap |
-| **R** | The radar's reverb: off, quiet, light with clear walls, normal, strong |
-| **Shift + R** | Walls muffle the radar's sounds: on / off |
-| **T** | Echoes of the walls around you: off, quiet, normal, strong |
 
 ### In battle
 
@@ -253,14 +250,11 @@ game's gamepad options stays the game's.
   through the room, only the sound itself fades with distance, and beyond the room's
   critical distance you hear more reverb than sound -- in a cathedral from about 3 m, in
   a small room from 2 m, in a street from about 6 m, on an open field hardly ever. Under
-  the open sky only the sound that stays between the walls rings on, things beyond the
-  critical distance hardly set your street ringing, and the tail comes from the walls,
-  not from the open street. Indoors the tail comes from all around you, more from where
-  the walls are. By a house's door street
-  and house blend: from the doorway you hear the room inside ring out, more with the door
-  open. **R** sets how much reverb you hear: off, quiet, light with clear walls (a light
-  reverb whose tail comes almost only from where the walls are: the walls stand out
-  without much reverb), normal (as in a real room), strong.
+  the open sky only the sound that stays between the walls rings on, and things beyond
+  the critical distance hardly set your street ringing. The reverb is light, and its
+  tail comes almost only from where the walls are, indoors and out: the walls stand out
+  without the reverb's wash. By a house's door street and house blend: from the doorway
+  you hear the room inside ring out, more with the door open.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a
@@ -269,19 +263,17 @@ game's gamepad options stays the game's.
   (stone clearly, grass, carpet and snow hardly), and in a house or a cave the ceiling
   from above, later the higher the room. Between two parallel walls -- a corridor, a
   narrow alley -- the echoes run to and fro, ever weaker: a flutter whose rhythm is the
-  way across and back. **T** sets the echoes: off, quiet, normal, strong.
+  way across and back. The echoes are strong, so the walls are easy to hear.
 - **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
   dull and quieter, more so through stone than through wood, and duller still behind
   two walls; low things like fences, tables and hedges don't count, and an open door
   lets the sound through. So a muffled sound means you can't walk straight to it. It
-  never goes silent. **Shift + R** turns the muffling off and on. R, Shift + R and T are
-  kept in `Mods\OP1Access\settings.txt`, also over updates.
+  never goes silent.
 - **Sounds come round corners.** If there is a way round the wall nearby, past its end
   or through an opening, a hidden sound also comes from there, as real sound does: from
   the opening's direction, quieter for the longer way and duller the sharper it bends,
   while its part through the wall gets quieter. So you hear which way leads to it. This
-  works for sounds within about 12 m and for one bend; the muffling switch (Shift + R)
-  turns it off too.
+  works for sounds within about 12 m and for one bend.
 - **O**, the game's key for its radar, turns the object and wall sounds off and on with
   the minimap (“Radar off”). The game keeps this in the save game, so it stays after a
   restart once the game has saved (an autosave on entering another area is enough).
