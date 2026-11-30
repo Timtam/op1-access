@@ -106,7 +106,7 @@ local function setup(opts)
             rooms[#rooms + 1] = q
             if r == 0 then reverb[#reverb + 1] = q end
         end,
-        AudioSetRoomWalls = function(f, r, b, l, base, eref) walls[#walls + 1] = { f, r, b, l, base = base, eref = eref } end,
+        AudioSetRoomWalls = function(f, r, b, l, base, eref, lean) walls[#walls + 1] = { f, r, b, l, base = base, eref = eref, lean = lean } end,
         AudioSetSendFalloff = function(ref, slope) falloffs[#falloffs + 1] = { ref = ref, slope = slope } end,
         AudioSetOcclusion = function(slot, g, fc) occl[#occl + 1] = { slot = slot, g = g, fc = fc } end,
         Trace = function(ctx, sx, sy, sz, ex, ey, ez, ch)
@@ -302,7 +302,7 @@ test("R: the strength scales the level and is saved", function()
     -- a new start reads it back
     local T2 = setup({ level = 40, rows = { ["40"] = { name = "T_Plain_L_A", kind = 0, area = 1 } } })
     assert(T2.M.env_strength == 0, "reverb off after a restart")
-    r_key(); r_key()   -- off -> quiet -> normal
+    r_key(); r_key(); r_key()   -- off -> quiet -> light with walls -> normal
     assert(T.said[#T.said] == "Reverb normal", T.said[#T.said])
     sr_key()
     assert(T.said[#T.said] == "Wall muffling off" and T.M.occ_on == false, "walls off")
@@ -1087,6 +1087,43 @@ test("the walls' distance around you goes to the shim (near sounds' echoes weake
     WORLD = {}
     ring(T)
     assert(T.walls[#T.walls].eref == 300, "none around: 3 m")
+end)
+
+test("in a house the level editor's collision box is a wall; outdoors a fence", function()
+    local function right_wall(inhouse)
+        local T = setup()
+        WORLD = { { -2000, 2000, 30, 50, 0, 400, mesh = "", actor = "KSMapEditorBP_T_Cliff_M_A_F_Collision_C_0" } }
+        T.M.env.inhouse, T.M.env.lv = inhouse, { id = 101, kind = 0 }
+        for _ = 1, 3 do ring(T) end
+        return T.echoes[4], T.M.echo.hitmat[5]
+    end
+    local hin, min = right_wall(true)
+    local hout, mout = right_wall(false)
+    assert(min == "wall" and mout == "light", tostring(min) .. " / " .. tostring(mout))
+    assert(hin.gain > 2 * hout.gain and hin.fc > hout.fc, "in a house: a wall's clear echo")
+end)
+
+test("R: off, quiet, light with walls, normal, strong; the walls level leans the tail hard", function()
+    local T = setup()
+    local r_key
+    for _, b in ipairs(T.binds) do if b.key == 0x52 and not b.shift then r_key = b.fn end end
+    assert(r_key, "R bound")
+    T.M.env_strength = 0
+    local seen = {}
+    for _ = 1, 5 do r_key(); seen[#seen + 1] = T.M.env_strength end
+    assert(table.concat(seen, " ") == "1 4 2 3 0", table.concat(seen, " "))
+    assert(T.said[2] == "Reverb light, walls clear", tostring(T.said[2]))
+    -- a wall on the right: the walls level sends a low base and a hard lean
+    WORLD = { { -2000, 2000, 150, 170, 0, 600, mesh = "Stone_Wall" } }
+    T.M.env_strength = 2
+    ring(T)
+    local w2 = T.walls[#T.walls]
+    T.M.env_strength = 4
+    T.M.echo.wallskey = nil
+    ring(T)
+    local w4 = T.walls[#T.walls]
+    assert(w2.base > 0.05 and w4.base == 0.05, "base: " .. tostring(w2.base) .. " / " .. tostring(w4.base))
+    assert(w2.lean == 0.5 and w4.lean == 1.5, "lean: " .. tostring(w2.lean) .. " / " .. tostring(w4.lean))
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

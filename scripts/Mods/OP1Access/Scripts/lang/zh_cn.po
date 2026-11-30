@@ -1711,6 +1711,10 @@ msgstr "混响：中"
 msgid "Reverb strong"
 msgstr "混响：强"
 
+#: main.lua:8597
+msgid "Reverb light, walls clear"
+msgstr "混响：轻，墙壁清晰"
+
 #: main.lua:9096
 msgid "Echoes off"
 msgstr "回声：关"

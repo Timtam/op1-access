@@ -29,8 +29,13 @@ turns that section into the next version and uses it as the release notes.
   tail comes from the walls, not from the open street: a town no longer sounds like a
   closed hall. Indoors the tail comes from all around you, more from where the walls
   are. By a house's door the street and the house blend, and through an open door the
-  room inside rings out. **R** sets how much reverb you hear: off, quiet, normal (as in a
-  real room), strong.
+  room inside rings out. **R** sets how much reverb you hear: off, quiet, light with clear
+  walls, normal (as in a real room), strong. “Light with clear walls” is a light reverb
+  whose tail comes almost only from where the walls are: the walls stand out without the
+  reverb's wash.
+- In a house, a wall the game builds from an invisible collision box echoes like a wall.
+  It echoed like a hedge, faint and dull: in a room in Klippenland the right wall was hardly
+  heard while the left one was clear.
 - Walls muffle the radar's sounds. A sound with a wall between you and it is dull and
   quieter: stone muffles more than wood, and two walls more than one; a curtain hardly.
   Fences, tables and hedges don't count, and an open door lets the sound through. Only a

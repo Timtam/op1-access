@@ -1709,6 +1709,10 @@ msgstr "Hall normal"
 msgid "Reverb strong"
 msgstr "Hall stark"
 
+#: main.lua:8597
+msgid "Reverb light, walls clear"
+msgstr "Hall leicht, Wände deutlich"
+
 #: main.lua:9096
 msgid "Echoes off"
 msgstr "Echos aus"

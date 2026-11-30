@@ -141,7 +141,7 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **Shift + Backspace** | Guide to the target: you walk, following a sound at the route's next point; press again to stop |
 | **Ctrl + F9** | What you can do in front of you right now: talk, and which path actions |
 | **O** (the game's own radar key) | Radar off / on: the game's minimap and the mod's object and wall sounds together; kept in the save game, like the minimap |
-| **R** | The radar's reverb: off, quiet, normal, strong |
+| **R** | The radar's reverb: off, quiet, light with clear walls, normal, strong |
 | **Shift + R** | Walls muffle the radar's sounds: on / off |
 | **T** | Echoes of the walls around you: off, quiet, normal, strong |
 
@@ -258,8 +258,9 @@ game's gamepad options stays the game's.
   not from the open street. Indoors the tail comes from all around you, more from where
   the walls are. By a house's door street
   and house blend: from the doorway you hear the room inside ring out, more with the door
-  open. **R** sets how much reverb you hear: off, quiet, normal (as in a real room),
-  strong.
+  open. **R** sets how much reverb you hear: off, quiet, light with clear walls (a light
+  reverb whose tail comes almost only from where the walls are: the walls stand out
+  without much reverb), normal (as in a real room), strong.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a

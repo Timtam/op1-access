@@ -239,6 +239,7 @@ struct RoomWant { op1rev::Params p; float wet; float weight; };
 RoomWant g_roomWant[ROOM_N] = { { op1rev::Params(), 1.0f, 1.0f }, { op1rev::Params(), 1.0f, 0.0f } };   // (g_mtx)
 float g_wallsWant[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // closeness front, right, back, left (g_mtx)
 float g_wallsBase = 0.35f;                           // every speaker's share regardless (g_mtx)
+float g_wallsLean = 0.5f;                            // what the walls' closeness adds (g_mtx)
 float g_echoRef = 300.0f;                            // the walls' distance around you (g_mtx; RadarLaw.h echo_share)
 constexpr float Z_FLAT = 150.0f;                     // a floor's worth of height counts as level (RadarLaw.h)
 // audio thread only:
@@ -329,10 +330,10 @@ void room_setup(int k, int r, const op1rev::Params& p, float wet) {
 // L/R hold the reverb send; on return the reverb (the caller adds it to the dry mix).
 void room_process(float* L, float* R) {
     RoomWant want[ROOM_N];
-    float walls[4], base;
+    float walls[4], base, lean;
     {
         std::lock_guard<std::mutex> lk(g_mtx);
-        base = g_wallsBase;
+        base = g_wallsBase; lean = g_wallsLean;
         for (int r = 0; r < ROOM_N; ++r) want[r] = g_roomWant[r];
         for (int w = 0; w < 4; ++w) walls[w] = g_wallsWant[w];
     }
@@ -375,8 +376,8 @@ void room_process(float* L, float* R) {
     {
         float raw[op1rev::OUTS];
         const float f = walls[0], rt = walls[1], b = walls[2], lf = walls[3];
-        raw[0] = base + 0.5f * (f + lf); raw[1] = base + 0.5f * (f + rt);
-        raw[2] = base + 0.5f * (b + lf); raw[3] = base + 0.5f * (b + rt);
+        raw[0] = base + lean * (f + lf); raw[1] = base + lean * (f + rt);
+        raw[2] = base + lean * (b + lf); raw[3] = base + lean * (b + rt);
         float ss = 0.0f;
         for (int k = 0; k < op1rev::OUTS; ++k) ss += raw[k] * raw[k];
         const float norm = std::sqrt(4.0f / (ss > 1e-6f ? ss : 1e-6f));
@@ -1030,7 +1031,7 @@ float SA_RoomEnergy(float rtMid, float size) {
     return REV_CAL * REV_CAL * op1rev::energy(rtMid, size);
 }
 
-void SA_SetRoomWalls(float front, float right, float back, float left, float base, float echoRef) {
+void SA_SetRoomWalls(float front, float right, float back, float left, float base, float echoRef, float lean) {
     float v[4] = { front, right, back, left };
     for (float& x : v) { if (!(x == x) || x < 0.0f) x = 0.0f; if (x > 1.0f) x = 1.0f; }
     if (!(base == base) || base <= 0.0f) base = 0.35f;
@@ -1039,12 +1040,13 @@ void SA_SetRoomWalls(float front, float right, float back, float left, float bas
     for (int w = 0; w < 4; ++w) g_wallsWant[w] = v[w];
     g_wallsBase = base;
     if (echoRef == echoRef && echoRef > 0.0f) g_echoRef = echoRef < 50.0f ? 50.0f : (echoRef > 4000.0f ? 4000.0f : echoRef);
+    g_wallsLean = (lean == lean && lean > 0.0f) ? (lean > 3.0f ? 3.0f : lean) : 0.5f;
 }
 
 void SA_SetRoomTilt(float tilt) {
     if (!(tilt == tilt)) tilt = 0.0f;
     if (tilt < -1.0f) tilt = -1.0f; else if (tilt > 1.0f) tilt = 1.0f;
-    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt, 0.35f, 0.0f);
+    SA_SetRoomWalls(0.3f, 0.3f + 0.3f * tilt, 0.3f, 0.3f - 0.3f * tilt, 0.35f, 0.0f, 0.5f);
 }
 
 int SA_EchoCount(void) { return ER_N; }

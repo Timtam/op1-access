@@ -8593,8 +8593,18 @@ M.ENV_AREA = {
     [7] = { rth = 0.8 },                         -- Forest (Woodlands)
 }
 -- the R key: off, quiet, normal, strong (a factor on wet)
-M.ENV_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.6 }
-M.ENV_STRENGTH_SAY = { [0] = N_("Reverb off"), [1] = N_("Reverb quiet"), [2] = N_("Reverb normal"), [3] = N_("Reverb strong") }
+-- (4, user 2026-11-30: "light reverb + more of the walls" -- with more reverb the walls came
+-- out more, but so did the reverb's side effects: a light reverb whose tail comes almost only
+-- from where the walls are, M.ENV_WALLS. R goes off, quiet, light with walls, normal, strong.)
+M.ENV_STRENGTH = { [0] = 0, [1] = 0.5, [2] = 1.0, [3] = 1.6, [4] = 0.6 }
+M.ENV_STRENGTH_SAY = { [0] = N_("Reverb off"), [1] = N_("Reverb quiet"), [2] = N_("Reverb normal"), [3] = N_("Reverb strong"),
+                       [4] = N_("Reverb light, walls clear") }
+M.ENV_CYCLE = { [0] = 1, [1] = 4, [4] = 2, [2] = 3, [3] = 0 }
+-- the tail's four speakers by the walls: base (every speaker's share), lean (how much the
+-- walls' closeness adds), the closeness's distance (c = 1 / (1 + d / it)); the walls level
+-- (4) leans hard and judges closeness sharper
+M.ENV_LEAN = { base = 0.35, lean = 0.5, dist = 400 }
+M.ENV_WALLS = { base = 0.05, lean = 1.5, dist = 200 }
 M.env_strength = 2
 M.env = { t = -1 }
 -- the room for a level (M.env_level_info's table or nil) -> name, { rt, rth, pre, size, cut, wet }
@@ -9216,6 +9226,20 @@ end
 -- bounds span a whole stretch of land), nor anything over 120 m long.
 M.TOP_MIN_N, M.TOP_MAX_HALF = 4, 6000
 M.top_names = {}
+-- a hit on one of the level editor's invisible collision boxes (no mesh, its actor's name
+-- holds "Collision": KSMapEditorBP_<level>_F_Collision): (cached by name)
+M.fence_names = {}
+M.fence_box = function(mc, mn, ac, an)
+    local key = tostring(mc) .. ":" .. tostring(mn) .. "|" .. tostring(ac) .. ":" .. tostring(an)
+    local v = M.fence_names[key]
+    if v == nil then
+        local mesh = mc and (M.fname_str(mc, mn) or "") or ""
+        local actor = ac and (M.fname_str(ac, an) or "") or ""
+        v = (mesh == "" or mesh == "?") and actor:lower():find("collision", 1, true) ~= nil
+        M.fence_names[key] = v
+    end
+    return v
+end
 -- the hit mesh (cmp, num), its drawn top z and half extents, your floor's z -> the wall's
 -- height over your floor (units), or false
 M.wall_top = function(mc, mn, top, hx, hy, floor_z)
@@ -9375,6 +9399,10 @@ M.echo_step = function(now, p, px, py, pz)
             cosi = 0.7
             if type(nx) == "number" and type(ny) == "number" then cosi = math.min(1, math.abs(dx * nx + dy * ny)) end
             mat = M.occ_material(mc, mn, ac, an)
+            -- (in a house the level editor's invisible collision boxes stand where its walls
+            -- are -- outdoors they fence a cliff's edge, nothing that echoes: user 2026-11-30, a
+            -- room in Klippenland whose right wall was such a box answered 30 %, dull)
+            if mat == "light" and ctx == "house" and M.fence_box(mc, mn, ac, an) then mat = "wall" end
             if rr then top = M.wall_top(mc, mn, btop, bhx, bhy, floor_z) end
         end
         -- inside a house or a cave the walls you can't see count too: the levels leave a house's
@@ -9397,7 +9425,7 @@ M.echo_step = function(now, p, px, py, pz)
         if d then
             E.free[i], E.bound[i], E.hitmat[i] = d, d, mat
             delay, gain, fc = M.echo_tap(d, cosi, mat, s)
-            c = 1 / (1 + d / 400)
+            c = 1 / (1 + d / ((M.env_strength == 4) and M.ENV_WALLS.dist or M.ENV_LEAN.dist))
             csum = csum + c
             parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, M.MAT_LETTER[mat] or "?")
         end
@@ -9434,15 +9462,20 @@ M.echo_step = function(now, p, px, py, pz)
         -- (every speaker's share regardless: indoors 0.35, a hall's tail all around; outdoors
         -- from the walls, 0.1 + 0.25 x the trapped share -- an open street's tail is no dome)
         local rm = M.room_now
-        local base = (ctx == "out") and (0.1 + 0.25 * math.min(1, (rm and rm.trap) or 0.5)) or 0.35
+        local base = (ctx == "out") and (0.1 + 0.25 * math.min(1, (rm and rm.trap) or 0.5)) or M.ENV_LEAN.base
+        local lean = M.ENV_LEAN.lean
+        if M.env_strength == 4 then base, lean = M.ENV_WALLS.base, M.ENV_WALLS.lean end
         -- (how far the walls around stand, the median of the ring's walls: a sound's share of
         -- the echoes is d / (d + 2 x it) -- near things' echoes weaker, RadarLaw.h echo_share)
         local ws = {}
         for i = 1, #E.dirs do if E.free[i] < M.ECHO_RANGE then ws[#ws + 1] = E.free[i] end end
         table.sort(ws)
         local eref = #ws > 0 and math.floor(ws[(#ws + 1) // 2] / 25 + 0.5) * 25 or 300
-        local key = string.format("%.2f %.2f %.2f %.2f %.2f %d", side[1], side[2], side[3], side[4], base, eref)
-        if key ~= E.wallskey then E.wallskey = key; pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4], base, eref) end
+        local key = string.format("%.2f %.2f %.2f %.2f %.2f %d %.2f", side[1], side[2], side[3], side[4], base, eref, lean)
+        if key ~= E.wallskey then
+            E.wallskey = key
+            pcall(shim.AudioSetRoomWalls, side[1], side[2], side[3], side[4], base, eref, lean)
+        end
     elseif shim.AudioSetRoomTilt then
         pcall(shim.AudioSetRoomTilt, (side[2] - side[4]) / (side[2] + side[4] + 0.3))
     end
@@ -9878,8 +9911,9 @@ do
 end
 -- R: the reverb's strength (off, quiet, normal, strong), Shift + R: walls muffle or not
 pcall(RegisterKeyBind, Key.R, function()
-    M.env_strength = (M.env_strength + 1) % 4
+    M.env_strength = M.ENV_CYCLE[M.env_strength] or 0
     M.env.sent, M.env.t = {}, -1   -- (the next pump sends it)
+    M.echo.wallskey = nil          -- (the tail's lean anew)
     speak(tr(M.ENV_STRENGTH_SAY[M.env_strength]))
     M.settings_save()
 end)
