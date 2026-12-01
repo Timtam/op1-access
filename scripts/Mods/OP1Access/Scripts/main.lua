@@ -4141,6 +4141,34 @@ M.ml_list = function(cls)
     M.ml_cache[cls] = { t = now, l = l, h = hs }
     return l
 end
+-- A LIST ANOTHER MAIN-MENU SCREEN LEFT ACTIVE (user 2026-12-01: after a job change the
+-- abilities screen stayed silent): a ListWidget_C whose owner (its outer's outer, as in
+-- M.ml_screen) is one of the screens below but not the one on top of the UI stack. Lists of
+-- other owners, and any list while a list itself is on top, count as before. The owner's
+-- class is kept per list address until the menu closes (M.menu_lists_tick).
+M.ML_SCREENS = { MainMenuItemListWidget_C = true, MainMenuAbilityWidget_C = true, EquipmentMenuWidget_C = true,
+    ShopMenuWidget_C = true, SupportAbilityChangeWidget_C = true, MainMenuMissionRecord_C = true, JobStatusWidget_C = true }
+M.ml_owner_cls = {}
+M.ml_stale = function(l, top)
+    if not top or top == "ListWidget_C" then return false end
+    local a = M.addr_of(l)
+    local cls = a and M.ml_owner_cls[a]
+    if cls == nil then
+        local owner
+        pcall(function() owner = l:GetOuter():GetOuter() end)
+        if owner then pcall(function() cls = class_name_of(owner) end) end
+        cls = cls or false
+        if a then M.ml_owner_cls[a] = cls end
+    end
+    if cls and M.ML_SCREENS[cls] and cls ~= top then
+        if M.ml_stale_logged ~= a then
+            M.ml_stale_logged = a
+            log(string.format("ML list %X of %s left active, %s on top: skipped", a or 0, cls, tostring(top)))
+        end
+        return true
+    end
+    return false
+end
 -- "items" / "abilities" / "equip" / nil, with the owner widget and which of its lists.
 -- The owner is the list's outer's outer (owner -> WidgetTree -> list), so no object
 -- search is needed; the FindAllOf search below is only the fallback.
@@ -4571,6 +4599,26 @@ M.poll_menu_list = function()
         local js = ja and shim and shim.Peek and shim.Peek(ja + M.JOB_STATE, "u8")
         if js ~= 8 and js ~= 12 then return end
     end
+    -- THE ABILITIES SCREEN'S LITTLE SUB MENU ("Fertigkeiten erlernen" / "Hilfsfertigkeiten
+    -- ausrüsten", the latter "???" until unlocked): State 2, the choice in
+    -- SubMenuSelectCommand (the panels' cursor icons all read as shown). -> true if said.
+    local function abil_submenu(o)
+        local state, cmd = nil, nil
+        pcall(function() state, cmd = o.State, o.SubMenuSelectCommand end)
+        if state ~= 2 or M.wvis(o) == 1 then return false end
+        local p
+        pcall(function() p = cmd and o.SubMenuCommandAbility or o.SubMenuSupportAbility end)
+        local t, un = p and M.wtext(p.MenuText), false
+        pcall(function() un = p.IsUnEnable end)
+        local s = (t == "???" or un) and tr("Locked skill") or (t or "?")
+        local sig = "S" .. s
+        if sig ~= st.said then st.said = sig; speak(s) end
+        return true
+    end
+    -- (from the screen on top first, user 2026-12-01: after a job change on the jobs screen
+    -- the sub menu stayed silent until the menu was opened again -- it was read only when
+    -- no list at all was active, and a list the jobs screen had left active stood in front)
+    if not w and top == "MainMenuAbilityWidget_C" and aw and abil_submenu(aw) then return end
     -- the focused list itself, as GetActiveStack returns it: the equipment screen has two
     -- lists active at once (slots, items) and the scan below took the wrong one
     if not w and top == "ListWidget_C" and aw then w = aw end
@@ -4578,26 +4626,12 @@ M.poll_menu_list = function()
         for _, l in ipairs(M.ml_list("ListWidget_C")) do
             local act = false
             pcall(function() act = l.ActiveFlag end)
-            if act and M.wvis(l) == 0 then w = l; break end
+            if act and M.wvis(l) == 0 and not M.ml_stale(l, top) then w = l; break end
         end
     end
     if not w then
-        -- the abilities screen's little sub menu ("Fertigkeiten erlernen" / "Hilfs-
-        -- fertigkeiten ausrüsten", the latter "???" until unlocked): State 2, the choice
-        -- in SubMenuSelectCommand (the panels' cursor icons all read as shown)
         for _, o in ipairs(M.ml_list("MainMenuAbilityWidget_C")) do
-            local state, cmd = nil, nil
-            pcall(function() state, cmd = o.State, o.SubMenuSelectCommand end)
-            if state == 2 and M.wvis(o) ~= 1 then
-                local p
-                pcall(function() p = cmd and o.SubMenuCommandAbility or o.SubMenuSupportAbility end)
-                local t, un = p and M.wtext(p.MenuText), false
-                pcall(function() un = p.IsUnEnable end)
-                local s = (t == "???" or un) and "Locked" or (t or "?")
-                local sig = "S" .. s
-                if sig ~= st.said then st.said = sig; speak(s) end
-                return
-            end
+            if abil_submenu(o) then return end
         end
         st.said, st.help_said, st.first_at = nil, nil, nil
         return
@@ -4849,6 +4883,7 @@ M.menu_lists_tick = function()
         if M.ml.said then M.ml.said, M.ml.help_said = nil, nil end
         M.ml.first_at = nil
         if next(M.ml_cache) then M.ml_cache = {} end
+        if next(M.ml_owner_cls) then M.ml_owner_cls, M.ml_stale_logged = {}, nil end
         return
     end
     local now = os.clock()

@@ -5,6 +5,14 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+### Menus
+
+- “Abilities” in the main menu is read again after a job change. After changing a
+  traveler's job on the jobs screen, the abilities screen opened without a word (its first
+  choice, “Learn skills” or “Equip support skills”) until the menu was opened again. A
+  support skill entry not unlocked yet is now said as “Locked skill” in your language; it
+  was said in English.
+
 ## [0.2.1] - 2026-11-30
 
 ### Exploring
