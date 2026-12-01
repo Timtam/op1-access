@@ -5,6 +5,12 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+### Exploring
+
+- The arena in Victorskuhl, the theaters and the auction room sound like stone halls, not
+  like caves. The game gives them its cave reverb, and the radar rang them like a bare cave
+  11 m high: about 2.5 seconds in the arena's hall, now about 1.8.
+
 ### Menus
 
 - “Abilities” in the main menu is read again after a job change. After changing a

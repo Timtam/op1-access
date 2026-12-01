@@ -243,7 +243,8 @@ game's gamepad options stays the game's.
   head measures it past them. The great halls the game builds as levels of their own,
   the cathedrals (such as Heiligenbrück's) and palaces, ring as halls, as high as their
   walls and pillars stand. The mansions you explore as dungeons (such as Haus Morlock)
-  sound like furnished rooms, not like caves. Outdoors the house fronts count by their height: a street
+  sound like furnished rooms, not like caves; the arena in Victorskuhl, the theaters and
+  the auction room like stone halls. Outdoors the house fronts count by their height: a street
   between tall houses rings, one between garden walls hardly. The floor counts as far as
   it reaches, measured all round you: a carpet runner down a stone nave by its share.
   Curtains, banners, upholstery and full bookshelves swallow sound. How much of a sound

@@ -204,7 +204,9 @@ test("the room by the level", function()
     assert(n == "town", n)
     n = M.env_room_for({ kind = 1, area = 1, reverb = false })
     assert(n == "field", n)
-    n = M.env_room_for({ kind = 0, area = 3, reverb = true })   -- a town part with the flag
+    n = M.env_room_for({ kind = 0, area = 3, reverb = true })   -- a town part with the flag: a built hall
+    assert(n == "interior", n)
+    n = M.env_room_for({ kind = 2, area = 3, reverb = true })   -- a dungeon with the flag
     assert(n == "cave", n)
     n = M.env_room_for(nil)
     assert(n == "default", n)
@@ -699,7 +701,36 @@ test("a hall level: the context by its name; a house inside it, a flagged cave s
     assert(M.room_ctx({ id = 64, kind = 0, name = "T_River_L_C" }, false) == "hall", "Heiligenbrueck's cathedral: a hall")
     assert(M.room_ctx({ id = 62, kind = 0, name = "T_River_L_A" }, false) == "out", "the town's streets: outdoors")
     assert(M.room_ctx({ id = 64, kind = 0, name = "T_River_L_C" }, true) == "house", "a room inside the hall: a house")
-    assert(M.room_ctx({ id = 132, kind = 0, name = "T_Sea_L_C", reverb = true }, false) == "cave", "the game's reverb flag first")
+    assert(M.room_ctx({ id = 132, kind = 0, name = "T_Sea_L_C", reverb = true }, false) == "interior",
+        "a town level with the game's reverb flag (the auction room): an interior")
+    assert(M.room_ctx({ id = 21, kind = 2, name = "D_Mount_1_1", reverb = true }, false) == "cave",
+        "a dungeon with the flag: a cave")
+end)
+
+test("a town level with the reverb flag: a stone hall as high as its floor suggests, not a cave", function()
+    local M = setup().M
+    local arena = { id = 166, kind = 0, area = 7, reverb = true, name = "T_Forest_L_C" }
+    assert(M.room_ctx(arena, false) == "interior", "Victorskuhl's arena: an interior")
+    assert(M.room_ctx(arena, true) == "house", "its side rooms: a house")
+    local name, p = M.env_room_for(arena)
+    assert(name == "interior" and p.rt < 2.0, "until measured: an interior's preset: " .. name)
+    -- the arena's lobby, 12 x 13 m, its walls drawn 11 m high, a rock floor
+    local function lobby(lv)
+        local T = setup()
+        WORLD = room_walls(-600, 600, -650, 650, 1100, "ObjMD_Coliseum_In")
+        T.M.env.inhouse, T.M.env.lv = false, lv
+        T.M.echo.floor = "rock"
+        T.M.room_now = nil
+        for _ = 1, 30 do ring(T) end
+        return T.M.room_now
+    end
+    local cave = lobby({ id = 21, kind = 2, reverb = true, name = "D_Cave_Test" })
+    local hall = lobby(arena)
+    print(string.format("  the lobby as a cave: %.1f m high, %.2f s; as an interior: %.1f m high, %.2f s",
+        cave.H, cave.rtM, hall.H, hall.rtM))
+    assert(cave.ctx == "cave" and hall.ctx == "interior", cave.ctx .. " / " .. hall.ctx)
+    assert(hall.H < 8 and hall.H < cave.H, "as high as its floor suggests")
+    assert(hall.rtM < 0.85 * cave.rtM and hall.rtM > 1.2, "a stone hall: shorter than the cave, still a hall")
 end)
 
 test("a manor: furnished, as high as its floor suggests -- not a bare cave 15 m high", function()
