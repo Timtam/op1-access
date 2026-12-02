@@ -19,6 +19,14 @@ turns that section into the next version and uses it as the release notes.
   support skill entry not unlocked yet is now said as “Locked skill” in your language; it
   was said in English.
 
+### Battles
+
+- **Tab** (on a controller the left stick click) gives an overview of what is wrong in the
+  party, the worst first: who is down, whose HP is at a quarter or less (“critical”) or at
+  half or less, who suffers from poison, blindness, sleep or another weakening effect, and
+  whose SP are at a quarter or less. Then the enemies that are broken now. When all are
+  fine: “No problems in the party”.
+
 ## [0.2.1] - 2026-11-30
 
 ### Exploring

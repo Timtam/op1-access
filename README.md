@@ -149,6 +149,7 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **1 to 5** | Enemy 1 to 5: name, shield, weaknesses, status effects |
 | **6 to 9** | Party member 1 to 4: HP, SP, BP, status effects |
 | **0** | The turn order from the current turn on, this round and the next, each enemy with its position (the number key that reads it), so two of the same name can be told apart |
+| **Tab** | Overview: what is wrong in the party, the worst first (down, HP at a quarter or less “critical”, HP at half or less, weakening effects such as poison or blindness, SP at a quarter or less), then the enemies broken now; “No problems in the party” when all are fine |
 
 ### On the world map (main menu, *World Map*)
 
@@ -176,7 +177,7 @@ triggers. Everything else stays the game's.
 | **Right stick click (R3)** | Walk to the target; again to stop | The turn order (like 0) |
 | **Right trigger (RT)** | Guide to the target on / off | — |
 | **Left trigger (LT)** | The target's direction, distance and the way there | — |
-| **Left stick click (L3)** | The current objective | — |
+| **Left stick click (L3)** | The current objective | The overview (like Tab) |
 
 On the world map, the right stick left / right picks the places (like Page Up / Down;
 up / down stays the game's zoom) and LT says the route. At character select the right

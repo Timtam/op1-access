@@ -5348,7 +5348,7 @@ M.bt_icon_status = function(ic)   -- -> "poisoned, 2 turns" or nil
     if t and t:match("^%d+$") and not M.placeholder(t) then
         name = name .. ", " .. trn("%d turn", "%d turns", tonumber(t))
     end
-    return name
+    return name, dir   -- (dir: "Up" helps, "Down" weakens)
 end
 M.bt_statuses = function(icons)   -- unique effects of a list of BuffIcon_C widgets
     local out, seen = {}, {}
@@ -6091,6 +6091,90 @@ M.bt_key_read = function(n)
         pcall(M.bt_order)
     end
 end
+-- THE OVERVIEW (Tab, the pad's L3; user 2026-12-02: "an overview key that sums up the
+-- problems: characters with low health, little SP, status effects"). Each traveler with
+-- something wrong, the worst first: down; HP at a quarter or less ("critical"), at half or
+-- less; the effects that weaken (the panel's Down icons: poison, blindness, sleep, stats
+-- down ...); SP at a quarter or less. Then the enemies broken now (the moment to boost).
+-- Nothing wrong in the party: it says so.
+M.BT_LOW, M.BT_CRIT = 0.5, 0.25
+-- a traveler { name, dead, hp, hpmax, sp, spmax, debuffs = { "poisoned, 2 turns", ... } }
+-- -> rank (0 down, 1 critical HP, 2 low HP, 3 weakened, 4 low SP) and the words, or nil
+M.bt_member_problems = function(m)
+    if m.dead then return 0, trf("%s is down", m.name) end
+    local parts, rank = {}, nil
+    if m.hp and m.hpmax and m.hpmax > 0 and m.hp <= m.hpmax * M.BT_LOW then
+        local crit = m.hp <= m.hpmax * M.BT_CRIT
+        parts[#parts + 1] = trf("HP %d of %d", m.hp, m.hpmax) .. (crit and (", " .. tr("critical")) or "")
+        rank = crit and 1 or 2
+    end
+    for _, d in ipairs(m.debuffs or {}) do parts[#parts + 1] = d end
+    if #(m.debuffs or {}) > 0 then rank = rank or 3 end
+    if m.sp and m.spmax and m.spmax > 0 and m.sp <= m.spmax * M.BT_CRIT then
+        parts[#parts + 1] = trf("SP %d of %d", m.sp, m.spmax)
+        rank = rank or 4
+    end
+    if not rank then return nil end
+    return rank, m.name .. ": " .. table.concat(parts, ", ")
+end
+-- the travelers (in the party's order) and the broken enemies' names -> the overview
+M.bt_overview_text = function(members, broken)
+    local rows = {}
+    for i, m in ipairs(members) do
+        local rank, s = M.bt_member_problems(m)
+        if rank then rows[#rows + 1] = { rank = rank, i = i, s = s } end
+    end
+    table.sort(rows, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        return a.i < b.i
+    end)
+    local out = {}
+    for _, r in ipairs(rows) do out[#out + 1] = r.s end
+    if #out == 0 then out[1] = tr("No problems in the party") end
+    if broken and #broken > 0 then out[#out + 1] = trf("Broken: %s", table.concat(broken, ", ")) end
+    return table.concat(out, ". ")
+end
+-- a panel's number ("1.234", "1,234" -> 1234), or nil
+M.bt_num = function(s)
+    if type(s) ~= "string" or M.placeholder(s) then return nil end
+    local d = s:gsub("%D", "")
+    return tonumber(d)
+end
+-- the weakening effects on a party panel: its Down icons, each once
+M.bt_debuffs = function(w)
+    local out, seen = {}, {}
+    for k = 0, 3 do
+        for _, nm in ipairs({ "DebuffIcon_0", "BuffIcon_0" }) do
+            local ic, s, dir
+            pcall(function() ic = w[nm .. k] end)
+            if ic then pcall(function() s, dir = M.bt_icon_status(ic) end) end
+            local key = s and s:match("^[^,]+")
+            if s and dir == "Down" and not seen[key] then seen[key] = true; out[#out + 1] = s end
+        end
+    end
+    return out
+end
+M.bt_overview = function()
+    local members = {}
+    for _, pm in ipairs(M.bt_party()) do
+        local w, m = pm.w, { name = pm.name }
+        pcall(function() m.dead = w.IsDead == true end)
+        pcall(function() m.hp, m.hpmax = M.bt_num(M.wtext(w.TextHPValue)), M.bt_num(M.wtext(w.TextHPMaxValue)) end)
+        pcall(function() m.sp, m.spmax = M.bt_num(M.wtext(w.TextMPValue)), M.bt_num(M.wtext(w.TextMPMaxValue)) end)
+        m.debuffs = M.bt_debuffs(w)
+        members[#members + 1] = m
+    end
+    if #members == 0 then speak(tr("The battle is starting")); return end
+    local broken, living = {}, M.bt_living()
+    for _, en in ipairs(living) do
+        local sh
+        pcall(function() sh = M.wtext(en.w.BreakStatusIcon.Text_BreakGauge) end)
+        if sh == "0" then broken[#broken + 1] = M.bt_target_name(en, living) end
+    end
+    local s = M.bt_overview_text(members, broken)
+    log("BKEY overview: " .. s)
+    speak(s)
+end
 -- Turn order: the timeline's ActionOrderIcon_C widgets (visible, EnableActionOrder),
 -- one per character and round; IsNextOrder marks the next round's row. (The
 -- timeline's own InterceptIcon_0x slots stayed empty in tests.) Listed in widget
@@ -6200,6 +6284,12 @@ for n = 0, 9 do
         end)
     end)
 end
+-- Tab: the overview of the party's problems (battle only; the game leaves Tab alone)
+pcall(function()
+    RegisterKeyBind(Key.TAB, function()
+        if M.battle_now then M.in_gt(function() pcall(M.bt_overview) end) end
+    end)
+end)
 
 -- The screen polls, ON THE GAME THREAD since 2026-11-14. On the async loop they raced
 -- the game (the game died while idle in a menu) and their UFunction calls took queued
@@ -14827,7 +14917,7 @@ end   -- nav do-block
 --               game's zoom), LT = Ctrl+Backspace (the route)
 --   character select: right stick up or left = Page Up, down or right = Page Down
 --   battle:     right stick left/right = the enemies one by one (keys 1-5), up/down = the
---               party (6-9), R3 = the turn order (0)
+--               party (6-9), R3 = the turn order (0), L3 = the overview (Tab)
 -- The stick is four directions (the stronger axis past 60 %, free again under 35 %,
 -- repeating after 0.55 s every 0.3 s); a trigger counts past half its travel.
 M.PAD_MAP = {
@@ -14838,7 +14928,7 @@ M.PAD_MAP = {
     charselect = { up = { "key", "PAGE_UP" }, left = { "key", "PAGE_UP" }, down = { "key", "PAGE_DOWN" },
         right = { "key", "PAGE_DOWN" } },
     battle = { left = { "enemy", -1 }, right = { "enemy", 1 }, up = { "party", -1 }, down = { "party", 1 },
-        r3 = { "key", "ZERO" } },
+        r3 = { "key", "ZERO" }, l3 = { "key", "TAB" } },
 }
 M.PAD_PRESS, M.PAD_FREE = 0.6 * 32767, 0.35 * 32767
 M.PAD_DELAY, M.PAD_REPEAT = 0.55, 0.3
