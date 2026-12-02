@@ -259,6 +259,11 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   caused with a level-1 Cyrus (Verteidigen sets none), so only "no phantom effects" is
   checked. Unused icon copies first gave a false "elemental attack up, 8 turns"; now
   only icons with `IconIN` count.
+- **The overview (Tab, 0a3d83c): in a unit test only.** It takes the party panels' HP and
+  SP texts (numbers with separators stripped), `IsDead`, and the weakening effects (the
+  `Down` icons, as above), and the enemies whose shield reads "0". Whether a real poison
+  or blindness shows up there is as untested as the status effects themselves; the log
+  line "BKEY overview: ..." shows what was said.
 - **Damage numbers** are read since 2026-11-14 (8aad812), together with healing and
   shield changes: "Eissentinel 55 weak, Eissentinel broken", "Cyrus 26", "Cyrus +500
   HP", "Eissentinel recovers, shield 1". Checked against one enemy. Not yet heard: SP
