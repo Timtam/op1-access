@@ -203,9 +203,11 @@ def main():
             f = base + ext
             if f in in_pak and not os.path.exists(os.path.join(work, f)):
                 want.append(f)
-    if want:
+    # (in portions: a town's hundreds of assets made one command line longer than Windows
+    # takes, WinError 206 -- Victorskuhl, 2026-12-02)
+    for k in range(0, len(want), 80):
         cmd = [repak, "unpack", "-q", "-o", work]
-        for f in want:
+        for f in want[k:k + 80]:
             cmd += ["-i", f]
         subprocess.run(cmd + [pak], check=True)
 
