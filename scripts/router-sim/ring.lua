@@ -10,7 +10,9 @@
 --   a ray down; you stand 82 over it, as the capsule's center does.
 -- Environment: RING_MAT=stone|wall|wood|light (the walls' material: the world files carry
 --   no mesh names, so every hit is "wall" without it), RING_FLOOR (the floor's footstep
---   material, default stone), RING_HIGHPER=0 (without the high ring).
+--   material, default stone), RING_HIGHPER=0 (without the high ring), RING_SPACE=1 (also the
+--   spaces beside the spot: main.lua's M.space_scan, each with its mouth and its sound;
+--   RING_SPACE=2 with every ray of each space's own ring).
 -- Per spot: the ring's free distances on channel 0, its bounds (channel 1 and the house box
 -- in enclosed contexts), the room's shape (with the high ring), the room's numbers.
 local function dirof(p)
@@ -40,7 +42,8 @@ local shim = {
     end,
     TraceHit = function(_, sx, sy, sz, ex, ey, ez)
         local ok, hit, oh = lb(sx, sy, sz, ex, ey, ez, 0)
-        return ok, hit, oh and oh.Distance or 0
+        local n = oh and oh.Normal
+        return ok, hit, oh and oh.Distance or 0, nil, nil, nil, nil, n and n.X, n and n.Y, n and n.Z
     end,
     AudioSetEcho = function() end, AudioSetRoomWalls = function() end, AudioSetOcclusion = function() end,
     ObjArraySetup = function() return 1, true end, Peek = function() return nil end,
@@ -101,4 +104,33 @@ for i = 4, #arg do
         R.ctx, R.area or 0, R.width or 0, R.H and string.format(", %.1f m high", R.H) or "",
         R.rtL, R.rtM, R.rtH, R.pre, R.size, R.wet, R.rc or -1,
         E.flutter and string.format(", flutter %.1f m across", E.flutter.W / 100) or ""))
+    if os.getenv("RING_SPACE") then
+        local measure = M.space_measure
+        if os.getenv("RING_SPACE") == "2" then
+            -- (every ray of a space's own ring: where it ends, its face, out through the mouth)
+            M.space_measure = function(qx, qy, z, floor_z, mo, c, fm, trace)
+                print(string.format("    measured from (%.0f,%.0f), mouth (%.0f,%.0f)-(%.0f,%.0f):", qx, qy, mo.lx, mo.ly, mo.rx, mo.ry))
+                local function t2(sx, sy, sz, ex, ey, ez, b)
+                    local r = table.pack(trace(sx, sy, sz, ex, ey, ez, b))
+                    local dx, dy = ex - sx, ey - sy
+                    local l = math.sqrt(dx * dx + dy * dy)
+                    local d = (r[2] and type(r[3]) == "number") and r[3] + 10 or M.SPACE_RANGE
+                    local out = M.seg_cross(qx, qy, qx + dx / l * d, qy + dy / l * d, mo.lx, mo.ly, mo.rx, mo.ry)
+                    local cs = (type(r[8]) == "number") and math.abs((dx * r[8] + dy * r[9]) / l) or -1
+                    print(string.format("      %4.0f deg: %5.0f%s, cos %.2f%s", math.deg(math.atan(dy, dx)) % 360, d,
+                        r[2] and "" or " (nothing)", cs, out and ", out through the mouth" or ""))
+                    return table.unpack(r, 1, r.n)
+                end
+                return measure(qx, qy, z, floor_z, mo, c, fm, t2)
+            end
+        end
+        local found = M.space_scan(E, x, y, floor + 82, R.ctx, 4)
+        M.space_measure = measure
+        if #found == 0 then print("  no space beside") end
+        for k, s in ipairs(found) do
+            print(string.format("  space %d: mouth (%.0f,%.0f) %.1f m wide, %.1f m from you, %.0f m deep -> %.2f s, size %.2f, wet %.2f%s",
+                k, s.x, s.y, 2 * s.half / 100, s.dist / 100, s.depth / 100, s.rtM, s.size, s.wet,
+                s.flMs > 0 and string.format(", flutter %.1f ms (%.1f m) keeps %.2f", s.flMs, (s.flW or 0) / 100, s.flFb) or ""))
+        end
+    end
 end

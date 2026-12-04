@@ -71,7 +71,11 @@ numbers instead of by walking there.
   `hall` (a level of `M.ROOM_HALLS`; `RING_LEVEL` names it).
 - The world files carry no mesh names: every wall is "unknown" unless `RING_MAT=stone`
   (or `wall`, `wood`, `light`) says what it is. `RING_FLOOR` sets the floor's footstep
-  material (default stone), `RING_HIGHPER=0` leaves the high ring out.
+  material (default stone), `RING_HIGHPER=0` leaves the high ring out. `RING_SPACE=1`
+  adds the spaces beside the spot (`M.space_scan`: alleys, archways, yards behind a gap,
+  each with its mouth and its sound), `RING_SPACE=2` also every ray of each space's own
+  ring (where it ends, how squarely it meets its wall, whether it goes out through the
+  mouth).
 - Per spot it prints the ring's free distances, its bounds (channel 1 in enclosed
   contexts), the room's shape with the high ring, and the room: area, width, the assumed
   height, the decay of lows, mids and highs, pre-delay, size and level.

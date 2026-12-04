@@ -1,5 +1,6 @@
 -- A level's collision (scripts/level-collision.py) as the traces the router makes:
--- line_blocked(ksl, p, sx, sy, sz, ex, ey, ez, ch) -> ok, hit, { Distance }, like main.lua's.
+-- line_blocked(ksl, p, sx, sy, sz, ex, ey, ez, ch) -> ok, hit, { Distance, Normal = { X, Y, Z }
+-- (the face it entered; none when it started inside) }, like main.lua's.
 -- ch "pawn" is the capsule's own profile (sees everything); anything else is channel 0,
 -- which doesn't see blocking volumes. A trace that starts inside a solid hits at 0, as the
 -- game's do (the router's "no room to stand" test relies on it).
@@ -35,7 +36,7 @@ function W.load(path, opts)
     local lx0, lx1, ly0, ly1 = min(sx, ex), max(sx, ex), min(sy, ey), max(sy, ey)
     local lz0, lz1 = min(sz, ez), max(sz, ez)
     stamp = stamp + 1
-    local best
+    local best, bn
     for gx = floor(lx0 / GS), floor(lx1 / GS) do
       for gy = floor(ly0 / GS), floor(ly1 / GS) do
         local l = G[gx * 100000 + gy]
@@ -53,6 +54,7 @@ function W.load(path, opts)
                 local t0, t1 = 0, 1
                 local pl = s[8]
                 local miss = false
+                local fn = nil   -- (the face it enters by)
                 for j = 1, #pl, 4 do
                   local nx, ny, nz, d = pl[j], pl[j + 1], pl[j + 2], pl[j + 3]
                   local dist = nx * sx + ny * sy + nz * sz - d
@@ -62,21 +64,24 @@ function W.load(path, opts)
                   else
                     local t = -dist / den
                     if den < 0 then
-                      if t > t0 then t0 = t end
+                      if t > t0 then t0 = t; fn = j end
                     elseif t < t1 then
                       t1 = t
                     end
                     if t0 > t1 then miss = true; break end
                   end
                 end
-                if not miss and (not best or t0 < best) then best = t0 end
+                if not miss and (not best or t0 < best) then
+                  best = t0
+                  bn = fn and { X = pl[fn], Y = pl[fn + 1], Z = pl[fn + 2] } or nil
+                end
               end
             end
           end
         end
       end
     end
-    if best then return true, true, { Distance = best * sqrt(dx * dx + dy * dy + dz * dz) } end
+    if best then return true, true, { Distance = best * sqrt(dx * dx + dy * dy + dz * dz), Normal = bn } end
     return true, false, nil
   end
   -- the floor at (x, y) under height `from` on the capsule's profile, or nil
