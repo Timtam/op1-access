@@ -11,8 +11,9 @@
 -- Environment: RING_MAT=stone|wall|wood|light (the walls' material: the world files carry
 --   no mesh names, so every hit is "wall" without it), RING_FLOOR (the floor's footstep
 --   material, default stone), RING_HIGHPER=0 (without the high ring), RING_SPACE=1 (also the
---   spaces beside the spot: main.lua's M.space_scan, each with its mouth and its sound;
---   RING_SPACE=2 with every ray of each space's own ring).
+--   spaces beside the spot: main.lua's M.space_scan, each with its mouth and its sound, and
+--   the traces the scan took; RING_SPACE=2 also the fronts it swept and every ray of each
+--   space's own ring).
 -- Per spot: the ring's free distances on channel 0, its bounds (channel 1 and the house box
 -- in enclosed contexts), the room's shape (with the high ring), the room's numbers.
 local function dirof(p)
@@ -105,8 +106,35 @@ for i = 4, #arg do
         R.rtL, R.rtM, R.rtH, R.pre, R.size, R.wet, R.rc or -1,
         E.flutter and string.format(", flutter %.1f m across", E.flutter.W / 100) or ""))
     if os.getenv("RING_SPACE") then
-        local measure = M.space_measure
+        local measure, fronts, th = M.space_measure, M.space_fronts, M.trace_hit
+        local sweep, probe = M.space_sweep, M.space_probe
+        local traces = 0
+        M.trace_hit = function(...) traces = traces + 1; return th(...) end
         if os.getenv("RING_SPACE") == "2" then
+            -- (the fronts the fan found, each swept for openings)
+            M.space_fronts = function(...)
+                local out = fronts(...)
+                for k, f in ipairs(out) do
+                    print(string.format("    front %d: %.1f m from you, facing (%.2f,%.2f), %d rays", k, f.d / 100, f.nx, f.ny, f.n))
+                end
+                return out
+            end
+            -- (each front's points along it: o on it, - into a gap, x something before it)
+            M.space_sweep = function(px, py, z, fr, trace)
+                local marks = {}
+                M.space_probe = function(...)
+                    local c = probe(...)
+                    marks[#marks + 1] = c == "on" and "o" or (c == "gap" and "-" or "x")
+                    return c
+                end
+                local K = math.floor(math.sqrt(math.max(0, M.SPACE_FLANK ^ 2 - fr.d ^ 2)) / M.SPACE_STEP)
+                local out, fx, fy, tx, ty = sweep(px, py, z, fr, trace)
+                M.space_probe = probe
+                print(string.format("    swept %.1f m off, facing (%.2f,%.2f), along (%.2f,%.2f) from %.1f to %.1f m: %s -> %d",
+                    fr.d / 100, fr.nx, fr.ny, tx, ty, -K * M.SPACE_STEP / 100, K * M.SPACE_STEP / 100,
+                    table.concat(marks, "", 1, math.min(#marks, 2 * K + 1)), #out))
+                return out, fx, fy, tx, ty
+            end
             -- (every ray of a space's own ring: where it ends, its face, out through the mouth)
             M.space_measure = function(qx, qy, z, floor_z, mo, c, fm, trace)
                 print(string.format("    measured from (%.0f,%.0f), mouth (%.0f,%.0f)-(%.0f,%.0f):", qx, qy, mo.lx, mo.ly, mo.rx, mo.ry))
@@ -125,7 +153,8 @@ for i = 4, #arg do
             end
         end
         local found = M.space_scan(E, x, y, floor + 82, R.ctx, 4)
-        M.space_measure = measure
+        M.space_measure, M.space_fronts, M.trace_hit, M.space_sweep = measure, fronts, th, sweep
+        print(string.format("  the spaces' scan: %d traces", traces))
         if #found == 0 then print("  no space beside") end
         for k, s in ipairs(found) do
             print(string.format("  space %d: mouth (%.0f,%.0f) %.1f m wide, %.1f m from you, %.0f m deep -> %.2f s, size %.2f, wet %.2f%s",

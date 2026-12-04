@@ -73,9 +73,11 @@ numbers instead of by walking there.
   (or `wall`, `wood`, `light`) says what it is. `RING_FLOOR` sets the floor's footstep
   material (default stone), `RING_HIGHPER=0` leaves the high ring out. `RING_SPACE=1`
   adds the spaces beside the spot (`M.space_scan`: alleys, archways, yards behind a gap,
-  each with its mouth and its sound), `RING_SPACE=2` also every ray of each space's own
-  ring (where it ends, how squarely it meets its wall, whether it goes out through the
-  mouth).
+  each with its mouth and its sound) and the traces the scan took. `RING_SPACE=2` also
+  prints the fronts the fan found, each front's points along it (`o` the front is there,
+  `-` the ray goes into an opening, `x` something stands before the front), and every
+  ray of each space's own ring (where it ends, how squarely it meets its wall, whether it
+  goes out through the mouth).
 - Per spot it prints the ring's free distances, its bounds (channel 1 in enclosed
   contexts), the room's shape with the high ring, and the room: area, width, the assumed
   height, the decay of lows, mids and highs, pre-delay, size and level.
