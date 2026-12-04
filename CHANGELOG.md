@@ -10,6 +10,12 @@ turns that section into the next version and uses it as the release notes.
 - The arena in Victorskuhl, the theaters and the auction room sound like stone halls, not
   like caves. The game gives them its cave reverb, and the radar rang them like a bare cave
   11 m high: about 2.5 seconds in the arena's hall, now about 1.8.
+- The walker finds the inn in Victorskuhl. You use this inn at its door, where its counter
+  is, and the game's own marker for the house floats 4 m above the door. The mod took the
+  counter for being inside the house and sent the walker to that marker, which no street
+  reaches: “Not reachable, no route found”. Now a house counts by its door itself: the inn
+  is no longer “in a building”, the walk goes to its counter, the list no longer calls its
+  door “higher”, and the radar plays it (it was too far above you to be heard).
 
 ### Menus
 

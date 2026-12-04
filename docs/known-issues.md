@@ -424,6 +424,19 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   instead of 0.087 through UE4SS). The study's long chest route took 0.8 s instead of
   5.6 s, and a town search that failed took 1.5 s instead of up to 16. A grid kept per
   area is no longer needed for speed.
+- **A house counts by its door itself: in a unit test and offline only (2026-12-02).**
+  Victorskuhl's inn (T_Forest_L_A): its HouseEnterTrigger stands 56 in front of its door
+  and 440 over the street (the level file: trigger (-2137,-1397,1240), its DoorObj
+  MrmMD_Anim_Door_A_Inn (-2081,-1394,800)); the inn is used at its door, its shop trigger
+  Forest_L_A_SHOP_00 at (-2120,-1395,840). The doorway plane (the trigger's BorderBox) went
+  through the street, the counter counted as inside, the walk went for the trigger's z 1240
+  and no street cell matched it. Now the plane goes through the DoorObj (M.plane_at_door,
+  `HOUSE ... at its door (moved 46, z 840)`), the walk, the list and the radar take the door
+  mesh's spot (M.house_spot), and a door's goal height without a door mesh is the floor in
+  front of it (NV.door_walk_z). Offline (the level's collision rebuilt) the router reaches
+  the counter from where the walk failed. **Not seen in the game:** whether the game's
+  prompt for the inn ("Gasthaus" / its counter) shows there; the inn's BorderBox floats 4 m
+  up, so the game's own "in the house" switch may never trigger for it.
 - **Open doorways: in a unit test only (2026-11-30).** Haus Morlock's study rooms
   (HouseEnterTriggerBP_StudyRoom33..44) have no door of their own (no DoorObj), like the
   academy's inner rooms. The router crossed them by door edges and the walk stopped at
