@@ -83,7 +83,7 @@ local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
     -- (binds: a key the block would bind -- none any more)
-    local rooms, walls, falloffs = {}, {}, {}
+    local rooms, walls, falloffs, spaces = {}, {}, {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
@@ -137,6 +137,8 @@ local function setup(opts)
         -- level by the critical distance
         AudioRoomEnergy = opts.phys and function(rt, size) return mock_energy(rt, size) end or nil,
         AudioSetRoomTilt = function(t) tilts[#tilts + 1] = t end,
+        AudioSetSpace = function(i, ...) spaces[i] = table.pack(...) end,   -- (x, y, z, half, area, rtL, rtM, rtH,
+        AudioSpaceCount = function() return 2 end,                        --  pre, size, cut, wet, flMs, flFb, flGain, flFc)
         AudioSetSourcePath = function(slot, x, y, z, len, g, fc)
             paths[slot] = { x = x, y = y, z = z, len = len, g = g, fc = fc }
             paths.n = (paths.n or 0) + 1
@@ -178,7 +180,7 @@ local function setup(opts)
     chunk()
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
-        echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls, falloffs = falloffs,
+        echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls, falloffs = falloffs, spaces = spaces,
         set_clock = function(t) clock = t end, opts = opts,
         traces = function() return traces end,
     }
@@ -1111,6 +1113,112 @@ test("the tail comes almost only from where the walls are, indoors and out", fun
     measure(T2, true, false, "wood")
     local w2 = T2.walls[#T2.walls]
     assert(w2.base == 0.05 and w2.lean == 1.5, "indoors: base " .. tostring(w2.base) .. ", lean " .. tostring(w2.lean))
+end)
+
+-- ---------------------------------------------------------------- the spaces beside you
+-- (2026-12-04, user: walking past an alley, a person in front of it rings into it, and the
+-- alley's reverb comes back out of it)
+test("space_find: a gap in a front; none in a whole front, none past plants", function()
+    local M = setup().M
+    local dirs = M.echo_dirs(32)
+    -- a front along y = 300 (its face toward you, normal (0, -1)), x from -2000 to 2000; rays
+    -- through x in gap(x) go on to y = 1500 (or nothing)
+    local function fan(gap, hard)
+        local f = { free = {}, hard = {}, face = {}, nx = {}, ny = {} }
+        for i, d in ipairs(dirs) do
+            f.free[i], f.hard[i], f.face[i] = 2000, false, 0
+            if d[2] > 0.05 then
+                local t = 300 / d[2]
+                local x = d[1] * t
+                if math.abs(x) <= 2000 and t <= 2000 then
+                    if gap(x) then
+                        f.free[i], f.hard[i], f.face[i] = math.min(2000, 1500 / d[2]), true, d[2]
+                    else
+                        f.free[i], f.hard[i], f.face[i] = t, hard, d[2]
+                    end
+                    f.nx[i], f.ny[i] = 0, -1
+                end
+            end
+        end
+        return f
+    end
+    local g = M.space_find(fan(function(x) return math.abs(x) < 100 end, true), dirs)
+    assert(#g == 1 and g[1].k >= 2, "one gap: " .. #g)
+    assert(#M.space_find(fan(function() return false end, true), dirs) == 0, "a whole front: none")
+    assert(#M.space_find(fan(function(x) return math.abs(x) < 100 end, false), dirs) == 0, "past hedges: none")
+end)
+
+-- a street 7 m wide along x, you at (0, 0); on the right two houses, their fronts at y 300,
+-- with an alley 2 m wide between them (x -100..100) up to its end wall at y 1500
+local function street(alley_half, front_mesh)
+    local h = alley_half or 100
+    local m = front_mesh or "Stone_Wall"
+    return {
+        { -3000, -h, 300, 1500, 0, 600, mesh = m },   -- the left house
+        { h, 3000, 300, 1500, 0, 600, mesh = m },     -- the right house
+        { -h, h, 1500, 1520, 0, 600, mesh = "Stone_Wall" },   -- the alley's end
+        { -3000, 3000, -420, -400, 0, 600, mesh = "Stone_Wall" },   -- across the street
+    }
+end
+local function space_ring(T, x, y)
+    T.M.space.t = -1
+    ring(T, x, y)
+end
+
+test("an alley beside the street: found at its corners, its flutter, heard from its mouth", function()
+    local T = setup()
+    WORLD = street()
+    T.M.env.inhouse, T.M.env.lv = false, { id = 40, kind = 0 }
+    space_ring(T)
+    local s = T.spaces[0]
+    assert(s, "a space sent")
+    local x, y, half, area, rtM, wet, flMs, flFb, flGain = s[1], s[2], s[4], s[5], s[7], s[12], s[13], s[14], s[15]
+    print(string.format("  the alley: mouth (%.0f,%.0f) half %.0f, area %.0f, %.2f s, wet %.2f, flutter %.1f ms keeps %.2f gain %.2f",
+        x, y, half, area, rtM, wet, flMs, flFb, flGain))
+    assert(math.abs(x) < 30 and math.abs(y - 300) < 30, "the mouth between the corners, not inside the alley")
+    assert(math.abs(half - 100) < 25, "2 m wide")
+    assert(math.abs(flMs - 2 * 200 / 34.3) < 1.0, "the flutter between its walls 2 m apart")
+    assert(flFb > 0.3 and flFb <= 0.85 and flGain > 0, "the flutter keeps a part each round trip")
+    assert(wet > 0 and rtM > 0.15, "it rings")
+    assert(area > 2 * 100 * 200 and area <= 2 * 100 * 800, "its mouth: its width x the walls' height")
+    -- from the side, walking past: still found, the mouth where it is
+    local T2 = setup()
+    T2.M.env.inhouse, T2.M.env.lv = false, { id = 40, kind = 0 }
+    space_ring(T2, -400, 0)
+    local s2 = T2.spaces[0]
+    assert(s2 and math.abs(s2[1]) < 40 and math.abs(s2[2] - 300) < 40,
+        "4 m before it: the mouth at its corners " .. (s2 and string.format("(%.0f,%.0f)", s2[1], s2[2]) or "none"))
+end)
+
+test("no space in a wall, past hedges, at a square, or in a house", function()
+    local function found(world, inhouse)
+        local T = setup()
+        WORLD = world
+        T.M.env.inhouse, T.M.env.lv = inhouse or false, { id = 40, kind = 0 }
+        space_ring(T)
+        local s = T.spaces[0]
+        return s ~= nil and s[12] > 0
+    end
+    assert(not found({ { -3000, 3000, 300, 1500, 0, 600, mesh = "Stone_Wall" }, { -3000, 3000, -420, -400, 0, 600, mesh = "Stone_Wall" } }),
+        "a wall without a gap")
+    assert(not found(street(100, "ObjMD_Grass_Wall_Short_B")), "a gap between hedges")
+    assert(not found(street(600)), "12 m wide: a square, no alley")
+    assert(not found(street(), true), "in a house: none")
+end)
+
+test("the spaces' slots: kept while found again, let go after a while, a second one beside", function()
+    local M = setup().M
+    local slots = { { on = false }, { on = false } }
+    local a = { x = 0, y = 300 }
+    assert(M.space_assign(slots, { a }, 10) and slots[1].on and slots[1].since == 10, "the first takes slot 1")
+    assert(not M.space_assign(slots, { { x = 40, y = 310 } }, 10.3) and slots[1].x == 40 and slots[1].since == 10,
+        "found again nearby: the same space, updated")
+    M.space_assign(slots, { { x = 40, y = 310 }, { x = 2000, y = 300 } }, 10.6)
+    assert(slots[2].on and slots[2].x == 2000, "a second one: slot 2")
+    M.space_assign(slots, { { x = 40, y = 310 } }, 10.9)
+    assert(slots[2].on, "not found once: kept a while")
+    M.space_assign(slots, { { x = 40, y = 310 } }, 10.9 + M.SPACE_HOLD + 0.1)
+    assert(slots[1].on and not slots[2].on, "not found for longer: let go")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

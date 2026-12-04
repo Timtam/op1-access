@@ -10,6 +10,12 @@ turns that section into the next version and uses it as the release notes.
 - The arena in Victorskuhl, the theaters and the auction room sound like stone halls, not
   like caves. The game gives them its cave reverb, and the radar rang them like a bare cave
   11 m high: about 2.5 seconds in the arena's hall, now about 1.8.
+- Side spaces ring as well. When you walk past an alley, an archway or a yard behind a
+  gap, you hear the space's own reverb: a sound near its opening, such as a person standing
+  in front of the alley, rings into it, and the reverb comes back out of the opening, from
+  its direction. It lasts as long as the space's size and walls make it ring. In a narrow
+  alley the sound also flutters between the walls. The mod looks for such openings in the
+  walls around you a few times a second, up to 15 m away, and keeps the two nearest.
 - The walker finds the inn in Victorskuhl. You use this inn at its door, where its counter
   is, and the game's own marker for the house floats 4 m above the door. The mod took the
   counter for being inside the house and sent the walker to that marker, which no street

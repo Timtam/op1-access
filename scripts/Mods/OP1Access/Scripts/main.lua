@@ -9678,6 +9678,9 @@ M.echo_step = function(now, p, px, py, pz)
     pcall(M.room_update, E, ctx)
     M.echo_floor_ceiling(E, s)
     M.echo_flutter(E, s, ctx)
+    -- the spaces beside you (an alley, an arch): their own rings, every SPACE_EVERY
+    local oksp, errsp = pcall(M.space_step, E, now, px, py, pz, ctx)
+    if not oksp and not M.space_err then M.space_err = true; log("SPACE failed: " .. tostring(errsp)) end
     -- the reverb from where the walls are (its four virtual speakers)
     for k = 1, 4 do side[k] = sidew[k] > 0 and side[k] / sidew[k] or 0 end
     if shim.AudioSetRoomWalls then
@@ -9789,6 +9792,305 @@ M.echo_flutter = function(E, s, ctx)
         end
     end
 end
+-- A SPACE BESIDE YOU (2026-12-04, user: "walking past an alley, it rings in the alley
+-- otherwise than around me. A person standing before the alley rings around me, and into the
+-- alley too: its reverb comes back out of the alley, audibly"). The rooms above are where you
+-- are; a space you are not in -- an alley, an arch, a side chamber -- rings as well: a sound
+-- near its mouth goes in (RadarLaw.h space_send), rings there by the space's own size and
+-- walls, and comes back out of the mouth, from the mouth's direction; a narrow one with a
+-- flutter between its walls. Every SPACE_EVERY a fan of SPACE_RAYS rays at head height looks
+-- for gaps in the fronts around you (M.space_find): rays reaching behind a hard wall's face
+-- between two hits on it. The gap's corners are found finer (M.space_corner): where the front
+-- ends; a mouth 1..9 m wide, 1.2 m or more from you, with 3 m or more of space behind it
+-- (traced through the mouth, away from the front's face), is measured from a point inside it by a ring
+-- of its own and the room model above (M.space_measure: the rays going back out through the
+-- mouth count as open -- that is where its sound leaves it). The nearest ones go to the shim
+-- (shim.AudioSetSpace, its slots), each kept while it is found again within 3 m of its mouth
+-- (M.space_assign) and dropped SPACE_HOLD after it was last found. SPACE_GAIN: the space's
+-- level against the physical estimate (by ear); its reverb at the light level you hear the
+-- rooms at (ENV_WET), its flutter at the echoes' (ECHO_STRENGTH).
+M.SPACE_EVERY, M.SPACE_RAYS, M.SPACE_RANGE, M.SPACE_RING = 0.3, 32, 2000, 12
+M.SPACE_FLANK, M.SPACE_DEPTH, M.SPACE_NEAR = 1500, 300, 120
+M.SPACE_HALF_MIN, M.SPACE_HALF_MAX = 50, 450
+M.SPACE_FACE = 0.3   -- (a front met at 17 degrees or more: a house front seen far along the street counts)
+M.SPACE_HOLD, M.SPACE_GAIN, M.SPACE_FLUTTER = 0.8, 4.0, 0.5
+M.space = { t = -1, slots = {}, key = nil, sent = {}, dirs = nil }
+-- A GAP IN A FRONT. fan = { free (SPACE_RANGE: nothing), hard, face (|cos| ray/normal), nx,
+-- ny (the wall's normal, toward you) }, dirs[i] = { dx, dy }. A front: a hard wall, near
+-- (SPACE_FLANK), met at an angle (face >= SPACE_FACE). From each front ray a, the rays after it that
+-- reach BEHIND its plane (25 units or more, or nothing at all) up to the next ray back ON it
+-- (the same wall's face: turned the same way, within 60 of the plane): that is a gap in the
+-- front -- straight on you see deep into it, at an angle only its side wall just behind the
+-- front; your own street's walls ahead face each other, no gap of one front. -> { a, b, k =
+-- the rays from a to b }, in the fan's order
+M.space_find = function(fan, dirs)
+    local n = #fan.free
+    local function pt(i) return dirs[i][1] * fan.free[i], dirs[i][2] * fan.free[i] end
+    local function front(i)
+        return fan.hard[i] and fan.free[i] <= M.SPACE_FLANK and fan.face[i] >= M.SPACE_FACE and fan.nx[i] ~= nil
+    end
+    local out = {}
+    for a = 1, n do
+        if front(a) then
+            local ax, ay = pt(a)
+            local nx, ny = fan.nx[a], fan.ny[a]
+            for k = 1, n // 4 do
+                local i = (a - 1 + k) % n + 1
+                local behind = fan.free[i] >= M.SPACE_RANGE
+                if not behind then
+                    local ix, iy = pt(i)
+                    behind = (ix - ax) * nx + (iy - ay) * ny < -25
+                    if not behind then
+                        -- back on the front: a gap if anything lay behind it before
+                        if k >= 2 and front(i) and fan.nx[i] * nx + fan.ny[i] * ny >= 0.9
+                            and math.abs((ix - ax) * nx + (iy - ay) * ny) <= 60 then
+                            out[#out + 1] = { a = a, b = i, k = k }
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+-- one ray of the fan from (px, py) at head height z, angle t -> its distance (SPACE_RANGE:
+-- nothing), hard wall?, how squarely it meets the wall (|cos| of the ray and the wall's
+-- normal: 1 face on, ~0 along it), and that normal (x, y; nil unknown). trace as M.trace_hit.
+M.space_ray = function(px, py, z, t, trace)
+    local dx, dy = math.cos(t), math.sin(t)
+    local ok, hit, d, mc, mn, ac, an, nx, ny = trace(px + dx * 10, py + dy * 10, z,
+        px + dx * M.SPACE_RANGE, py + dy * M.SPACE_RANGE, z)
+    if not (ok and hit and type(d) == "number" and d > M.ECHO_INSIDE) then return M.SPACE_RANGE, false, 0 end
+    local hard = (M.ECHO_MAT[M.occ_material(mc, mn, ac, an)] or M.ECHO_MAT.wall).r >= 0.6
+    if not (type(nx) == "number" and type(ny) == "number") then return d + 10, hard, 0.7 end
+    local nl = math.sqrt(nx * nx + ny * ny)
+    if nl < 0.2 then return d + 10, hard, 0.7 end   -- (a floor or a roof: no wall's face)
+    return d + 10, hard, math.abs(dx * nx + dy * ny), nx / nl, ny / nl
+end
+-- A GAP'S CORNER: where the front ends. Between the angle t0 (its ray on the front, plane =
+-- { x, y: a point of it relative to you, nx, ny: its normal }) and t1 (the next ray, behind
+-- it), three halvings, kept while the ray is still on the front. -> the corner relative to you
+M.space_corner = function(px, py, z, t0, d0, t1, plane, trace)
+    local near = d0
+    for _ = 1, 3 do
+        local tm = (t0 + t1) / 2
+        local d, hard, face, nx, ny = M.space_ray(px, py, z, tm, trace)
+        local on = false
+        if hard and face >= M.SPACE_FACE and nx and nx * plane.nx + ny * plane.ny >= 0.9 and d < M.SPACE_RANGE then
+            local hx, hy = math.cos(tm) * d, math.sin(tm) * d
+            on = math.abs((hx - plane.x) * plane.nx + (hy - plane.y) * plane.ny) <= 60
+        end
+        if on then t0, near = tm, d else t1 = tm end
+    end
+    return math.cos(t0) * near, math.sin(t0) * near
+end
+-- does the segment a-b cross the segment c-d (2D)?
+M.seg_cross = function(ax, ay, bx, by, cx, cy, dx, dy)
+    local function o(px, py, qx, qy, rx, ry) return (qx - px) * (ry - py) - (qy - py) * (rx - px) end
+    local o1, o2 = o(ax, ay, bx, by, cx, cy), o(ax, ay, bx, by, dx, dy)
+    local o3, o4 = o(cx, cy, dx, dy, ax, ay), o(cx, cy, dx, dy, bx, by)
+    return (o1 > 0) ~= (o2 > 0) and (o3 > 0) ~= (o4 > 0)
+end
+-- the space behind a mouth (its corners lx, ly, rx, ry, world) measured from (qx, qy) inside
+-- it at head height z: its own ring of SPACE_RING rays, the room model (outdoors or, in a
+-- cave or a hall, enclosed), the flutter of its narrowest pair of facing hard walls -> the
+-- space's sound for the shim, or nil. trace(sx, sy, sz, ex, ey, ez, bounds) as M.trace_hit.
+M.space_measure = function(qx, qy, z, floor_z, mo, ctx, floor_mat, trace)
+    local n = M.SPACE_RING
+    local free, mats, tops, cosi, hard = {}, {}, {}, {}, {}
+    local dirs = M.space.ring_dirs or M.echo_dirs(n)
+    M.space.ring_dirs = dirs
+    for i, dv in ipairs(dirs) do
+        local dx, dy = dv[1], dv[2]
+        local r = table.pack(trace(qx + dx * 10, qy + dy * 10, z, qx + dx * M.SPACE_RANGE, qy + dy * M.SPACE_RANGE, z, true))
+        local ok, hit, d, mc, mn, ac, an, nx, ny = r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]
+        local f = M.SPACE_RANGE
+        mats[i], tops[i], cosi[i], hard[i] = nil, false, 0, false
+        if ok and hit and type(d) == "number" and d > M.ECHO_INSIDE then
+            f = d + 10
+            mats[i] = M.occ_material(mc, mn, ac, an)
+            hard[i] = (M.ECHO_MAT[mats[i]] or M.ECHO_MAT.wall).r >= 0.6
+            cosi[i] = (type(nx) == "number" and type(ny) == "number") and math.min(1, math.abs(dx * nx + dy * ny)) or 0.7
+            tops[i] = M.wall_top(mc, mn, r[14], r[15], r[16], floor_z)
+        end
+        -- (back out through the mouth: open -- where the space's sound leaves it)
+        if M.seg_cross(qx, qy, qx + dx * f, qy + dy * f, mo.lx, mo.ly, mo.rx, mo.ry) then
+            f, mats[i], tops[i], cosi[i], hard[i] = M.SPACE_RANGE, nil, false, 0, false
+        end
+        free[i] = f
+    end
+    local enclosed = ctx ~= "out"
+    local ear = (z - floor_z)
+    local sh = M.room_shape(free, mats, M.SPACE_RANGE, enclosed, tops, ear)
+    if not sh then return nil end
+    local a
+    if enclosed then
+        a = M.room_enclosed(sh, { floor = floor_mat, cave = ctx == "cave", hall = ctx == "hall",
+            manor = ctx == "manor", interior = ctx == "interior" })
+    else
+        a = M.room_outdoor(sh, { floor = floor_mat })
+    end
+    -- the flutter: the narrowest pair of facing hard walls, as the ring around you (M.echo_flutter)
+    local best
+    for i = 1, n // 2 do
+        local j = i + n // 2
+        if hard[i] and hard[j] and cosi[i] >= M.FLUTTER_COS and cosi[j] >= M.FLUTTER_COS then
+            local W = free[i] + free[j]
+            if W >= M.FLUTTER_MIN and W <= M.FLUTTER_MAX and (not best or W < best.W) then
+                local ma = M.ECHO_MAT[mats[i]] or M.ECHO_MAT.wall
+                local mb = M.ECHO_MAT[mats[j]] or M.ECHO_MAT.wall
+                local up = math.min(tops[i] and math.max(0, tops[i] - ear) or 300, tops[j] and math.max(0, tops[j] - ear) or 300)
+                best = { W = W, r = math.sqrt(ma.r * mb.r), fc = math.min(ma.fc, mb.fc), up = up }
+            end
+        end
+    end
+    local q = { rtL = a.rtL, rtM = a.rtM, rtH = a.rtH, pre = a.pre, size = a.size, cut = a.cut,
+        wet = (a.wet or 0) * M.ROOM_SEND_FLAT * M.SPACE_GAIN * M.ENV_WET, area_m2 = sh.area, width = sh.width,
+        mouth_h = M.room_clamp((sh.top_mean or 4) * 100, 200, 800), flMs = 0, flFb = 0, flGain = 0, flFc = 6000 }
+    if best then
+        -- each round trip keeps both walls' reflection and their scatter; under the sky what
+        -- goes up over walls of `up` (over your ears) escapes
+        local esc = enclosed and 1 or M.room_clamp(best.up / (best.up + 0.5 * best.W), 0.3, 1)
+        q.flMs = 2 * best.W / 34.3
+        q.flFb = math.min(0.85, best.r * best.r * M.FLUTTER_SCATTER * M.FLUTTER_SCATTER * esc)
+        q.flGain = M.SPACE_FLUTTER * best.r * M.ECHO_STRENGTH
+        q.flFc = best.fc
+        q.flW = best.W
+    end
+    return q
+end
+-- the fan from you (px, py, pz) -> the spaces found, nearest first, at most `max`: each
+-- { x, y, z = its mouth's middle (world), half, area, dist, depth, the sound }
+M.space_scan = function(E, px, py, pz, ctx, max)
+    local S = M.space
+    local n, z = M.SPACE_RAYS, pz + M.ECHO_HEAD
+    local floor_z = pz - (E.floor_d or 82)
+    if not S.dirs or #S.dirs ~= n then S.dirs = M.echo_dirs(n) end
+    local function trace(sx, sy, sz, ex, ey, ez, b) return M.trace_hit(sx, sy, sz, ex, ey, ez, b) end
+    local step = 2 * math.pi / n
+    local fan = { free = {}, hard = {}, face = {}, nx = {}, ny = {}, ang = function(i) return (i - 1) * step end }
+    for i = 1, n do
+        fan.free[i], fan.hard[i], fan.face[i], fan.nx[i], fan.ny[i] = M.space_ray(px, py, z, fan.ang(i), trace)
+    end
+    -- the mouths first (their corners, their depth), the nearest measured: no more rings
+    -- than slots (each ring is SPACE_RING traces)
+    local mouths = {}
+    for _, c in ipairs(M.space_find(fan, S.dirs)) do
+        local ta = fan.ang(c.a)
+        local tb = ta + c.k * step   -- (unwrapped: the fan's start may lie between)
+        local plane = { x = S.dirs[c.a][1] * fan.free[c.a], y = S.dirs[c.a][2] * fan.free[c.a],
+                        nx = fan.nx[c.a], ny = fan.ny[c.a] }
+        local lx, ly = M.space_corner(px, py, z, ta, fan.free[c.a], ta + step, plane, trace)
+        local rx, ry = M.space_corner(px, py, z, tb, fan.free[c.b], tb - step, plane, trace)
+        local mx, my = (lx + rx) / 2, (ly + ry) / 2
+        local half = math.sqrt((lx - rx) ^ 2 + (ly - ry) ^ 2) / 2
+        local md = math.sqrt(mx * mx + my * my)
+        if half >= M.SPACE_HALF_MIN and half <= M.SPACE_HALF_MAX and md >= M.SPACE_NEAR then
+            mouths[#mouths + 1] = { x = px + mx, y = py + my, half = half, dist = md,
+                ux = -plane.nx, uy = -plane.ny,   -- (into the space: through the front, away from its face)
+                lx = px + lx, ly = py + ly, rx = px + rx, ry = py + ry }
+        end
+    end
+    table.sort(mouths, function(p, q) return p.dist < q.dist end)
+    local keep = {}
+    for _, m in ipairs(mouths) do
+        if #keep >= (max or 2) then break end
+        -- (one space found twice, through two gaps of the fan: the nearer)
+        local dup = false
+        for _, k in ipairs(keep) do if (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 300 * 300 then dup = true end end
+        if not dup then
+            local ok, hit, d = trace(m.x, m.y, z, m.x + m.ux * M.SPACE_RANGE, m.y + m.uy * M.SPACE_RANGE, z)
+            local depth = (ok and hit and type(d) == "number") and d or M.SPACE_RANGE
+            if depth >= M.SPACE_DEPTH then
+                local qd = M.room_clamp(depth * 0.5, 100, 600)
+                local q = M.space_measure(m.x + m.ux * qd, m.y + m.uy * qd, z, floor_z, m, ctx, E.floor, trace)
+                if q then
+                    q.x, q.y, q.z, q.half, q.dist, q.depth = m.x, m.y, z, m.half, m.dist, depth
+                    q.area = 2 * m.half * q.mouth_h
+                    keep[#keep + 1] = q
+                end
+            end
+        end
+    end
+    return keep
+end
+-- the spaces found to the shim's slots: a slot keeps its space while one is found within
+-- 300 of its mouth (updated), a new one takes a free slot, a slot not found again for
+-- SPACE_HOLD is let go. -> true when a slot took a new space (for the log)
+M.space_assign = function(slots, found, now)
+    local used, fresh = {}, false
+    for _, f in ipairs(found) do
+        local best, bd
+        for k, s in ipairs(slots) do
+            if s.on and not used[k] then
+                local d = math.sqrt((s.x - f.x) ^ 2 + (s.y - f.y) ^ 2)
+                if d < 300 and (not bd or d < bd) then best, bd = k, d end
+            end
+        end
+        if not best then
+            for k, s in ipairs(slots) do if not s.on and not used[k] then best = k; fresh = true; break end end
+        end
+        if best then
+            used[best] = true
+            f.on, f.t, f.since = true, now, slots[best].on and slots[best].since or now
+            slots[best] = f
+        end
+    end
+    for k, s in ipairs(slots) do
+        if s.on and not used[k] and now - (s.t or 0) > M.SPACE_HOLD then slots[k] = { on = false } end
+    end
+    return fresh
+end
+-- every echo ring (M.echo_step): the spaces beside you, found every SPACE_EVERY and sent to
+-- the shim when they changed; none in a house, all let go in a new place
+M.space_step = function(E, now, px, py, pz, ctx)
+    local S = M.space
+    if not (shim and shim.AudioSetSpace and shim.TraceHit) then return end
+    if now - S.t < M.SPACE_EVERY then return end
+    S.t = now
+    if #S.slots == 0 then
+        local okn, n = pcall(shim.AudioSpaceCount)
+        for k = 1, (okn and type(n) == "number" and n > 0) and math.min(n, 4) or 2 do S.slots[k] = { on = false } end
+    end
+    local key = ctx .. ":" .. tostring(M.env.lv and M.env.lv.id)
+    if key ~= S.key then
+        S.key = key
+        for k = 1, #S.slots do S.slots[k] = { on = false } end
+    end
+    local found = (ctx ~= "house") and M.space_scan(E, px, py, pz, ctx, #S.slots) or {}
+    local fresh = M.space_assign(S.slots, found, now)
+    for k, s in ipairs(S.slots) do
+        local sig
+        if s.on then
+            sig = string.format("%.0f %.0f %.0f %.0f %.0f %.2f %.2f %.2f %.0f %.2f %.0f %.2f %.1f %.2f %.2f %.0f",
+                s.x / 10, s.y / 10, s.z / 10, s.half / 10, s.area / 1000, s.rtL, s.rtM, s.rtH, s.pre, s.size, s.cut,
+                s.wet, s.flMs, s.flFb, s.flGain, s.flFc)
+        else
+            sig = "off"
+        end
+        if S.sent[k] ~= sig then
+            S.sent[k] = sig
+            if s.on then
+                pcall(shim.AudioSetSpace, k - 1, s.x, s.y, s.z, s.half, s.area, s.rtL, s.rtM, s.rtH, s.pre, s.size,
+                    s.cut, s.wet, s.flMs, s.flFb, s.flGain, s.flFc)
+            else
+                pcall(shim.AudioSetSpace, k - 1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0)
+            end
+        end
+    end
+    if fresh then
+        for k, s in ipairs(S.slots) do
+            if s.on and s.since == now then
+                log(string.format("SPACE %d: mouth (%.0f,%.0f) %.1f m wide, %.1f m from you, %.0f m deep | %.0f m2, %.1f m wide -> %.2f/%.2f/%.2f s, size %.2f, wet %.2f%s",
+                    k, s.x, s.y, 2 * s.half / 100, s.dist / 100, s.depth / 100, s.area_m2 or 0, s.width or 0,
+                    s.rtL, s.rtM, s.rtH, s.size, s.wet,
+                    s.flMs > 0 and string.format(" | flutter %.1f ms (%.1f m), keeps %.2f", s.flMs, (s.flW or 0) / 100, s.flFb) or ""))
+            end
+        end
+    end
+end
+
 -- THE FLOOR AND THE CEILING (user 2026-11-29): the floor answers every sound from below,
 -- a few ms after it -- there everywhere in real life, by its material (stone clearly, grass,
 -- carpet and snow hardly); in a house or a cave the (estimated) ceiling from above, later

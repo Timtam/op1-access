@@ -864,6 +864,18 @@ Open:
   game mutes itself by (the front window belongs to the game's process). Not yet heard
   in the game: Alt+Tab, minimizing, and the screen reader's own windows (the NVDA menu
   counts as another window too, for the game as well).
+- **Side spaces: unit-tested and checked offline, not heard yet (2026-12-04).** The
+  radar looks for openings in the walls around you three times a second, such as an
+  alley, an archway or a yard behind a gap. It measures the space behind each one from
+  inside, and the shim lets a sound near the opening ring in there and come back out of
+  it (two slots, `AudioSetSpace`). Checked with a mock street and alley in
+  `tests/lua/room_walls_test.lua`, and offline on Victorskuhl's collision (`RING_SPACE=1`
+  in `scripts/router-sim/ring.lua`): a yard 19 m across behind a 5 m gap, and a strip of
+  11 by 3 m behind a 1.7 m gap. Two levels are set by guess and await the ear:
+  `M.SPACE_GAIN` (the space's reverb, 4) and `M.SPACE_FLUTTER` (its flutter, 0.5). The
+  log says `SPACE k: mouth (...) ... wide, ... from you, ... deep` when a space is taken.
+  Not tried: caves (side passages), halls, and how often the spaces change while you walk
+  along a street.
 - **New markers: tried with one hidden item.** Since ea8078c the minimap's icons are
   compared every 2 s while you explore, and a new hidden item, objective, side story,
   exit toward the objective or traveler to recruit is said ("New marker: hidden item,

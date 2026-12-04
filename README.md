@@ -257,7 +257,11 @@ game's gamepad options stays the game's.
   the critical distance hardly set your street ringing. The reverb is light, and its
   tail comes almost only from where the walls are, indoors and out: the walls stand out
   without the reverb's wash. By a house's door street and house blend: from the doorway
-  you hear the room inside ring out, more with the door open.
+  you hear the room inside ring out, more with the door open. A space beside you rings
+  on its own: walking past an alley, an archway or a yard behind a gap, a sound near its
+  opening (a person standing in front of it) rings into it, and the space's reverb
+  comes back out of the opening, from there; a narrow alley with a flutter between its
+  walls. The two nearest such openings count.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a
