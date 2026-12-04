@@ -304,6 +304,42 @@ struct EchoTap {
     }
 };
 
+// A FLUTTER (2026-12-04, the spaces beside you): a sound running to and fro between two
+// parallel walls -- a narrow alley's ring. A feedback comb: each round trip `period`
+// samples later, `fb` of it kept (the walls' reflection, their scatter, what escapes over
+// them), lowpassed in the loop (the walls' material, the air). Out: the echoes only (the
+// first one round trip after the input). The period glides when it changes (a sound
+// walking past an alley); a big jump starts it afresh. (No member initializers: a global
+// one lives in zeroed memory, as the FDN.)
+constexpr int FL_MAX = 8192;   // 170 ms: walls up to ~29 m apart
+struct Flutter {
+    float buf[FL_MAX];
+    int   pos;
+    float per;   // the period now (samples), gliding
+    float lp;
+    bool  warm;
+
+    void clear() { std::memset(buf, 0, sizeof(buf)); pos = 0; lp = 0.0f; warm = false; }
+    inline float tick(float in, float wantPer, float fb, float lpA) {
+        if (!(wantPer == wantPer) || wantPer < 2.0f) wantPer = 2.0f;
+        if (wantPer > (float)(FL_MAX - 4)) wantPer = (float)(FL_MAX - 4);
+        if (!warm || std::fabs(wantPer - per) > 0.5f * per) { per = wantPer; warm = true; }
+        else per += (wantPer - per) * 0.0005f;   // (~40 ms)
+        const float rp = (float)pos - per;
+        const float fl = std::floor(rp);
+        const int i0 = (int)fl;
+        const float fr = rp - fl;
+        const float s0 = buf[i0 & (FL_MAX - 1)], s1 = buf[(i0 + 1) & (FL_MAX - 1)];
+        const float y = s0 + (s1 - s0) * fr;
+        lp = (1.0f - lpA) * y + lpA * lp;
+        float g = fb;
+        if (!(g == g) || g < 0.0f) g = 0.0f; else if (g > 0.95f) g = 0.95f;
+        buf[pos] = in + g * lp;
+        pos = (pos + 1) & (FL_MAX - 1);
+        return lp;
+    }
+};
+
 // THE NETWORK'S ENERGY (2026-11-29, for the critical distance main.lua works out): the
 // energy of the four outputs for a unit impulse into tick() -- no REV_CAL, no wet --
 // measured by tests/cpp/reverb_test.cpp (which checks this table against the network)

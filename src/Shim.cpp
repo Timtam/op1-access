@@ -917,6 +917,21 @@ int l_audio_set_room_tilt(lua_State* L) {
     SA_SetRoomTilt((float)arg_num(L, 1));
     return 0;
 }
+// AudioSetSpace(i, x, y, z, halfWidth, mouthArea, rtLow, rtMid, rtHigh, preDelayMs, size,
+// hiCut, wet, flutterMs, flutterFb, flutterGain, flutterFc): a space beside you, heard from its
+// mouth (SA_SetSpace); wet <= 0 switches it off
+int l_audio_set_space(lua_State* L) {
+    float v[16];
+    for (int k = 0; k < 16; ++k) v[k] = (float)arg_num(L, k + 2);
+    SA_SetSpace((int)arg_int(L, 1), v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11],
+                v[12], v[13], v[14], v[15]);
+    return 0;
+}
+// AudioSpaceCount() -> how many spaces beside you the shim renders at once
+int l_audio_space_count(lua_State* L) {
+    lua_pushinteger(L, SA_SpaceCount());
+    return 1;
+}
 // AudioSetSourcePath(id, x, y, z, pathLen, gain, cutoffHz): a sound's way around a corner
 int l_audio_set_source_path(lua_State* L) {
     SA_SetSourcePath((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3), (float)arg_num(L, 4),
@@ -2054,6 +2069,8 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioEchoCount",       l_audio_echo_count},
     {"AudioSetRoomTilt",     l_audio_set_room_tilt},
     {"AudioSetSourcePath",   l_audio_set_source_path},
+    {"AudioSetSpace",        l_audio_set_space},
+    {"AudioSpaceCount",      l_audio_space_count},
     {"AudioLoadCue",         l_audio_load_cue},
     {"AudioPlayCue",         l_audio_play_cue},
     {"HoldKeys",             l_hold_keys},

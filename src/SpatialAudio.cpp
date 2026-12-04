@@ -107,6 +107,9 @@ struct Source {
     float  altZ1 = 0.0f, altZ2 = 0.0f, altLpL = 0.0f, altLpR = 0.0f;
     float  altDryPrev = 0.0f, altDkPrev = 0.0f;
     IPLBinauralEffect altEffect = nullptr;
+    // A SPACE BESIDE YOU (SA_SetSpace, 2026-12-04): what it sends into each space, smoothed
+    // and the last block's (audio thread)
+    float  spS[2] = { 0.0f, 0.0f }, spPrev[2] = { 0.0f, 0.0f };
 };
 
 Source     g_src[MAX_SOURCES];
@@ -285,6 +288,41 @@ struct EchoWant { float x, y, z, delayMs, gain, fc; };
 EchoWant g_erWant[ER_N];                // (g_mtx; zeroed = all off)
 op1rev::EchoTap g_erTap[ER_N];          // (audio thread)
 IPLBinauralEffect g_erFx[ER_N];
+// --- A SPACE BESIDE YOU (2026-12-04, user: walking past an alley, a person in front of it
+// rings into it, and the alley's reverb comes back out of it -- "the echo from the alley is
+// audible"). main.lua finds openings in the walls around you (an alley, an arch, a side
+// chamber), measures the space behind each from a point inside it (its own ring of rays, the
+// same room model as yours) and sets it here, SP_N at once (SA_SetSpace). Each sound feeds a
+// space by its distance to the mouth (RadarLaw.h space_send: half of it right at the mouth,
+// the mouth's share of the sphere far off); the space rings in a network of its own (a
+// reverb as the rooms', and a flutter between its walls when it is narrow) and comes out of
+// its mouth: two virtual speakers at the mouth's edges (the network's decorrelated outputs:
+// as wide as the mouth), placed by the HRTF, at the radar's loudness for the mouth's distance
+// and half the field inside (you hear one side of it). Into the dry mix, not the rooms' send:
+// a second order of reverb would only blur it. A new size fades the space out (CLR_FADE) and
+// sets its network up afresh; switched off, it fades out and rings out.
+constexpr int SP_N = 2;
+struct SpaceWant {
+    float x, y, z, half, area;
+    op1rev::Params p;
+    float wet, flMs, flFb, flGain, flFc;
+};
+SpaceWant g_spWant[SP_N];            // (g_mtx; zeroed: wet 0 = off)
+op1rev::FDN g_spRev[SP_N];           // (zeroed; set up when first wanted)
+op1rev::Flutter g_spFl[SP_N];
+struct SpaceRun {                    // (audio thread; zeroed)
+    bool  ready;                     // its network set up
+    bool  refit;                     // fading out to be set up anew (a new size)
+    float out;                       // the output's fade, 0..1
+    float wet, flGain, flFb, flLpA, mouthG;   // smoothed
+    float ex, ey, ez, half;          // the mouth, smoothed
+    op1rev::Params next, applied;
+    double energy;                   // its output's energy, the last block
+};
+SpaceRun g_sp[SP_N];
+float g_spIn[SP_N][FS];              // this block's input (audio thread)
+IPLBinauralEffect g_spFx[SP_N][2];   // the mouth's two edges
+
 // reverb SEND rises with distance: the direct sound drops (attenuation) while the
 // room's reverberant field stays ~constant, so the wet/dry ratio grows with
 // distance -- the natural "farther = more reverberant" cue.
@@ -469,6 +507,112 @@ void echo_process(float* mixL, float* mixR) {
     }
 }
 
+// The spaces beside you (g_spIn, this block's input) into the mix, each from its mouth.
+void space_process(float* mixL, float* mixR, float lx, float ly, float lz, float objRange, float objSlope) {
+    SpaceWant want[SP_N];
+    {
+        std::lock_guard<std::mutex> lk(g_mtx);
+        for (int k = 0; k < SP_N; ++k) want[k] = g_spWant[k];
+    }
+    static float outA[FS], outB[FS];
+    const float outStep = 1.0f / (float)CLR_FADE;
+    for (int k = 0; k < SP_N; ++k) {
+        SpaceRun& R = g_sp[k];
+        SpaceWant& W = want[k];
+        const bool on = W.wet > 0.0f;
+        if (!R.ready && !on) continue;
+        if (!g_spFx[k][0] || !g_spFx[k][1]) continue;
+        W.p.clamp();
+        float fc = W.flFc;
+        if (!(fc == fc) || fc < 500.0f) fc = 500.0f; else if (fc > 20000.0f) fc = 20000.0f;
+        const float lpAT = std::exp(-6.2831853f * fc / (float)SR);
+        float perT = W.flMs * (float)SR / 1000.0f;
+        if (!(perT == perT) || perT < 0.0f) perT = 0.0f;
+        const float flGT = (on && perT >= 2.0f) ? W.flGain : 0.0f;
+        if (!R.ready) {   // the first time: set up at its place, fading in
+            g_spRev[k].configure(W.p, (float)SR);
+            g_spFl[k].clear();
+            R.ready = true; R.refit = false; R.out = 0.0f; R.applied = W.p;
+            R.wet = W.wet; R.flGain = flGT; R.flFb = W.flFb; R.flLpA = lpAT; R.mouthG = 0.0f;
+            R.ex = W.x; R.ey = W.y; R.ez = W.z; R.half = W.half; R.energy = 0.0;
+        } else if (on && !R.refit && !W.p.sameShape(g_spRev[k].params())) {
+            R.refit = true; R.next = W.p;
+        } else if (R.refit) {
+            if (on) R.next = W.p;
+        } else if (on && !W.p.same(R.applied)) {
+            g_spRev[k].setDecay(W.p);
+            R.applied = W.p;
+        }
+        if (!on && R.out <= 0.0f && R.energy < 1e-12) continue;   // off and rung out
+        // the mouth: eased toward its place; at once while faded out (a new space -- its old
+        // tail cleared when it moved far)
+        if (on) {
+            if (R.out <= 0.0f) {
+                const float jx = W.x - R.ex, jy = W.y - R.ey;
+                if (jx * jx + jy * jy > 300.0f * 300.0f) { g_spRev[k].clear(); g_spFl[k].clear(); R.energy = 0.0; }
+                R.ex = W.x; R.ey = W.y; R.ez = W.z; R.half = W.half;
+            } else {
+                R.ex += (W.x - R.ex) * 0.2f; R.ey += (W.y - R.ey) * 0.2f;
+                R.ez += (W.z - R.ez) * 0.2f; R.half += (W.half - R.half) * 0.2f;
+            }
+        }
+        // heard from the mouth: half the field inside, at the radar's loudness for its distance
+        const float dx = R.ex - lx, dy = R.ey - ly, dz = radar::flatten_z(R.ez - lz, Z_FLAT);
+        const float r = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float mgT = 0.5f * radar::attenuation(r, false, objRange, objSlope);
+        const float mg0 = R.mouthG;
+        R.mouthG += (mgT - R.mouthG) * 0.3f;
+        const float mg1 = R.mouthG;
+        const float wetT = on ? W.wet : R.wet;   // (off: the level stays, the output fades)
+        const float outT = (on && !R.refit) ? 1.0f : 0.0f;
+        const float fbT = W.flFb;
+        g_spRev[k].beginBlock(FS);
+        double e = 0.0;
+        const float* in = g_spIn[k];
+        for (int n = 0; n < FS; ++n) {
+            if (R.out < outT) { R.out += outStep; if (R.out > outT) R.out = outT; }
+            else if (R.out > outT) { R.out -= outStep; if (R.out < outT) R.out = outT; }
+            R.wet    += (wetT - R.wet) * 0.0005f;   // (~40 ms)
+            R.flGain += (flGT - R.flGain) * 0.0005f;
+            R.flFb   += (fbT - R.flFb) * 0.0005f;
+            R.flLpA  += (lpAT - R.flLpA) * 0.0005f;
+            float o[op1rev::OUTS];
+            g_spRev[k].tick(in[n], o);
+            const float fl = (perT >= 2.0f) ? g_spFl[k].tick(in[n], perT, R.flFb, R.flLpA) * R.flGain : 0.0f;
+            const float mg = (mg0 + (mg1 - mg0) * (float)(n + 1) / (float)FS) * R.out;
+            const float rv = REV_CAL * R.wet * 0.70710678f;
+            const float a = ((o[0] + o[2]) * rv + fl * 0.70710678f) * mg;
+            const float b = ((o[1] + o[3]) * rv + fl * 0.70710678f) * mg;
+            outA[n] = a; outB[n] = b;
+            e += (double)a * a + (double)b * b;
+        }
+        R.energy = e;
+        if (R.refit && R.out <= 0.0f) {   // faded out: the new size now, at its place
+            g_spRev[k].configure(R.next, (float)SR);
+            g_spFl[k].clear();
+            R.applied = R.next; R.refit = false;
+            if (on) { R.ex = W.x; R.ey = W.y; R.ez = W.z; R.half = W.half; }
+        }
+        if (e <= 1e-14) continue;
+        // its two edges, across the way to the mouth as you see it
+        float ax = -dy, ay = dx;
+        const float al = std::sqrt(ax * ax + ay * ay);
+        if (al < 1.0f) { ax = 0.0f; ay = 1.0f; } else { ax /= al; ay /= al; }
+        for (int s = 0; s < 2; ++s) {
+            const float sg = (s == 0) ? 1.0f : -1.0f;
+            const float* src = (s == 0) ? outA : outB;
+            std::memcpy(g_inBuf.data[0], src, sizeof(float) * FS);   // (g_inBuf: scratch)
+            IPLBinauralEffectParams p = {};
+            p.direction     = world_delta_to_sa(dx + ax * R.half * sg, dy + ay * R.half * sg, dz);
+            p.interpolation = IPL_HRTFINTERPOLATION_BILINEAR;
+            p.spatialBlend  = 1.0f;
+            p.hrtf          = g_hrtf;
+            iplBinauralEffectApply(g_spFx[k][s], &p, &g_inBuf, &g_outBuf);
+            for (int n = 0; n < FS; ++n) { mixL[n] += g_outBuf.data[0][n]; mixR[n] += g_outBuf.data[1][n]; }
+        }
+    }
+}
+
 // The wall lowpass: a Butterworth biquad (RBJ), coefficients per block from the smoothed
 // cutoff; transposed direct form II.
 struct LpCoef { float b0, b1, b2, a1, a2; };
@@ -514,15 +658,26 @@ void render_block() {
     std::memset(revSendL, 0, sizeof(revSendL));
     std::memset(revSendR, 0, sizeof(revSendR));
     std::memset(g_erIn, 0, sizeof(g_erIn));
+    std::memset(g_spIn, 0, sizeof(g_spIn));
 
     if (g_running && g_ctx && g_hrtf) {
         float objRange, wallRange, objSlope, wallSlope, sendRef, sendSlope, echoRef;
         bool sendFlat;
+        // the spaces beside you, for the sounds' sends: their mouths and whether they are on
+        float spX[SP_N], spY[SP_N], spZ[SP_N], spArea[SP_N], spWet[SP_N];
+        bool spOn = false;
+        float blx, bly, blz;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             objRange = g_objRange; wallRange = g_wallRange; sendFlat = g_sendFlat;
             objSlope = g_objSlope; wallSlope = g_wallSlope;
             sendRef = g_sendRef; sendSlope = g_sendSlope; echoRef = g_echoRef;
+            for (int k = 0; k < SP_N; ++k) {
+                spX[k] = g_spWant[k].x; spY[k] = g_spWant[k].y; spZ[k] = g_spWant[k].z;
+                spArea[k] = g_spWant[k].area; spWet[k] = g_spWant[k].wet;
+                if (spWet[k] > 0.0f && spArea[k] > 0.0f) spOn = true;
+            }
+            blx = g_lx; bly = g_ly; blz = g_lz;
         }
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
@@ -551,6 +706,7 @@ void render_block() {
                 S.dryPrev = 0.0f; S.sendPrev = 0.0f;
                 S.bqZ1 = 0.0f; S.bqZ2 = 0.0f;
                 S.altWarm = false;
+                for (int k = 0; k < SP_N; ++k) { S.spS[k] = 0.0f; S.spPrev[k] = 0.0f; }
                 continue;
             }
 
@@ -674,9 +830,11 @@ void render_block() {
                 }
             }
             S.phase = std::fmod(ph, TWO_PI);
-            // (the cue as made, for the way around the corner below)
+            // (the cue as made, for the way around the corner and the spaces beside you below)
             const bool altOn = S.altEffect && !lspace && (altG > 0.0f || (S.altWarm && S.altGS > 1e-4f));
-            if (altOn) std::memcpy(g_mono, g_inBuf.data[0], sizeof(g_mono));
+            bool spHere = false;   // (sends into a space now or still easing out)
+            if (!lspace) for (int k = 0; k < SP_N; ++k) if (spWet[k] > 0.0f || S.spPrev[k] > 1e-6f) spHere = true;
+            if (altOn || spHere) std::memcpy(g_mono, g_inBuf.data[0], sizeof(g_mono));
 
             // the wall lowpass, on the mono cue before the HRTF (open = 21 kHz: flat to
             // within a fraction of a dB where the cues have their sound)
@@ -738,6 +896,30 @@ void render_block() {
             S.env = env;
             S.lpL = lpL; S.lpR = lpR;
             S.dryPrev = d1; S.sendPrev = s1; S.dkPrev = k1;
+
+            // THE SPACES BESIDE YOU: the cue as made (the way from the sound to the mouth is
+            // not yours: no wall lowpass) goes into each by its distance to the mouth, with its
+            // fade; eased like the other gains
+            if (spHere) {
+                for (int k = 0; k < SP_N; ++k) {
+                    float spT = 0.0f;
+                    if (spWet[k] > 0.0f) {
+                        const float mdx = sx - spX[k], mdy = sy - spY[k];
+                        const float mdz = radar::flatten_z(sz - spZ[k], Z_FLAT);
+                        spT = gain * radar::space_send(std::sqrt(mdx * mdx + mdy * mdy + mdz * mdz), spArea[k]);
+                    }
+                    const float q0 = S.spPrev[k];
+                    S.spS[k] += (spT - S.spS[k]) * 0.35f;   // (~50 ms)
+                    const float q1 = S.spS[k];
+                    S.spPrev[k] = q1;
+                    if (q0 <= 1e-6f && q1 <= 1e-6f) continue;
+                    float* spi = g_spIn[k];
+                    for (int n = 0; n < FS; ++n) {
+                        const float a = (float)(n + 1) / (float)FS;
+                        spi[n] += g_mono[n] * g_env[n] * (q0 + (q1 - q0) * a);
+                    }
+                }
+            }
 
             // AROUND THE CORNER: the same cue a second time, from the opening's direction,
             // as loud as its longer way (altLen) allows, duller by the bend. Its echoes count;
@@ -854,6 +1036,7 @@ void render_block() {
             }
         }
         echo_process(mixL, mixR);   // the walls around you answer
+        space_process(mixL, mixR, blx, bly, blz, objRange, objSlope);   // the spaces beside you ring
     }
 
     room_process(revSendL, revSendR);   // revSend buffers now hold the wet signal
@@ -935,6 +1118,14 @@ int SA_Init(void) {
         es.hrtf = g_hrtf;
         if (iplBinauralEffectCreate(g_ctx, &g_audio, &es, &g_spkFx[c]) != IPL_STATUS_SUCCESS) g_spkFx[c] = nullptr;
     }
+    for (int k = 0; k < SP_N; ++k) {   // the spaces' mouths (a failure: no such space)
+        for (int s = 0; s < 2; ++s) {
+            IPLBinauralEffectSettings es = {};
+            es.hrtf = g_hrtf;
+            if (iplBinauralEffectCreate(g_ctx, &g_audio, &es, &g_spFx[k][s]) != IPL_STATUS_SUCCESS) g_spFx[k][s] = nullptr;
+        }
+        g_sp[k].ready = false; g_sp[k].out = 0.0f; g_sp[k].energy = 0.0;
+    }
 
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format   = ma_format_f32;
@@ -972,6 +1163,14 @@ void SA_Shutdown(void) {
     for (int c = 0; c < op1rev::OUTS; ++c) {
         if (g_spkFx[c]) { iplBinauralEffectRelease(&g_spkFx[c]); g_spkFx[c] = nullptr; }
     }
+    for (int k = 0; k < SP_N; ++k) {   // the spaces: off, set up afresh on a new start
+        for (int s = 0; s < 2; ++s) {
+            if (g_spFx[k][s]) { iplBinauralEffectRelease(&g_spFx[k][s]); g_spFx[k][s] = nullptr; }
+        }
+        g_sp[k].ready = false; g_sp[k].out = 0.0f; g_sp[k].energy = 0.0;
+        g_spWant[k].wet = 0.0f;
+    }
+    for (int i = 0; i < MAX_SOURCES; ++i) { for (int k = 0; k < SP_N; ++k) { g_src[i].spS[k] = 0.0f; g_src[i].spPrev[k] = 0.0f; } }
     for (int t = 0; t < ER_N; ++t) {
         if (g_erFx[t]) { iplBinauralEffectRelease(&g_erFx[t]); g_erFx[t] = nullptr; }
         g_erTap[t].warm = false;
@@ -1062,6 +1261,40 @@ void SA_SetEcho(int i, float dirX, float dirY, float dirZ, float delayMs, float 
     if (!(dirZ == dirZ)) dirZ = 0.0f;
     std::lock_guard<std::mutex> lk(g_mtx);
     g_erWant[i] = { dirX, dirY, dirZ, delayMs, gain, cutoffHz };
+}
+
+int SA_SpaceCount(void) { return SP_N; }
+
+void SA_SetSpace(int i, float x, float y, float z, float halfWidth, float mouthArea,
+                 float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut, float wet,
+                 float flutterMs, float flutterFb, float flutterGain, float flutterFc) {
+    if (i < 0 || i >= SP_N) return;
+    auto fin = [](float v, float def) { return (v == v) ? v : def; };
+    SpaceWant w;
+    w.x = fin(x, 0.0f); w.y = fin(y, 0.0f); w.z = fin(z, 0.0f);
+    w.half = fin(halfWidth, 100.0f);
+    if (w.half < 10.0f) w.half = 10.0f; else if (w.half > 2000.0f) w.half = 2000.0f;
+    w.area = fin(mouthArea, 0.0f);
+    if (w.area < 0.0f) w.area = 0.0f; else if (w.area > 4.0e6f) w.area = 4.0e6f;
+    w.p.rtLow = rtLow; w.p.rtMid = rtMid; w.p.rtHigh = rtHigh; w.p.preDelayMs = preDelayMs;
+    w.p.size = size; w.p.hiCut = hiCut;
+    w.p.clamp();
+    w.wet = fin(wet, 0.0f);
+    if (w.wet < 0.0f) w.wet = 0.0f; else if (w.wet > 8.0f) w.wet = 8.0f;
+    if (!(x == x) || !(y == y) || !(z == z)) w.wet = 0.0f;   // (no place: off)
+    w.flMs = fin(flutterMs, 0.0f);
+    if (w.flMs < 0.0f) w.flMs = 0.0f; else if (w.flMs > 160.0f) w.flMs = 160.0f;
+    w.flFb = fin(flutterFb, 0.0f);
+    if (w.flFb < 0.0f) w.flFb = 0.0f; else if (w.flFb > 0.95f) w.flFb = 0.95f;
+    w.flGain = fin(flutterGain, 0.0f);
+    if (w.flGain < 0.0f) w.flGain = 0.0f; else if (w.flGain > 4.0f) w.flGain = 4.0f;
+    w.flFc = fin(flutterFc, 6000.0f);
+    std::lock_guard<std::mutex> lk(g_mtx);
+    if (w.wet <= 0.0f) {   // off: keep its place (it fades out where it is)
+        g_spWant[i].wet = 0.0f;
+        return;
+    }
+    g_spWant[i] = w;
 }
 
 void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float gain, float cutoffHz) {

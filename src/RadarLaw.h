@@ -83,6 +83,18 @@ inline float echo_share(float dist, float wallRef) {
     return d / (d + 2.0f * wallRef);
 }
 
+// A SPACE BESIDE YOU (2026-12-04, user: walking past an alley, a person in front of it rings
+// into it, and the alley's reverb comes back out of it). The share of a sound's power that
+// goes into a space through its mouth (area in units^2), the sound `dist` from the mouth's
+// middle: half of it right at the mouth (the space is half of what is around it there), the
+// mouth's share of the sphere far away, A / (4 pi d^2).
+inline float space_send(float dist, float mouthArea) {
+    if (!(mouthArea > 0.0f)) return 0.0f;
+    const float a2 = mouthArea / 3.14159265f;   // the mouth's radius, squared
+    const float d = (dist == dist && dist > 0.0f) ? dist : 0.0f;
+    return 0.5f * a2 / (a2 + 2.0f * d * d);
+}
+
 // the output's soft ceiling: unchanged up to 0.8, then smoothly toward 1.0 (it was a hard
 // clip at 1.0; near sounds may now be 4 dB louder)
 inline float soft_limit(float x) {

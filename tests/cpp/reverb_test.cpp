@@ -318,6 +318,57 @@ int main() {
               radar::send_falloff(1100, 550, 6.0206f), 0.4999, 0.5001);
     }
 
+    // 13) a space beside you (2026-12-04): how much of a sound gets in through the mouth --
+    //     half right at it, the mouth's share of the sphere far off, less the farther
+    {
+        const float A = 200.0f * 400.0f;   // an alley's mouth: 2 m wide, walls 4 m high
+        const double s0 = radar::space_send(0.0f, A);
+        check(std::fabs(s0 - 0.5) < 1e-6, "space: half of a sound right at the mouth", s0, 0.5, 0.5);
+        const double far = radar::space_send(3000.0f, A), want = A / (4.0 * 3.14159265 * 3000.0 * 3000.0);
+        check(std::fabs(far / want - 1.0) < 0.02, "  30 m off: the mouth's share of the sphere", far / want, 0.98, 1.02);
+        const double s1 = radar::space_send(100.0f, A), s3 = radar::space_send(300.0f, A), s6 = radar::space_send(600.0f, A);
+        check(s1 > s3 && s3 > s6 && s1 > 0.2 && s1 < 0.35, "  1 m off ~28 %, then less", s1, 0.2, 0.35);
+        check(radar::space_send(100.0f, 0.0f) == 0.0f && radar::space_send(-5.0f, A) == 0.5f,
+              "  no mouth: nothing; a distance under 0 counts as 0", radar::space_send(100.0f, 0.0f), 0.0, 0.0);
+    }
+
+    // 14) the flutter between a space's walls (op1rev::Flutter): an impulse comes back each
+    //     round trip, fb of it kept each time; the -60 dB time follows; it stays stable
+    {
+        static op1rev::Flutter fl;
+        fl.clear();
+        const int P = 480;   // 10 ms: walls ~1.7 m apart
+        const float fb = 0.7f;
+        std::vector<float> out(48000);
+        for (int n = 0; n < 48000; ++n) out[n] = fl.tick(n == 0 ? 1.0f : 0.0f, (float)P, fb, 0.0f);
+        double before = 0.0;
+        for (int n = 0; n < P - 1; ++n) before += std::fabs(out[n]);
+        check(before < 1e-6, "flutter: nothing before the first round trip", before, 0.0, 1e-6);
+        check(std::fabs(out[P] - 1.0f) < 1e-3, "  the first echo after one round trip", out[P], 0.999, 1.001);
+        check(std::fabs(out[2 * P] - fb) < 1e-3 && std::fabs(out[3 * P] - fb * fb) < 1e-3,
+              "  each next one fb of the last", out[2 * P], fb - 0.001, fb + 0.001);
+        // -60 dB after 3 x log(10) / -log(fb) round trips (~11.6 x 10 ms)
+        const double t60 = 3.0 * std::log(10.0) / -std::log((double)fb) * P / 48000.0;
+        int last = 0;
+        for (int n = 0; n < 48000; ++n) if (std::fabs(out[n]) > 1e-3f) last = n;
+        check(std::fabs(last / 48000.0 - t60) < 0.012, "  -60 dB when the round trips say", last / 48000.0, t60 - 0.012, t60 + 0.012);
+        // stable at the most it keeps, with noise in and its lowpass, the period gliding
+        fl.clear();
+        double peak = 0.0;
+        unsigned rnd = 12345u;
+        for (int n = 0; n < 10 * 48000; ++n) {
+            rnd = rnd * 1664525u + 1013904223u;
+            const float in = n < 48000 ? ((float)(rnd >> 9) / 4194304.0f - 1.0f) * 0.5f : 0.0f;
+            const float per = 400.0f + 200.0f * (float)std::sin(n * 0.00002);
+            const double y = std::fabs(fl.tick(in, per, 0.95f, 0.3f));
+            if (n > 48000 && y > peak) peak = y;
+        }
+        check(peak < 4.0, "  stable at fb 0.95 with its lowpass, the period gliding", peak, 0.0, 4.0);
+        double tail = 0.0;
+        for (int n = 0; n < 4800; ++n) tail += std::fabs(fl.tick(0.0f, 600.0f, 0.95f, 0.3f));
+        check(tail < 1e-3, "  and it dies away", tail, 0.0, 1e-3);
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -66,6 +66,21 @@ void SA_SetRoomTilt(float tilt);
 void SA_SetEcho(int i, float dirX, float dirY, float dirZ, float delayMs, float gain, float cutoffHz);
 int  SA_EchoCount(void);
 
+// A SPACE BESIDE YOU (2026-12-04): an alley, an arch, a side chamber you are not in rings
+// too -- the sounds near its mouth go into it, its reverb comes back out of the mouth.
+// Space i (0..SA_SpaceCount()-1): its mouth's middle at world (x, y, z), halfWidth (units)
+// across, mouthArea (units^2: how much of a sound near it gets in, RadarLaw.h space_send);
+// the reverb inside as SA_SetRoom (rtLow/Mid/High s, preDelayMs, size, hiCut) at wet -- its
+// level as heard inside it, per unit of power going in; a flutter between its walls:
+// flutterMs the way across and back (0 = none), flutterFb what one round trip keeps
+// (0..0.95), flutterGain its level, flutterFc its lowpass (Hz). Heard from the mouth (its
+// two edges, by the HRTF), quieter the farther you are from it. wet <= 0: off (it fades
+// out). A new size sets its network up afresh after a short fade.
+void SA_SetSpace(int i, float x, float y, float z, float halfWidth, float mouthArea,
+                 float rtLow, float rtMid, float rtHigh, float preDelayMs, float size, float hiCut, float wet,
+                 float flutterMs, float flutterFb, float flutterGain, float flutterFc);
+int  SA_SpaceCount(void);
+
 // Source `id` also reaches the listener around a corner (2026-11-29): through the opening
 // at world (x, y, z), pathLen long in all (its loudness: the distance law over that), at
 // gain (0..1; 0 = no such way) and lowpassed at cutoffHz (the bend). Rendered as a second
