@@ -194,12 +194,14 @@ if errorlevel 1 (
 echo [build] main.lua compiles.
 set LUATEST_DIR=%TEMP%\op1access-luatest-%RANDOM%%RANDOM%
 mkdir "%LUATEST_DIR%"
-"%BUILD%\lua.exe" "%REPO%\tests\lua\session_log_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%LUATEST_DIR%" >"%BUILD%\luatest.log" 2>&1
-set LUATEST_FAILED=%ERRORLEVEL%
-"%BUILD%\lua.exe" "%REPO%\tests\lua\report_key_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" >>"%BUILD%\luatest.log" 2>&1
-if errorlevel 1 set LUATEST_FAILED=1
-"%BUILD%\lua.exe" "%REPO%\tests\lua\room_walls_test.lua" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%LUATEST_DIR%" >>"%BUILD%\luatest.log" 2>&1
-if errorlevel 1 set LUATEST_FAILED=1
+:: every unit test in tests\lua; each one gets main.lua and a scratch folder
+set LUATEST_FAILED=0
+if exist "%BUILD%\luatest.log" del "%BUILD%\luatest.log"
+for %%T in ("%REPO%\tests\lua\*_test.lua") do (
+    echo == %%~nxT>>"%BUILD%\luatest.log"
+    "%BUILD%\lua.exe" "%%~fT" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%LUATEST_DIR%" >>"%BUILD%\luatest.log" 2>&1
+    if errorlevel 1 set LUATEST_FAILED=1
+)
 rmdir /s /q "%LUATEST_DIR%"
 if not "%LUATEST_FAILED%"=="0" (
     type "%BUILD%\luatest.log"
