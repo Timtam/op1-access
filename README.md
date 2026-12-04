@@ -261,7 +261,8 @@ game's gamepad options stays the game's.
   on its own: walking past an alley, an archway or a yard behind a gap, a sound near its
   opening (a person standing in front of it) rings into it, and the space's reverb
   comes back out of the opening, from there; a narrow alley with a flutter between its
-  walls. The two nearest such openings count.
+  walls. Openings 80 cm wide or more count as far as you can see them, up to 15 m away,
+  ahead, behind or across the street; the two nearest ring.
 - **You hear the walls around you by their echoes**, as blind people hear walls by
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a

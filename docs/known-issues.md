@@ -865,17 +865,24 @@ Open:
   in the game: Alt+Tab, minimizing, and the screen reader's own windows (the NVDA menu
   counts as another window too, for the game as well).
 - **Side spaces: unit-tested and checked offline, not heard yet (2026-12-04).** The
-  radar looks for openings in the walls around you three times a second, such as an
-  alley, an archway or a yard behind a gap. It measures the space behind each one from
-  inside, and the shim lets a sound near the opening ring in there and come back out of
-  it (two slots, `AudioSetSpace`). Checked with a mock street and alley in
-  `tests/lua/room_walls_test.lua`, and offline on Victorskuhl's collision (`RING_SPACE=1`
-  in `scripts/router-sim/ring.lua`): a yard 19 m across behind a 5 m gap, and a strip of
-  11 by 3 m behind a 1.7 m gap. Two levels are set by guess and await the ear:
-  `M.SPACE_GAIN` (the space's reverb, 4) and `M.SPACE_FLUTTER` (its flutter, 0.5). The
-  log says `SPACE k: mouth (...) ... wide, ... from you, ... deep` when a space is taken.
-  Not tried: caves (side passages), halls, and how often the spaces change while you walk
-  along a street.
+  radar looks for openings in the walls around you about three times a second, such as
+  an alley, an archway or a yard behind a gap. A fan of rays finds the house fronts
+  around you, and each front is followed along its length, a point every 90 cm out to
+  15 m from you. The space behind each opening is measured from inside, and the shim lets
+  a sound near the opening ring in there and come back out of it (two slots,
+  `AudioSetSpace`). Checked with a mock street in `tests/lua/room_walls_test.lua`: an
+  alley 1, 2 or 4 m wide is found from 3 to 6 m off and 10 m ahead or behind, at every
+  metre. Before, with the fan's fixed angles only, a 2 m alley was found only within 5 m
+  along the street, and not even right in front of it from 5 m away. Offline on
+  Victorskuhl's collision (`RING_SPACE=1` in `scripts/router-sim/ring.lua`), walking 20 m
+  along a street: openings 1 to 5 m wide found from up to 8 to 11 m away. A scan takes
+  120 to 290 traces there, in parts of at most about 80 per echo ring (`M.SPACE_BUDGET`).
+  The log says `SPACE scans: 100, each ... traces and ... ms ...` every 100 scans, which
+  is the cost in the game, still unmeasured. Two levels are set by guess and await the
+  ear: `M.SPACE_GAIN` (the space's reverb, 4) and `M.SPACE_FLUTTER` (its flutter, 0.5).
+  The log says `SPACE k: mouth (...) ... wide, ... from you, ... deep` when a space is
+  taken. Not tried: caves (side passages; their rough walls make few clean fronts),
+  halls, and how often the spaces change while you walk along a street.
 - **New markers: tried with one hidden item.** Since ea8078c the minimap's icons are
   compared every 2 s while you explore, and a new hidden item, objective, side story,
   exit toward the objective or traveler to recruit is said ("New marker: hidden item,

@@ -1118,36 +1118,6 @@ end)
 -- ---------------------------------------------------------------- the spaces beside you
 -- (2026-12-04, user: walking past an alley, a person in front of it rings into it, and the
 -- alley's reverb comes back out of it)
-test("space_find: a gap in a front; none in a whole front, none past plants", function()
-    local M = setup().M
-    local dirs = M.echo_dirs(32)
-    -- a front along y = 300 (its face toward you, normal (0, -1)), x from -2000 to 2000; rays
-    -- through x in gap(x) go on to y = 1500 (or nothing)
-    local function fan(gap, hard)
-        local f = { free = {}, hard = {}, face = {}, nx = {}, ny = {} }
-        for i, d in ipairs(dirs) do
-            f.free[i], f.hard[i], f.face[i] = 2000, false, 0
-            if d[2] > 0.05 then
-                local t = 300 / d[2]
-                local x = d[1] * t
-                if math.abs(x) <= 2000 and t <= 2000 then
-                    if gap(x) then
-                        f.free[i], f.hard[i], f.face[i] = math.min(2000, 1500 / d[2]), true, d[2]
-                    else
-                        f.free[i], f.hard[i], f.face[i] = t, hard, d[2]
-                    end
-                    f.nx[i], f.ny[i] = 0, -1
-                end
-            end
-        end
-        return f
-    end
-    local g = M.space_find(fan(function(x) return math.abs(x) < 100 end, true), dirs)
-    assert(#g == 1 and g[1].k >= 2, "one gap: " .. #g)
-    assert(#M.space_find(fan(function() return false end, true), dirs) == 0, "a whole front: none")
-    assert(#M.space_find(fan(function(x) return math.abs(x) < 100 end, false), dirs) == 0, "past hedges: none")
-end)
-
 -- a street 7 m wide along x, you at (0, 0); on the right two houses, their fronts at y 300,
 -- with an alley 2 m wide between them (x -100..100) up to its end wall at y 1500
 local function street(alley_half, front_mesh)
@@ -1160,10 +1130,32 @@ local function street(alley_half, front_mesh)
         { -3000, 3000, -420, -400, 0, 600, mesh = "Stone_Wall" },   -- across the street
     }
 end
+-- (the scan goes in parts, one or more per echo ring: rings until it is done)
 local function space_ring(T, x, y)
-    T.M.space.t = -1
-    ring(T, x, y)
+    T.M.space.t, T.M.space.job = -1, nil
+    for _ = 1, 8 do ring(T, x, y) end
 end
+
+test("space_probe, space_fronts: on the front, into the gap, its side, before it; the fronts", function()
+    local M = setup().M
+    local function tr(...) return M.trace_hit(...) end
+    WORLD = street(100)
+    local fr = { nx = 0, ny = -1, d = 300 }   -- (the houses' fronts, from (0, 0))
+    assert(M.space_probe(0, 0, 152, 500, 300, fr, tr) == "on", "the house front")
+    assert(M.space_probe(0, 0, 152, 0, 300, fr, tr) == "gap", "into the alley")
+    -- (user 2026-12-04: from 5 m off a ray to the alley's far edge ends on its side wall 10
+    -- behind the front -- it ended the old search, and the alley went unfound right before it)
+    assert(M.space_probe(0, -200, 152, 98, 500, { nx = 0, ny = -1, d = 500 }, tr) == "gap", "the alley's side")
+    WORLD[#WORLD + 1] = { 380, 420, 220, 260, 0, 600, mesh = "Stone_Wall" }   -- (on the way to (500, 300))
+    assert(M.space_probe(0, 0, 152, 500, 300, fr, tr) == "block", "a pillar before the front")
+    WORLD = street(100)
+    local fronts = M.space_job(0, 0, 82, tr).fronts
+    assert(#fronts == 2 and math.abs(fronts[1].d - 300) < 15 and fronts[1].ny < -0.99
+        and math.abs(fronts[2].d - 400) < 15 and fronts[2].ny > 0.99, "the houses', then across: " .. #fronts)
+    WORLD = street(100, "ObjMD_Grass_Wall_Short_B")
+    fronts = M.space_job(0, 0, 82, tr).fronts
+    assert(#fronts == 1 and fronts[1].ny > 0.99, "hedges are no front")
+end)
 
 test("an alley beside the street: found at its corners, its flutter, heard from its mouth", function()
     local T = setup()
@@ -1188,6 +1180,29 @@ test("an alley beside the street: found at its corners, its flutter, heard from 
     local s2 = T2.spaces[0]
     assert(s2 and math.abs(s2[1]) < 40 and math.abs(s2[2] - 300) < 40,
         "4 m before it: the mouth at its corners " .. (s2 and string.format("(%.0f,%.0f)", s2[1], s2[2]) or "none"))
+end)
+
+test("an alley found walking past it: 10 m ahead and behind, 3 to 6 m off, 1 to 4 m wide", function()
+    -- (user 2026-12-04: "you hear them from further off". The fan's fixed angles alone found a
+    -- 2 m alley only within 5 m along the street, and not even right before it from 5 m off)
+    local misses, n = {}, 0
+    for _, y0 in ipairs({ 0, -200, -330 }) do   -- (3 m, 5 m and 6.3 m from the houses' fronts)
+        for _, h in ipairs({ 50, 100, 200 }) do
+            for xm = -10, 10 do
+                local T = setup()
+                WORLD = street(h)
+                T.M.env.inhouse, T.M.env.lv = false, { id = 40, kind = 0 }
+                space_ring(T, xm * 100, y0)
+                local s = T.spaces[0]
+                n = n + 1
+                if not (s and s[12] > 0 and math.abs(s[1]) < 20 and math.abs(s[2] - 300) < 20 and math.abs(s[4] - h) < 15) then
+                    misses[#misses + 1] = string.format("%.0f m wide, %.1f m off, %d m along%s", 2 * h / 100,
+                        (300 - y0) / 100, xm, s and string.format(" (mouth %.0f,%.0f half %.0f)", s[1], s[2], s[4]) or "")
+                end
+            end
+        end
+    end
+    assert(#misses == 0, #misses .. " of " .. n .. " missed: " .. table.concat(misses, "; "))
 end)
 
 test("no space in a wall, past hedges, at a square, or in a house", function()

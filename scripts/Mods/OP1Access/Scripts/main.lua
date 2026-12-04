@@ -9794,64 +9794,68 @@ M.echo_flutter = function(E, s, ctx)
 end
 -- A SPACE BESIDE YOU (2026-12-04, user: "walking past an alley, it rings in the alley
 -- otherwise than around me. A person standing before the alley rings around me, and into the
--- alley too: its reverb comes back out of the alley, audibly"). The rooms above are where you
--- are; a space you are not in -- an alley, an arch, a side chamber -- rings as well: a sound
--- near its mouth goes in (RadarLaw.h space_send), rings there by the space's own size and
--- walls, and comes back out of the mouth, from the mouth's direction; a narrow one with a
--- flutter between its walls. Every SPACE_EVERY a fan of SPACE_RAYS rays at head height looks
--- for gaps in the fronts around you (M.space_find): rays reaching behind a hard wall's face
--- between two hits on it. The gap's corners are found finer (M.space_corner): where the front
--- ends; a mouth 1..9 m wide, 1.2 m or more from you, with 3 m or more of space behind it
--- (traced through the mouth, away from the front's face), is measured from a point inside it by a ring
--- of its own and the room model above (M.space_measure: the rays going back out through the
--- mouth count as open -- that is where its sound leaves it). The nearest ones go to the shim
--- (shim.AudioSetSpace, its slots), each kept while it is found again within 3 m of its mouth
--- (M.space_assign) and dropped SPACE_HOLD after it was last found. SPACE_GAIN: the space's
--- level against the physical estimate (by ear); its reverb at the light level you hear the
--- rooms at (ENV_WET), its flutter at the echoes' (ECHO_STRENGTH).
+-- alley too: its reverb comes back out of the alley, audibly"; and then: "the ones I don't
+-- stand right before count too? You hear those from further off"). The rooms above are where
+-- you are; a space you are not in -- an alley, an arch, a yard behind a gap -- rings as well:
+-- a sound near its mouth goes in (RadarLaw.h space_send), rings there by the space's own size
+-- and walls, and comes back out of the mouth, from the mouth's direction; a narrow one with a
+-- flutter between its walls. Every SPACE_EVERY a fan of SPACE_RAYS rays at head height finds
+-- the fronts around you (M.space_fronts: hard walls, a plane each), and each front is swept:
+-- a point every SPACE_STEP along it, out to SPACE_FLANK from you (M.space_sweep). A run of
+-- points where the ray passes the front -- far behind it, or onto the opening's own side --
+-- between two points on it is an opening; its edges are found finer. So an opening 0.8 m
+-- wide or more is found as far as you can see along the front, up to 15 m off, however
+-- slanted: ahead, behind, across the street (the fan's fixed angles alone found a 2 m alley
+-- only within 5 m along the street, with holes). A mouth up to 9 m wide, 1.2 m or more from
+-- you, with 3 m or more of space behind it (traced through the mouth, away from the front's
+-- face), is measured from a point inside by a ring of its own and the room model above
+-- (M.space_measure: the rays going back out through the mouth count as open -- that is where
+-- its sound leaves it). The nearest go to the shim (shim.AudioSetSpace, its slots), each kept
+-- while it is found again within 3 m of its mouth (M.space_assign) and dropped SPACE_HOLD
+-- after it was last found. The scan goes in parts, about SPACE_BUDGET traces per echo ring
+-- (M.space_step). SPACE_GAIN: the space's level against the physical estimate (by ear); its
+-- reverb at the light level you hear the rooms at (ENV_WET), its flutter at the echoes'
+-- (ECHO_STRENGTH).
 M.SPACE_EVERY, M.SPACE_RAYS, M.SPACE_RANGE, M.SPACE_RING = 0.3, 32, 2000, 12
 M.SPACE_FLANK, M.SPACE_DEPTH, M.SPACE_NEAR = 1500, 300, 120
-M.SPACE_HALF_MIN, M.SPACE_HALF_MAX = 50, 450
-M.SPACE_FACE = 0.3   -- (a front met at 17 degrees or more: a house front seen far along the street counts)
-M.SPACE_HOLD, M.SPACE_GAIN, M.SPACE_FLUTTER = 0.8, 4.0, 0.5
-M.space = { t = -1, slots = {}, key = nil, sent = {}, dirs = nil }
--- A GAP IN A FRONT. fan = { free (SPACE_RANGE: nothing), hard, face (|cos| ray/normal), nx,
--- ny (the wall's normal, toward you) }, dirs[i] = { dx, dy }. A front: a hard wall, near
--- (SPACE_FLANK), met at an angle (face >= SPACE_FACE). From each front ray a, the rays after it that
--- reach BEHIND its plane (25 units or more, or nothing at all) up to the next ray back ON it
--- (the same wall's face: turned the same way, within 60 of the plane): that is a gap in the
--- front -- straight on you see deep into it, at an angle only its side wall just behind the
--- front; your own street's walls ahead face each other, no gap of one front. -> { a, b, k =
--- the rays from a to b }, in the fan's order
-M.space_find = function(fan, dirs)
-    local n = #fan.free
-    local function pt(i) return dirs[i][1] * fan.free[i], dirs[i][2] * fan.free[i] end
-    local function front(i)
-        return fan.hard[i] and fan.free[i] <= M.SPACE_FLANK and fan.face[i] >= M.SPACE_FACE and fan.nx[i] ~= nil
-    end
-    local out = {}
-    for a = 1, n do
-        if front(a) then
-            local ax, ay = pt(a)
-            local nx, ny = fan.nx[a], fan.ny[a]
-            for k = 1, n // 4 do
-                local i = (a - 1 + k) % n + 1
-                local behind = fan.free[i] >= M.SPACE_RANGE
-                if not behind then
-                    local ix, iy = pt(i)
-                    behind = (ix - ax) * nx + (iy - ay) * ny < -25
-                    if not behind then
-                        -- back on the front: a gap if anything lay behind it before
-                        if k >= 2 and front(i) and fan.nx[i] * nx + fan.ny[i] * ny >= 0.9
-                            and math.abs((ix - ax) * nx + (iy - ay) * ny) <= 60 then
-                            out[#out + 1] = { a = a, b = i, k = k }
-                        end
-                        break
-                    end
+M.SPACE_HALF_MIN, M.SPACE_HALF_MAX = 40, 450
+M.SPACE_FACE = 0.2   -- (a front: met by a ray of the fan at 12 degrees or more)
+M.SPACE_STEP, M.SPACE_PAST, M.SPACE_FRONTS, M.SPACE_BUDGET, M.SPACE_STAT = 90, 300, 6, 80, 100
+M.SPACE_HOLD, M.SPACE_GAIN, M.SPACE_FLUTTER = 1.0, 4.0, 0.5
+M.space = { t = -1, slots = {}, key = nil, sent = {}, dirs = nil, job = nil }
+-- THE FRONTS AROUND YOU. fan = { free (SPACE_RANGE: nothing), hard, face (|cos| ray/normal),
+-- nx, ny (the wall's normal, toward you) } from (px, py), dirs[i] = { dx, dy }. A front: a
+-- hard wall within SPACE_FLANK met at SPACE_FACE or more; the rays on one plane (normals
+-- within 18 degrees, 60 apart) are one front, of two rays or more. -> the nearest
+-- SPACE_FRONTS, each { nx, ny (toward you), x, y (a point of it, world), d (your distance to
+-- its plane), n (its rays) }
+M.space_fronts = function(fan, dirs, px, py)
+    local all = {}
+    for i = 1, #fan.free do
+        local d, nx, ny = fan.free[i], fan.nx[i], fan.ny[i]
+        if fan.hard[i] and d <= M.SPACE_FLANK and fan.face[i] >= M.SPACE_FACE and nx then
+            local hx, hy = dirs[i][1] * d, dirs[i][2] * d
+            local D = -(nx * hx + ny * hy)
+            if D >= 50 then
+                local f
+                for _, g in ipairs(all) do
+                    if g.nx * nx + g.ny * ny >= 0.95 and math.abs(g.d - D) <= 60 then f = g; break end
+                end
+                if not f then
+                    f = { n = 0, face = -1 }
+                    all[#all + 1] = f
+                end
+                f.n = f.n + 1
+                if fan.face[i] > f.face then   -- (its squarest ray stands for it)
+                    f.nx, f.ny, f.d, f.x, f.y, f.face = nx, ny, D, px + hx, py + hy, fan.face[i]
                 end
             end
         end
     end
+    local out = {}
+    for _, f in ipairs(all) do if f.n >= 2 then out[#out + 1] = f end end
+    table.sort(out, function(a, b) return a.d < b.d end)
+    while #out > M.SPACE_FRONTS do out[#out] = nil end
     return out
 end
 -- one ray of the fan from (px, py) at head height z, angle t -> its distance (SPACE_RANGE:
@@ -9868,22 +9872,77 @@ M.space_ray = function(px, py, z, t, trace)
     if nl < 0.2 then return d + 10, hard, 0.7 end   -- (a floor or a roof: no wall's face)
     return d + 10, hard, math.abs(dx * nx + dy * ny), nx / nl, ny / nl
 end
--- A GAP'S CORNER: where the front ends. Between the angle t0 (its ray on the front, plane =
--- { x, y: a point of it relative to you, nx, ny: its normal }) and t1 (the next ray, behind
--- it), three halvings, kept while the ray is still on the front. -> the corner relative to you
-M.space_corner = function(px, py, z, t0, d0, t1, plane, trace)
-    local near = d0
-    for _ = 1, 3 do
-        local tm = (t0 + t1) / 2
-        local d, hard, face, nx, ny = M.space_ray(px, py, z, tm, trace)
-        local on = false
-        if hard and face >= M.SPACE_FACE and nx and nx * plane.nx + ny * plane.ny >= 0.9 and d < M.SPACE_RANGE then
-            local hx, hy = math.cos(tm) * d, math.sin(tm) * d
-            on = math.abs((hx - plane.x) * plane.nx + (hy - plane.y) * plane.ny) <= 60
-        end
-        if on then t0, near = tm, d else t1 = tm end
+-- ONE POINT OF A FRONT, aimed at from you (px, py) at head height z: (ax, ay), relative to
+-- you, on the plane of fr = { nx, ny (toward you), d (your distance to it) }; the ray goes on
+-- SPACE_PAST beyond it. -> "on" (the front is there: hard, turned the same way, within 60 of
+-- the plane), "gap" (the ray passes the plane: nothing behind it, a wall 25 or more behind
+-- it, or the opening's own side right at it) or "block" (something before the front)
+M.space_probe = function(px, py, z, ax, ay, fr, trace)
+    local L = math.sqrt(ax * ax + ay * ay)
+    if L < 20 then return "block" end
+    local dx, dy = ax / L, ay / L
+    local ok, hit, d, mc, mn, ac, an, nx, ny = trace(px + dx * 10, py + dy * 10, z,
+        px + dx * (L + M.SPACE_PAST), py + dy * (L + M.SPACE_PAST), z)
+    if not ok then return "block" end
+    if not (hit and type(d) == "number") then return "gap" end
+    if d <= M.ECHO_INSIDE then return "block" end   -- (it starts inside something)
+    d = d + 10
+    local o = (fr.nx * dx + fr.ny * dy) * d + fr.d   -- (the hit before (+) or behind (-) the plane)
+    local nl = (type(nx) == "number" and type(ny) == "number") and math.sqrt(nx * nx + ny * ny) or 0
+    local same = nl >= 0.2 and (nx * fr.nx + ny * fr.ny) / nl >= 0.9
+    if same and math.abs(o) <= 60 then
+        return ((M.ECHO_MAT[M.occ_material(mc, mn, ac, an)] or M.ECHO_MAT.wall).r >= 0.6) and "on" or "block"
     end
-    return math.cos(t0) * near, math.sin(t0) * near
+    if o < -25 then return "gap" end
+    if o <= 25 and nl >= 0.2 and not same then return "gap" end   -- (the opening's side, turned across)
+    return "block"
+end
+-- A FRONT SWEPT from you (px, py) at head height z: a point every SPACE_STEP along it, out
+-- to SPACE_FLANK from you, each probed (M.space_probe). A run of "gap" points is an opening
+-- where the front stands at both its edges: each edge is found finer (three halvings: within
+-- 6), and the front must be there at the point beside the run or at one of the halvings (a
+-- piece of wall narrower than the step, beside something before the front, still counts:
+-- Victorskuhl's yard, 2026-12-04). -> the openings { u1, u2 (along the front from its point
+-- nearest you, u1 < u2) }; that point (fx, fy, relative to you) and the front's direction
+-- (tx, ty)
+M.space_sweep = function(px, py, z, fr, trace)
+    local tx, ty = -fr.ny, fr.nx
+    local fx, fy = -fr.d * fr.nx, -fr.d * fr.ny
+    local st = M.SPACE_STEP
+    local K = math.floor(math.sqrt(math.max(0, M.SPACE_FLANK ^ 2 - fr.d ^ 2)) / st)
+    local function at(u) return M.space_probe(px, py, z, fx + tx * u, fy + ty * u, fr, trace) end
+    local cls = {}
+    for k = -K, K do cls[k] = at(k * st) end
+    -- the edge between the point beside the run (u_out, its class c) and the run's end (u_gap)
+    -- -> where, and whether the front stands there
+    local function edge(u_out, c, u_gap)
+        local on = c == "on"
+        for _ = 1, 3 do
+            local um = (u_out + u_gap) / 2
+            local cm = at(um)
+            if cm == "gap" then u_gap = um else u_out, on = um, on or cm == "on" end
+        end
+        return (u_out + u_gap) / 2, on
+    end
+    local out = {}
+    local k = -K + 1
+    while k <= K do
+        if cls[k] == "gap" and cls[k - 1] ~= "gap" then
+            local j = k
+            while j <= K and cls[j] == "gap" do j = j + 1 end
+            if j <= K and (j - k - 1) * st <= 2 * M.SPACE_HALF_MAX then
+                local u1, on1 = edge((k - 1) * st, cls[k - 1], k * st)
+                if on1 then
+                    local u2, on2 = edge(j * st, cls[j], (j - 1) * st)
+                    if on2 then out[#out + 1] = { u1 = u1, u2 = u2 } end
+                end
+            end
+            k = j
+        else
+            k = k + 1
+        end
+    end
+    return out, fx, fy, tx, ty
 end
 -- does the segment a-b cross the segment c-d (2D)?
 M.seg_cross = function(ax, ay, bx, by, cx, cy, dx, dy)
@@ -9960,46 +10019,57 @@ M.space_measure = function(qx, qy, z, floor_z, mo, ctx, floor_mat, trace)
     end
     return q
 end
--- the fan from you (px, py, pz) -> the spaces found, nearest first, at most `max`: each
--- { x, y, z = its mouth's middle (world), half, area, dist, depth, the sound }
-M.space_scan = function(E, px, py, pz, ctx, max)
+-- THE SCAN IN PARTS, in this order (M.space_step does as many per echo ring as about
+-- SPACE_BUDGET traces allow, at least one): the fan and its fronts (M.space_job), each front
+-- swept from where you are then (M.space_job_front), the openings' spaces measured
+-- (M.space_job_finish). trace as M.trace_hit.
+M.space_job = function(px, py, pz, trace)
     local S = M.space
-    local n, z = M.SPACE_RAYS, pz + M.ECHO_HEAD
-    local floor_z = pz - (E.floor_d or 82)
+    local n = M.SPACE_RAYS
     if not S.dirs or #S.dirs ~= n then S.dirs = M.echo_dirs(n) end
-    local function trace(sx, sy, sz, ex, ey, ez, b) return M.trace_hit(sx, sy, sz, ex, ey, ez, b) end
+    local z = pz + M.ECHO_HEAD
     local step = 2 * math.pi / n
-    local fan = { free = {}, hard = {}, face = {}, nx = {}, ny = {}, ang = function(i) return (i - 1) * step end }
+    local fan = { free = {}, hard = {}, face = {}, nx = {}, ny = {} }
     for i = 1, n do
-        fan.free[i], fan.hard[i], fan.face[i], fan.nx[i], fan.ny[i] = M.space_ray(px, py, z, fan.ang(i), trace)
+        fan.free[i], fan.hard[i], fan.face[i], fan.nx[i], fan.ny[i] = M.space_ray(px, py, z, (i - 1) * step, trace)
     end
-    -- the mouths first (their corners, their depth), the nearest measured: no more rings
-    -- than slots (each ring is SPACE_RING traces)
-    local mouths = {}
-    for _, c in ipairs(M.space_find(fan, S.dirs)) do
-        local ta = fan.ang(c.a)
-        local tb = ta + c.k * step   -- (unwrapped: the fan's start may lie between)
-        local plane = { x = S.dirs[c.a][1] * fan.free[c.a], y = S.dirs[c.a][2] * fan.free[c.a],
-                        nx = fan.nx[c.a], ny = fan.ny[c.a] }
-        local lx, ly = M.space_corner(px, py, z, ta, fan.free[c.a], ta + step, plane, trace)
-        local rx, ry = M.space_corner(px, py, z, tb, fan.free[c.b], tb - step, plane, trace)
-        local mx, my = (lx + rx) / 2, (ly + ry) / 2
-        local half = math.sqrt((lx - rx) ^ 2 + (ly - ry) ^ 2) / 2
-        local md = math.sqrt(mx * mx + my * my)
-        if half >= M.SPACE_HALF_MIN and half <= M.SPACE_HALF_MAX and md >= M.SPACE_NEAR then
-            mouths[#mouths + 1] = { x = px + mx, y = py + my, half = half, dist = md,
-                ux = -plane.nx, uy = -plane.ny,   -- (into the space: through the front, away from its face)
-                lx = px + lx, ly = py + ly, rx = px + rx, ry = py + ry }
+    return { fronts = M.space_fronts(fan, S.dirs, px, py), i = 1, mouths = {} }
+end
+-- your distance to a front of the job from (px, py), and the points its sweep takes from there
+M.space_front_cost = function(fr, px, py)
+    local d = fr.nx * (px - fr.x) + fr.ny * (py - fr.y)
+    if d < 50 then return d, 0 end
+    return d, 2 * math.floor(math.sqrt(math.max(0, M.SPACE_FLANK ^ 2 - d * d)) / M.SPACE_STEP) + 1
+end
+-- a front swept from (px, py): its openings 0.8 to 9 m wide -> job.mouths (world: the
+-- middle x, y, half, the corners lx, ly, rx, ry, into the space ux, uy)
+M.space_job_front = function(job, fr, px, py, pz, trace)
+    local d = M.space_front_cost(fr, px, py)
+    if d < 50 then return end   -- (you are at it, or past it)
+    local gaps, fx, fy, tx, ty = M.space_sweep(px, py, pz + M.ECHO_HEAD, { nx = fr.nx, ny = fr.ny, d = d }, trace)
+    for _, g in ipairs(gaps) do
+        local half, um = (g.u2 - g.u1) / 2, (g.u1 + g.u2) / 2
+        if half >= M.SPACE_HALF_MIN and half <= M.SPACE_HALF_MAX then
+            job.mouths[#job.mouths + 1] = { x = px + fx + tx * um, y = py + fy + ty * um, half = half,
+                ux = -fr.nx, uy = -fr.ny,   -- (into the space: through the front, away from its face)
+                lx = px + fx + tx * g.u1, ly = py + fy + ty * g.u1, rx = px + fx + tx * g.u2, ry = py + fy + ty * g.u2 }
         end
     end
-    table.sort(mouths, function(p, q) return p.dist < q.dist end)
+end
+-- the openings, nearest first from (px, py): 1.2 m or more from you, 3 m or more deep, the
+-- nearest `max` measured -> the spaces { x, y, z = the mouth's middle (world), half, area,
+-- dist, depth, the sound }
+M.space_job_finish = function(job, E, px, py, pz, ctx, max, trace)
+    local z, floor_z = pz + M.ECHO_HEAD, pz - (E.floor_d or 82)
+    for _, m in ipairs(job.mouths) do m.dist = math.sqrt((m.x - px) ^ 2 + (m.y - py) ^ 2) end
+    table.sort(job.mouths, function(p, q) return p.dist < q.dist end)
     local keep = {}
-    for _, m in ipairs(mouths) do
+    for _, m in ipairs(job.mouths) do
         if #keep >= (max or 2) then break end
-        -- (one space found twice, through two gaps of the fan: the nearer)
-        local dup = false
-        for _, k in ipairs(keep) do if (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 300 * 300 then dup = true end end
-        if not dup then
+        -- (one opening found twice, from two fronts: the nearer)
+        local skip = m.dist < M.SPACE_NEAR
+        for _, k in ipairs(keep) do if (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 300 * 300 then skip = true end end
+        if not skip then
             local ok, hit, d = trace(m.x, m.y, z, m.x + m.ux * M.SPACE_RANGE, m.y + m.uy * M.SPACE_RANGE, z)
             local depth = (ok and hit and type(d) == "number") and d or M.SPACE_RANGE
             if depth >= M.SPACE_DEPTH then
@@ -10014,6 +10084,13 @@ M.space_scan = function(E, px, py, pz, ctx, max)
         end
     end
     return keep
+end
+-- the whole scan at once (scripts/router-sim/ring.lua) -> the spaces, nearest first, at most `max`
+M.space_scan = function(E, px, py, pz, ctx, max)
+    local function trace(...) return M.trace_hit(...) end
+    local job = M.space_job(px, py, pz, trace)
+    for _, fr in ipairs(job.fronts) do M.space_job_front(job, fr, px, py, pz, trace) end
+    return M.space_job_finish(job, E, px, py, pz, ctx, max, trace)
 end
 -- the spaces found to the shim's slots: a slot keeps its space while one is found within
 -- 300 of its mouth (updated), a new one takes a free slot, a slot not found again for
@@ -10042,23 +10119,61 @@ M.space_assign = function(slots, found, now)
     end
     return fresh
 end
--- every echo ring (M.echo_step): the spaces beside you, found every SPACE_EVERY and sent to
--- the shim when they changed; none in a house, all let go in a new place
+-- every echo ring (M.echo_step): the scan for the spaces beside you, started every
+-- SPACE_EVERY and done in parts (about SPACE_BUDGET traces per ring, at least one part); the
+-- spaces sent to the shim when they changed. None in a house, all let go in a new place.
 M.space_step = function(E, now, px, py, pz, ctx)
     local S = M.space
     if not (shim and shim.AudioSetSpace and shim.TraceHit) then return end
-    if now - S.t < M.SPACE_EVERY then return end
-    S.t = now
     if #S.slots == 0 then
         local okn, n = pcall(shim.AudioSpaceCount)
         for k = 1, (okn and type(n) == "number" and n > 0) and math.min(n, 4) or 2 do S.slots[k] = { on = false } end
     end
     local key = ctx .. ":" .. tostring(M.env.lv and M.env.lv.id)
     if key ~= S.key then
-        S.key = key
+        S.key, S.job = key, nil
         for k = 1, #S.slots do S.slots[k] = { on = false } end
     end
-    local found = (ctx ~= "house") and M.space_scan(E, px, py, pz, ctx, #S.slots) or {}
+    if S.job and now - S.job.t > 2 then S.job = nil end   -- (a scan left lying, as by a menu: anew)
+    local found
+    if ctx == "house" then
+        if now - S.t < M.SPACE_EVERY then return end
+        S.t, S.job, found = now, nil, {}
+    else
+        local used, t0 = 0, os.clock()
+        local function trace(...) used = used + 1; return M.trace_hit(...) end
+        if not S.job then
+            if now - S.t < M.SPACE_EVERY then return end
+            S.t = now
+            S.job = M.space_job(px, py, pz, trace)
+            S.job.t, S.job.traces, S.job.cpu, S.job.rings, S.job.peak = now, 0, 0, 0, 0
+        end
+        local job = S.job
+        local function account()   -- (the scan's cost: its traces, its time, the most in one ring)
+            local dt = os.clock() - t0
+            job.traces, job.cpu, job.rings, job.peak = job.traces + used, job.cpu + dt, job.rings + 1, math.max(job.peak, dt)
+        end
+        while job.i <= #job.fronts do
+            local _, cost = M.space_front_cost(job.fronts[job.i], px, py)
+            if used > 0 and used + cost > M.SPACE_BUDGET then account(); return end   -- (on at the next ring)
+            M.space_job_front(job, job.fronts[job.i], px, py, pz, trace)
+            job.i = job.i + 1
+        end
+        if used > 0 and used + 13 * math.min(#S.slots, #job.mouths) > M.SPACE_BUDGET then account(); return end
+        S.job = nil
+        found = M.space_job_finish(job, E, px, py, pz, ctx, #S.slots, trace)
+        account()
+        -- (what the scans cost the game thread, in the log every SPACE_STAT scans)
+        local st = S.stat or { n = 0, traces = 0, cpu = 0, rings = 0, peak = 0 }
+        S.stat = st
+        st.n, st.traces, st.cpu, st.rings = st.n + 1, st.traces + job.traces, st.cpu + job.cpu, st.rings + job.rings
+        st.peak = math.max(st.peak, job.peak)
+        if st.n >= M.SPACE_STAT then
+            log(string.format("SPACE scans: %d, each %.0f traces and %.1f ms over %.1f rings (at most %.1f ms in one)",
+                st.n, st.traces / st.n, 1000 * st.cpu / st.n, st.rings / st.n, 1000 * st.peak))
+            S.stat = nil
+        end
+    end
     local fresh = M.space_assign(S.slots, found, now)
     for k, s in ipairs(S.slots) do
         local sig

@@ -14,8 +14,10 @@ turns that section into the next version and uses it as the release notes.
   gap, you hear the space's own reverb: a sound near its opening, such as a person standing
   in front of the alley, rings into it, and the reverb comes back out of the opening, from
   its direction. It lasts as long as the space's size and walls make it ring. In a narrow
-  alley the sound also flutters between the walls. The mod looks for such openings in the
-  walls around you a few times a second, up to 15 m away, and keeps the two nearest.
+  alley the sound also flutters between the walls. The mod follows each house front
+  around you along its length, so an opening 80 cm wide or more counts as soon as you can
+  see it, up to 15 m away: ahead, behind or across the street, not only right in front of
+  you. The two nearest ring.
 - The walker finds the inn in Victorskuhl. You use this inn at its door, where its counter
   is, and the game's own marker for the house floats 4 m above the door. The mod took the
   counter for being inside the house and sent the walker to that marker, which no street
