@@ -28,12 +28,15 @@ data: keep it out of the repository.
 
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\F_Mount_1_1.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose]
+        [exitbox=...] [wall=...] [wallacross=...] [open=...]
 
 - Positions come from the session log: `WALLTICK ... pos=(x,y)` every 2 s, `EXIT goal`
   lines, targets' `REACH ... dz=`. A floor is a number, `top` (the highest floor there)
   or `under<z>` (the first floor below z, for a spot under a cliff or a bridge).
 - The output line has the numbers of the game's `ROUTE fail` / `ROUTE ok` lines; `path`
-  prints the route's cells with their floors, `verbose` the router's own log lines.
+  prints the route's cells as the game's `ROUTE cells` line does (`s` a soft step, `S` one
+  through an invisible wall, `D` a door, `x` a diagonal, `~` a slid step), then its points
+  with their floors; `verbose` the router's own log lines.
 - `norise` switches the ledge rule (`NV.rise_ok`) off, `noch0fences` lets channel 0 miss
   the fence boxes: to see which rule a failure hangs on.
 - `exitbox=cx,cy,w,h[,fx,fy]` adds another exit's trigger box the route keeps out of, as
@@ -42,6 +45,21 @@ data: keep it out of the repository.
   S'warkii Trail (2026-11-25): from (-2745,2178) to the Western Trail's exit at (-1500,-5150)
   the route went through the town's box; with `exitbox=-4000,2700,100,500` it takes another
   way, 1343 from that box at its closest.
+- `wall=x1,y1,x2,y2` adds a wall a walk learned where it got stuck (`NV.learn_wall`), from
+  the log's `NAVWALK learned a wall from (x1,y1) to (x2,y2)`; `wallacross=wx,wy,vx,vy`
+  reads the older line `learned a wall at (wx,wy) across (vx,vy)` (before 2026-12-13: 200
+  long, across the walk). Repeat them for more walls.
+- `open=x,y,z` leaves out every solid around that point: a door that stood open in the game
+  (the level file has it shut). The game's route through a door you just walked out of
+  needs it.
+
+Example, Stillschnee's pub (2026-12-13, "Grüblerisches Mädchen" not reachable): out of the
+pub's door the game's route went back in and diagonally out through its wall. With the door
+open the search does the same on the main.lua of then, and goes along the porch since:
+
+    route.lua ... T_Snow_S.lua -1652 270 top -1776 596 101 path open=-1597,270,300
+    cells from (-1652,270): 1,0 0,-1x 0,-2~22 -1,-2s -2,-1x -2,0 -2,1 -1,2x   (a70cbf1)
+    cells from (-1652,270): 0,-1s 0,-2~22 -1,-2s -2,-1x -2,0 -2,1 -1,2x       (since)
 
 Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den exit):
 
@@ -53,10 +71,25 @@ Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den ex
 - Channel 0 (the router's floor and wall traces) sees the meshes and the fence boxes, not
   the blocking volumes; the capsule's profile (`NV_TRACE`) sees everything. A trace that
   starts inside a solid hits at 0, as in the game.
-- Only the search: no walking, no people, no doors, no walls learned from bumps, no
-  battles. The area box comes from the level's own extent, not from the field objects.
-- The router is cut from `main.lua` at the same markers as the mock router tests; when
-  one moves, `route.lua` names it.
+- Only the search: no walking, no people, no doors (their collision is in the level: shut,
+  unless `open=`), no battles; walls learned from bumps only as given (`wall=`). The area
+  box comes from the level's own extent, not from the field objects.
+- The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua` and
+  the router unit test (`tests/lua/router_test.lua`, a made-up level of boxes) share; when
+  a marker moves, it names it.
+
+## Did a router change lose a route?
+
+    build\shim\lua.exe scripts\router-sim\compare.lua <old main.lua> <new main.lua>
+        <dir>\T_Snow_S.lua [n] [seed] [maxd] [at=x,y[,floor]]
+
+runs both routers on the same `n` random searches (default 40, at most `maxd` apart,
+default 2500) and prints every search where they differ -- found by one only, or one route
+over 1.3 times as long -- with its `route.lua` line, then the totals. Once the old router
+found a route, its points are known places to stand: the next searches start there (and
+end there half the time); before that, random spots on the highest floor, roofs too.
+`at=` gives a first known spot. The old main.lua: `git show <commit>:scripts/Mods/OP1Access/Scripts/main.lua`.
+For 2026-12-13's changes: 900 searches on three levels, none lost, every route as long.
 
 ## The radar's room at a spot
 

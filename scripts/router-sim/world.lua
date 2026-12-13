@@ -6,9 +6,9 @@
 -- game's do (the router's "no room to stand" test relies on it).
 local W = {}
 
-function W.load(path, opts)
+function W.load(path, opts)   -- (path: a world file, or its table of solids itself)
   opts = opts or {}
-  local S = dofile(path)
+  local S = type(path) == "table" and path or dofile(path)
   local G, GS = {}, 200          -- solids by 200x200 column
   local bx0, bx1, by0, by1 = math.huge, -math.huge, math.huge, -math.huge
   for i, s in ipairs(S) do

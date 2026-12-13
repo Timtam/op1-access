@@ -1,0 +1,127 @@
+-- The walker's router, cut from main.lua, on a world (world.lua) instead of the game:
+-- route.lua's search, compare.lua's batches and the router unit tests
+-- (tests/lua/router_test.lua) share it. See docs/router-sim.md.
+--   Router.new(src, W, opts) -> NV   (src = main.lua's text; opts.exits = exit actors,
+--     opts.norise = no ledge rule, opts.log = a function for the router's log lines)
+--   Router.search(NV, sx, sy, sz, tx, ty, tz, walls) -> res ("found" / "fail"), node, job
+--     (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls)
+--   Router.cells(NV, R, node) -> the game's "ROUTE cells" text, the route's points
+--   Router.open(W, x, y, z) -> how many solids around that point were left out
+--   Router.floor_of(W, x, y, spec) -> a floor: a number, "top" or "under<z>"
+local Router = {}
+
+local function cutter(src)
+  return function(a_pat, b_pat)
+    local a = assert(src:find(a_pat, 1, true), "main.lua changed: no '" .. a_pat .. "'")
+    local b = assert(src:find(b_pat, a, true), "main.lua changed: no '" .. b_pat .. "'")
+    return src:sub(a, b - 1)
+  end
+end
+
+function Router.new(src, W, opts)
+  opts = opts or {}
+  local exits = opts.exits or {}
+  -- what the router needs from the mod around it
+  local M = { door_list = function() return {} end, tr_native = true, area_said = "sim", pfoot = 82,
+    level_id = function() return 1 end, handle_ok = function(h) return h ~= nil end,
+    find_all = function(cls) return cls == "LevelTrigger_C" and exits or {} end }
+  -- the "whole area" box comes from the field objects: the level's own extent here
+  local b = W.bounds
+  local objects = { { x = b[1], y = b[2] }, { x = b[3], y = b[4] } }
+  M.fa_cache = setmetatable({}, { __index = function(_, cls)
+    if cls ~= "TreasureBoxBP_C" then return nil end
+    return { key = 1, list = objects, hs = { true, true } }
+  end })
+  local env = setmetatable({ line_blocked = W.line_blocked, NV_TRACE = "pawn", M = M,
+    read_actor_pos = function(o) return o.x, o.y, 0 end,
+    StaticFindObject = function() return {} end, get_player_obj = function() return {} end,
+    class_name_of = function(a) return a and a.cls end,
+    LOG = opts.log or function() end }, { __index = _G })
+  -- the grid A*, floors, the ledge rule, slides, the learned walls, the search box and its
+  -- retries
+  local cut = cutter(src)
+  local code = "local NV = { STEP = 130 }\nlocal M = M\nlocal function log(s) LOG(s) end\n"
+    .. "local line_blocked = line_blocked\nlocal LEVEL_THRESH = 250\n"
+    .. cut("local function cellkey(", "local function nav_route_finish(")
+    .. cut("-- FLOORS, NOT HEIGHTS", "-- A body-wide straight corridor")
+    .. cut("NV.heap_push = function(", "NV.route_job = function(")
+    .. cut("NV.route_job = function(", "-- The first shut door a found route goes through")
+    .. cut("-- Second try in a bigger box", "-- Why a route died at its start")
+    .. cut("NV.SLIDES = {", "local function nav_route_step()")
+    .. "\nreturn NV\n"
+  local NV = assert(load(code, "router", "t", env))()
+  NV.DIRS8 = NV.DIRS8 or { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
+  NV.people_scan = function() return {} end
+  if opts.norise then NV.rise_ok = function() return true end end
+  return NV
+end
+
+function Router.search(NV, sx, sy, sz, tx, ty, tz, walls)
+  NV.abox = nil
+  NV.walls = { key = nil, list = {} }
+  for _, v in ipairs(walls or {}) do   -- (on the start's floor, as the walk learned them)
+    NV.wall_add(v[1], v[2], v[3], v[4], sz + 82)
+  end
+  local R = NV.route_job("walk", tx, ty, tz, sx, sy, sz + 82)
+  local res, node
+  while true do
+    res, node = NV.route_slice(R, 1e9, 1e9, nil)
+    if res == "found" then break end
+    if res == "fail" then
+      local Wn = (node == "box" or node == "cap") and (NV.route_widen(R) or NV.route_shift(R, node))
+      if not Wn then break end
+      R = Wn
+    end
+  end
+  return res, node, R
+end
+
+-- the cells as the game logs them (s soft, S through a wall, D door, x diagonal, ~ slid),
+-- and the points (w = the step's kind)
+function Router.cells(NV, R, node)
+  local pts, nd, cells = {}, node, {}
+  while nd do
+    pts[#pts + 1] = { x = R.px + nd.x * NV.STEP + (nd.ox or 0), y = R.py + nd.y * NV.STEP + (nd.oy or 0), z = nd.z,
+      w = true }
+    if nd.k == R.startk then break end
+    local par = R.came[nd.k]
+    local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
+    pts[#pts].w = w
+    local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
+    if par and par.x ~= nd.x and par.y ~= nd.y then t = t .. "x" end
+    if (nd.ox or 0) ~= 0 or (nd.oy or 0) ~= 0 then
+      t = t .. string.format("~%d", math.floor(math.abs((nd.ox or 0) + (nd.oy or 0)) + 0.5))
+    end
+    cells[#cells + 1] = nd.x .. "," .. nd.y .. t
+    nd = par
+  end
+  local rev, prev = {}, {}
+  for i = #cells, 1, -1 do rev[#rev + 1] = cells[i] end
+  for i = #pts, 1, -1 do prev[#prev + 1] = pts[i] end
+  return table.concat(rev, " "), prev
+end
+
+-- every solid around a point left out: a door the game had open (the level file has it shut)
+function Router.open(W, x, y, z)
+  local n = 0
+  for _, s in ipairs(W.solids) do
+    local inside = s[1] ~= 0
+    local pl = s[8]
+    for j = 1, #pl, 4 do
+      if inside and pl[j] * x + pl[j + 1] * y + pl[j + 2] * z - pl[j + 3] > 0 then inside = false end
+    end
+    if inside then s[1] = 0; n = n + 1 end
+  end
+  return n
+end
+
+function Router.floor_of(W, x, y, spec)
+  local n = tonumber(spec)
+  if n then return n end
+  if spec == "top" then return W.floor(x, y, 100000) end
+  local z = tonumber((spec or ""):match("^under(-?%d+)$"))
+  if z then return W.floor(x, y, z) end
+  error("a floor is a number, top or under<z>: " .. tostring(spec))
+end
+
+return Router
