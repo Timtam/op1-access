@@ -24,6 +24,14 @@ turns that section into the next version and uses it as the release notes.
   reaches: “Not reachable, no route found”. Now a house counts by its door itself: the inn
   is no longer “in a building”, the walk goes to its counter, the list no longer calls its
   door “higher”, and the radar plays it (it was too far above you to be heard).
+- The walker no longer goes through house walls you can't see. In Stillschnee, the way
+  from the pub to a girl with a side story went out of the door, back into the pub and
+  diagonally through its wall right next to the door. The walker ran into the wall again and again,
+  until it took the doorway itself for a wall and called the girl “not reachable”. Now the
+  walker never cuts a corner through such a wall, and a way straight through one counts as
+  dear as a closed door, so the route goes along the outside. Where the walker gets stuck,
+  the wall it remembers now runs along the wall it hit, so it no longer blocks a doorway
+  beside it.
 
 ### Menus
 

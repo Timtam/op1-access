@@ -338,6 +338,30 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **Through the pub's wall in Stillschnee — fixed 2026-12-13, checked on the level's
+  rebuilt collision, not yet walked in the game.** The user (Therion's party, T_Snow_S):
+  "Grüblerisches Mädchen" not reachable. The walk left the pub through its door, then the
+  route went back in and diagonally out through the pub's west wall beside the door
+  (`ROUTE cells ... 1,0 0,-1x`). That wall only the capsule's profile sees, and diagonals
+  were traced on channel 0 alone; both straight steps beside the diagonal were open, the
+  door jamb stood in the corner between them. The walk bumped five times and learned a
+  wall 200 long across its way each time; two of them, learned at the jamb at 30 degrees,
+  ran through the doorway from outside and from inside, and every search failed
+  ("Nicht erreichbar"). Rebuilt offline with the door open (`route.lua ... open=`), the
+  search gives the game's cells exactly, and the five learned walls (`wallacross=`) the
+  game's failure. Since then: a diagonal the profile calls blocked is no step; a straight
+  step whose centre line goes through such a wall is "wall" (`S` in `ROUTE cells`), 25
+  like a shut door, a side line's graze stays "soft" (8); a learned wall follows the
+  surface (two more traces 40 to each side: along their hits, or from the hit toward the
+  side that hit, ending at a jamb) -- `NAVWALK learned a wall from (x1,y1) to (x2,y2) ...
+  sides a/b` in the log. The five bumps give walls along the wall, the doorway open, and
+  the way along the porch is found. `compare.lua`: 900 random searches on three levels,
+  none lost, every route as long. Left: from some spots inside the pub (rows 60 off the
+  doorway's middle) the search finds no way out once both jambs are learned -- the porch
+  is 90 wide, and the shifted grid that fits it is not tried after one that explored the
+  pub. The walk leaves a house through its door before it searches, so only a walk that
+  got stuck inside meets it. To check in the game: from the pub to the girl, the route
+  along the porch (`0,-1s ...`) and no bump.
 - **The rope bridge in the Mountain Pass — fixed 2026-11-24, checked on the level's
   rebuilt collision, not yet walked in the game.** A player's report on 0.1.0: in
   Olberic's chapter 1 every way from Cobbleston up to the Brigands' Den was "not
@@ -385,8 +409,9 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   doesn't see it, the pawn trace does, and such a step cost only 8); the walk got stuck
   about 300 short and planned the same way again, although a way round from below exists
   (found once, 21 cells, before a battle cut it short). Now a walk that gets stuck with the
-  pawn trace hitting straight ahead learns a wall 200 long across its way for the area
-  (`NAVWALK learned a wall` in the log). No route, straight walk, background check or
+  pawn trace hitting straight ahead learns a wall 200 long for the area (`NAVWALK
+  learned a wall` in the log; across its way until 2026-12-13, along the surface since,
+  see the pub in Stillschnee above). No route, straight walk, background check or
   escape step crosses it again, and soft steps cost 30 there after that (not within 250 of
   the target, where its own collision makes them soft). In the mock router a long invisible
   ledge is crossed by a soft step at first and gone round after one learned spot. Not seen
@@ -407,7 +432,9 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   which the router's channel 0 doesn't see (channel 1 and the capsule's "Pawn" profile
   do, CHPROBE on every bump). Since 2026-11-14:
   - 8-neighbour routes with a cost near walls; a step the Pawn trace calls blocked costs
-    8 instead of being a wall (all 7 study chests reachable).
+    8 instead of being a wall (all 7 study chests reachable). Since 2026-12-13: 8 for a
+    side line's graze, 25 when the centre line goes through the wall, and a diagonal the
+    Pawn trace calls blocked is no step (the pub in Stillschnee, above).
   - Waypoints are pushed off walls before the walker heads for one; a waypoint it gets
     no closer to for 0.35 s is skipped.
   - Steering follows the leg's line, and routes stop 110 short of the target instead

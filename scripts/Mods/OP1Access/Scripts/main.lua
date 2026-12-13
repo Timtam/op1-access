@@ -11958,14 +11958,14 @@ local function nav_route_finish(goalnode)
         chain[#chain + 1] = n
         n = R.came[n.k]
     end
-    if R.mode == "walk" then   -- debug: the cells and their edge kinds (s soft, D door, x diagonal)
+    if R.mode == "walk" then   -- debug: the cells and their edge kinds (s soft, S through a wall, D door, x diagonal)
         local parts = {}
         local lastz = R.pz - (M.pfoot or 82)
         for i = #chain, 1, -1 do
             local nd = chain[i]
             local par = R.came[nd.k]
             local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
-            local t = (w == "soft") and "s" or (type(w) == "number" and "D" or "")
+            local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
             if par and par.x ~= nd.x and par.y ~= nd.y then t = t .. "x" end
             if (nd.ox or 0) ~= 0 or (nd.oy or 0) ~= 0 then
                 t = t .. string.format("~%d", math.floor(math.abs((nd.ox or 0) + (nd.oy or 0)) + 0.5))
@@ -12971,8 +12971,11 @@ end
 -- hits may slide its corridor sideways by 22 or 44, either way. The cell then stands for
 -- the slid point (node ox/oy; the walk goes there), and steps on from it run parallel
 -- (s0) or back onto the grid (0). Diagonals only between unslid cells.
--- -> w (true / "soft"), offset {ox, oy}, floor z, traces used | nil, nil, nil, used
+-- -> w (true), offset {ox, oy}, floor z, traces used | nil, nil, nil, used
 NV.SLIDES = { 22, -22, 44, -44 }
+-- a straight step through an invisible wall ("wall": the pawn trace's centre line hits):
+-- as dear as a shut door (route_slice; a side line's graze, "soft", costs 8)
+NV.SOFT_WALL = 25
 
 -- PEOPLE IN THE WAY (2026-11-15). The router's traces (channel 0) don't see people; only
 -- the player's own profile hits their capsules (CHPROBE beside the Armer: ch0 -, Pawn
@@ -13355,15 +13358,33 @@ NV.route_slice = function(R, budget, itercap, deadline)
                             -- walk (the chest in the study became "not reachable").
                             -- (a step-in route: a wall, also diagonally, unless a person
                             -- stands there -- NV.stepin_person_at)
-                            if w and (not diag or R.stepin) then
+                            -- A DIAGONAL the pawn trace calls blocked is no step at all
+                            -- (2026-12-13, Stillschnee, user: "Grüblerisches Mädchen" not
+                            -- reachable): until then diagonals were traced on channel 0
+                            -- only. Out of the pub's door the route went back in and cut
+                            -- the door jamb diagonally out through the pub's wall (ch0
+                            -- blind, Pawn 24); both straight steps beside the diagonal were
+                            -- open, the jamb stood in the corner between them. The walk
+                            -- bumped, learned walls across the doorway and got shut in.
+                            -- (The two straight steps stay: they are open, or no diagonal.)
+                            -- A straight step whose CENTRE line the pawn trace calls blocked
+                            -- goes through the invisible wall, not past it: "wall", dearer
+                            -- than a side line's graze (NV.SOFT_WALL), the same day -- the
+                            -- route through the pub and out through its wall was cheaper
+                            -- than the porch along it, whose steps graze the wall. A person
+                            -- on the step keeps it "soft" (people move; the search without
+                            -- people names who stands in the way).
+                            if w then
                                 R.traces = R.traces + 1
                                 budget = budget - 1
                                 local okp, hitp = line_blocked(ksl, p, ax0, ay0, best.z + 55, bx0, by0, zb + 55, NV_TRACE)
                                 if okp and hitp then
                                     if diag or (R.stepin and not NV.stepin_person_at(R, ax0, ay0, bx0, by0, best.z)) then
                                         w = false
-                                    else
+                                    elseif R.stepin or NV.stepin_person_at(R, ax0, ay0, bx0, by0, best.z) then
                                         w = "soft"
+                                    else
+                                        w = "wall"
                                     end
                                 elseif not diag and not R.stepin then
                                     -- THE BODY'S SIDES on the capsule's own profile too
@@ -13488,15 +13509,18 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     -- a door costs a stop and an E press: open ways up to 25 cells longer
                     -- win (at +6 the router took a door to a target it also reached openly);
                     -- a step the pawn trace calls blocked ("soft") costs 8 -- 30 once a walk
-                    -- got stuck in this area (NV.walls), except within 250 of the target
+                    -- got stuck in this area (NV.walls) -- and one through the wall ("wall",
+                    -- its centre line hit) NV.SOFT_WALL; all except within 250 of the target
+                    -- (its own collision)
+                    local soft = c[5] == "soft" or c[5] == "wall"
                     local softc = 8
-                    if c[5] == "soft" and R.walls and #R.walls > 0
-                        and (bx - R.ox) ^ 2 + (by - R.oy) ^ 2 > 250 * 250 then
-                        softc = 30
+                    if soft and (bx - R.ox) ^ 2 + (by - R.oy) ^ 2 > 250 * 250 then
+                        if R.walls and #R.walls > 0 then softc = 30 end
+                        if c[5] == "wall" then softc = math.max(softc, NV.SOFT_WALL) end
                     end
                     -- (an open doorway costs no stop: a step a little dearer than a soft one)
                     local doorc = (isdoor and R.doors[c[5]] and R.doors[c[5]].open) and 2 or 25
-                    local step = isdoor and doorc or (c[5] == "soft" and softc or (c[6] and 1.41421 or 1))
+                    local step = isdoor and doorc or (soft and softc or (c[6] and 1.41421 or 1))
                     -- a slid step: only where the grid has no way (narrow passages)
                     local slid = so and (so[1] ~= 0 or so[2] ~= 0)
                     if slid then step = step + 1 end
@@ -13947,11 +13971,40 @@ end
 
 -- Stuck on the way (nav_walk_watch): is there a wall straight ahead that the route didn't
 -- see? The pawn trace (the player's own collision) toward the waypoint hits within 90:
--- then a wall 200 long across that direction, just behind the surface, goes to NV.walls
--- and the re-route keeps off it. Not at the target itself (its own collision stops you
--- there: a hit within 120 of it) and not at a person (people move). (Until 2026-11-17
--- nothing was learned within 250 of the target: a fence 150 before a chest was run into
--- 20 times, the same route each time.)
+-- then a wall 200 long, just behind the surface, goes to NV.walls and the re-route keeps
+-- off it. Not at the target itself (its own collision stops you there: a hit within 120
+-- of it) and not at a person (people move). (Until 2026-11-17 nothing was learned within
+-- 250 of the target: a fence 150 before a chest was run into 20 times, the same route
+-- each time.)
+-- THE WALL ALONG ITS OWN SURFACE (2026-12-13, Stillschnee): two more lines, 40 to each
+-- side of the first, find where the surface runs. Until then the wall lay ACROSS the walk:
+-- walked at the pub's door jamb at 30 degrees, it stuck out 50 beyond the wall, through
+-- the doorway, and a second one from inside did the same -- the walk was shut in the pub
+-- ("not reachable"). Now: both sides hit -> 100 each way along the line through their
+-- hits; one -> 200 from the first hit toward that side, none toward the free one (a jamb:
+-- the wall ends between the two lines); none -> 50 each way across the walk (a post).
+-- c = the first hit, v = the walk's direction, hl / hr = the hits 40 to its left / right
+-- (or nil) -> the wall's two ends
+NV.wall_line = function(cx, cy, vx, vy, hl, hr)
+    local ux, uy, back, on
+    if hl and hr then
+        ux, uy, back, on = hl[1] - hr[1], hl[2] - hr[2], 100, 100
+    elseif hl or hr then
+        local h = hl or hr
+        ux, uy, back, on = h[1] - cx, h[2] - cy, 0, 200
+    end
+    local ul = ux and math.sqrt(ux * ux + uy * uy) or 0
+    if ul < 1 then
+        ux, uy, back, on = -vy, vx, 50, 50
+    else
+        ux, uy = ux / ul, uy / ul
+    end
+    -- 15 behind the surface: along its normal, on the side the walk went
+    local nx, ny = -uy, ux
+    if nx * vx + ny * vy < 0 then nx, ny = -nx, -ny end
+    local wx, wy = cx + nx * 15, cy + ny * 15
+    return wx - ux * back, wy - uy * back, wx + ux * on, wy + uy * on
+end
 NV.learn_wall = function(p, px, py, pz)
     local wp = NV.path and NV.path[NV.wp]
     if not wp then return false end
@@ -13979,11 +14032,22 @@ NV.learn_wall = function(p, px, py, pz)
             end
         end
     end
-    local wx, wy = cx + vx * 15, cy + vy * 15
-    local ux, uy = -vy, vx
-    if not NV.wall_add(wx - ux * 100, wy - uy * 100, wx + ux * 100, wy + uy * 100, pz) then return false end
-    log(string.format("NAVWALK learned a wall at (%.0f,%.0f) across (%.2f,%.2f), pawn hit at %.0f; %d in this area",
-        wx, wy, vx, vy, d, #NV.walls.list))
+    local side, sd = {}, {}
+    for i, s in ipairs({ 1, -1 }) do   -- (left, right)
+        local ox, oy = px - vy * 40 * s, py + vx * 40 * s
+        local ok2, hit2, info2 = line_blocked(ksl, p, ox, oy, pz + 30, ox + vx * 90, oy + vy * 90, pz + 30, NV_TRACE)
+        sd[i] = "-"
+        if ok2 and hit2 then
+            local d2 = 40
+            pcall(function() if type(info2.Distance) == "number" then d2 = info2.Distance end end)
+            side[i] = { ox + vx * d2, oy + vy * d2 }
+            sd[i] = string.format("%.0f", d2)
+        end
+    end
+    local x1, y1, x2, y2 = NV.wall_line(cx, cy, vx, vy, side[1], side[2])
+    if not NV.wall_add(x1, y1, x2, y2, pz) then return false end
+    log(string.format("NAVWALK learned a wall from (%.0f,%.0f) to (%.0f,%.0f), walking (%.2f,%.2f), pawn hit at %.0f, sides %s/%s; %d in this area",
+        x1, y1, x2, y2, vx, vy, d, sd[1], sd[2], #NV.walls.list))
     return true
 end
 
