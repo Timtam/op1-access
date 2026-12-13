@@ -297,7 +297,9 @@ game's gamepad options stays the game's.
   inside a building, where exits lead and how dangerous the area behind them is, what
   kind of shop a shop is, and which people lie knocked out after a fight.
 - **Markers** are the minimap's icons: side stories with the person's name, hidden
-  items, the objective, the exit toward it, save points, travelers to recruit. A new
+  items, the objective, the exit toward it, save points, travelers to recruit. The
+  people the story marks with the bubble over their heads are markers too (“Tavern
+  keeper, main story”), though the minimap shows no icon for them. A new
   one is said when it comes up (“New marker: hidden item, right, 3872”). Where an
   optional boss waits, the spot that starts the fight is a marker too (“boss fight”),
   though the minimap shows none; so is the object in a job shrine and the like, which you

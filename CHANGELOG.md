@@ -32,6 +32,13 @@ turns that section into the next version and uses it as the release notes.
   dear as a closed door, so the route goes along the outside. Where the walker gets stuck,
   the wall it remembers now runs along the wall it hit, so it no longer blocks a doorway
   beside it.
+- People the story marks with the bubble over their heads are markers now. In Stillschnee
+  Primrose has to lure someone to change Oren's mind, and the game marks the tavern keeper
+  for it with its story bubble, but puts no icon on the minimap. The marker list only had
+  the minimap's icons, Oren and the save point. Now it also lists everyone who wears the
+  story's bubble (“Tavern keeper, main story”) or a side story's (“side story”). The
+  person list says it after the name, and when such a bubble comes up while you explore,
+  you hear it like a new icon (“New marker: Tavern keeper, main story, up left, 1200”).
 
 ### Menus
 

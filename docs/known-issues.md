@@ -945,6 +945,18 @@ Open:
 - **Side stories are named, not explained.** Since ea8078c the marker list says "Kit,
   side story" (icon type 7, seen on the flats); "traveler to recruit" (17) wasn't seen yet.
   What a side story is about is only in its dialogue.
+- **Story bubbles: built from the game's code, not heard yet.** (User 2026-12-13,
+  Stillschnee, Primrose: "Jemand anlocken, der Oren umstimmen kann." The tavern keeper wore
+  the story's bubble; the marker list had only Oren and the save point.) The game marks most
+  people of a story step with a bubble over their heads and no minimap icon (LevelManagerBP:
+  an active event's Kind 0 / 3 gives eMAIN_MISSION 15, Kind 2 eSUB_MISSION 16; the icon 6 / 7
+  only while they lie knocked out). The mod reads the bubble from PlayEmotionType (+0x930)
+  and lists those people as "main story" / "side story" markers, in the person list after
+  the name, and says a new one like a new icon; checked in a unit test
+  (story_bubble_test.lua). Not yet seen in the game: whether the value stays 15 while you
+  stand next to the person, and how many side story bubbles a town has (each is a marker).
+  The log says `MARKER bubbles of N people: 8x14 15x1 ...` (every person's bubble, when
+  it changes), `MARKER story bubbles: ...` (the ones listed) and `e15x1` in `MARKER icons:`.
 - **Purple chests: named, but none heard yet.** Since 73ca347 a chest whose mesh wears
   the thief material says "purple" ("violett"); ObjectType 1 is the wood chest, 2 the
   plain one, 3 was seen only where purple chests are (Felsfall, the path to the

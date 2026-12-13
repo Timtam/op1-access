@@ -11277,6 +11277,11 @@ local function nav_announce(prefix)
     if t.cat == "npc" and t.actor then
         local okw, sw = pcall(M.npc_swoon, t.actor)
         if okw and sw then who = who .. tr("knocked out") .. ", " end
+        -- the story's bubble over their head (M.npc_emotion): "Wirtshaus-Wirt, main story"
+        local a = 0
+        pcall(function() a = t.actor:GetAddress() end)
+        local em = M.npc_emotion and M.npc_emotion(a)
+        if em and M.EMOTION_KIND[em] then who = who .. tr(M.EMOTION_KIND[em]) .. ", " end
     end
     -- a chest says whether it was opened already (emptied: OT chests hold one thing)
     if t.cat == "chest" then
@@ -17078,8 +17083,42 @@ M.marker_watch = function(px, py)
             list[#list + 1] = ic
         end)
     end)
-    -- one log line whenever the minimap's icons change (type x count, "h" = not shown):
-    -- shows what the game changed live, e.g. a chest 2 -> 4 when opened
+    -- people wearing the story's bubble (M.bubble_people) are markers too: type 100 + the
+    -- bubble (115 main story, 116 side story), `emo` set, keyed by the person (NPCUniqID:
+    -- the same after the game places them anew). Read from the kept list of people only
+    -- (M.fa_kept); without one (a scene just ended, the list not made again yet) the last
+    -- check's stay as they were, neither gone nor confirmed (no fresh `b`). The first list
+    -- read in a level (W.bub_ok) only learns them: made a minute after you arrived, it is no
+    -- news (`boot`).
+    local kept = M.fa_kept and M.fa_kept("KSFieldNPCCharacter_C")
+    if kept then
+        local boot = not W.bub_ok
+        W.bub_ok = true
+        for _, b in ipairs(M.bubble_people(kept)) do
+            local id
+            pcall(function() id = b.o.NPCUniqID end)
+            if type(id) ~= "number" then pcall(function() id = b.o:GetFName():ToString() end) end
+            local key = (100 + b.em) .. "|" .. tostring(id or string.format("%X", b.addr))
+            if not cur[key] then
+                local ic = { key = key, type = 100 + b.em, x = b.x, y = b.y, emo = b.em, b = b, boot = boot }
+                cur[key] = ic
+                list[#list + 1] = ic
+            end
+        end
+    else
+        for k, ic in pairs(W.prev or {}) do
+            if ic.emo and not cur[k] then
+                local c = { key = k, type = ic.type, x = ic.x, y = ic.y, emo = ic.emo }
+                cur[k] = c
+                list[#list + 1] = c
+            end
+        end
+    end
+    for _, ic in ipairs(list) do
+        if ic.emo then local sk = "e" .. ic.emo; sig[sk] = (sig[sk] or 0) + 1 end
+    end
+    -- one log line whenever the minimap's icons change (type x count, "h" = not shown;
+    -- "e15" a story bubble): shows what the game changed live, e.g. a chest 2 -> 4 when opened
     local parts = {}
     for k, n in pairs(sig) do parts[#parts + 1] = k .. "x" .. n end
     table.sort(parts)
@@ -17092,6 +17131,7 @@ M.marker_watch = function(px, py)
     if lvl and W.lvl and lvl ~= W.lvl then   -- another level: start over, 6 s of quiet
         W.seen, W.settle_until = nil, now + 6.0
         W.prev, W.gpend, W.gonekeys = nil, {}, {}   -- (the last level's icons aren't "gone")
+        W.bub_ok = nil
     end
     local settle = W.seen == nil or W.area ~= M.area_said or (M.jump_t and now - M.jump_t < 6.0)
         or now < (W.settle_until or 0)
@@ -17138,12 +17178,19 @@ M.marker_watch = function(px, py)
         for k in pairs(cur) do W.seen[k] = true end
         W.pend = {}
     else
-        local confirm, pend, tseen = {}, {}, now
+        local confirm, pend, tseen, icon_new = {}, {}, now, false
         for _, ic in ipairs(list) do
             if not W.seen[ic.key] then
-                if W.pend[ic.key] then
+                if ic.emo and not ic.b then
+                    pend[ic.key] = W.pend[ic.key]   -- (kept from the last check: wait for a fresh read)
+                elseif ic.boot then
+                    W.seen[ic.key] = true            -- (there when the first list came: learned)
+                elseif W.pend[ic.key] then
                     confirm[#confirm + 1] = ic
-                    if W.pend[ic.key] < tseen then tseen = W.pend[ic.key] end
+                    if not ic.emo then
+                        icon_new = true
+                        if W.pend[ic.key] < tseen then tseen = W.pend[ic.key] end
+                    end
                 else
                     pend[ic.key] = now   -- (when first seen)
                 end
@@ -17151,7 +17198,7 @@ M.marker_watch = function(px, py)
         end
         W.pend = pend
         for _, ic in ipairs(confirm) do W.seen[ic.key] = true end
-        if #confirm > 0 then
+        if icon_new then
             -- the marker list pins icons to people, chests and event spots: scan those
             -- afresh in case the game made a new one for this marker, and let the radar
             -- pick it up too (a revealed hidden item's chest rang only after it was
@@ -17170,7 +17217,9 @@ M.marker_watch = function(px, py)
         elseif px then
             for _, ic in ipairs(confirm) do
                 local dx, dy = ic.x - px, ic.y - py
-                local s = trf("New marker: %s, %s, %d", tr(M.MARKER_KIND[ic.type] or "marker"),
+                -- (a story bubble with the person's name: "Wirtshaus-Wirt, main story")
+                local what = ic.b and M.bubble_label(ic.b) or tr(M.MARKER_KIND[ic.type] or "marker")
+                local s = trf("New marker: %s, %s, %d", what,
                     M.nav_dir and M.nav_dir(dx, dy) or "", math.floor(math.sqrt(dx * dx + dy * dy) + 0.5))
                 log("MARKER new " .. ic.key)
                 speak(s, false)
@@ -17229,7 +17278,7 @@ M.minimap_markers = function(pz)
             icons[#icons + 1] = { type = t, green = green, reg = reg, x = x, y = y, nf = nf, tid = tid }
         end)
     end)
-    if #icons == 0 then return M.event_markers({}) end
+    if #icons == 0 then return M.emotion_markers(M.event_markers({})) end
     -- Pin every icon to an actor: NPCs by object name (they wander; the icon follows
     -- them), hidden items and exits by name or else the nearest chest / exit trigger.
     -- The actor gives the REAL height. With the player's own z (icons carry X/Y only)
@@ -17354,7 +17403,7 @@ M.minimap_markers = function(pz)
         if events[aaddr] then label, walkcat = trf("%s place", kind), "event" end
         out[#out + 1] = { actor = actor, x = x, y = y, z = z, label = label, walkcat = walkcat }
     end
-    return M.event_markers(out)
+    return M.emotion_markers(M.event_markers(out))
 end
 -- BOSS FIGHTS (user 2026-11-23, the Aashöhlen: the boss has no marker, so there was no
 -- way to be led there). An optional dungeon's boss starts as you step into its event box:
@@ -17403,6 +17452,95 @@ M.event_markers = function(out)
                 out[#out + 1] = { actor = o, x = x, y = y, z = z, label = label, walkcat = walkcat }
             end
         end
+    end
+    return out
+end
+-- STORY BUBBLES (user 2026-12-13, Stillschnee, Primrose: "Jemand anlocken, der Oren
+-- umstimmen kann." -- the tavern keeper, the one to lure, wore the story's bubble over his
+-- head, and the marker list had only Oren and the save point). Most marked people have no
+-- minimap icon. The game's own rule (LevelManagerBP, cooked bytecode): a placed person
+-- whose placement has an active event (EventFunctionBP ActiveEventCheck) is marked by the
+-- EventList row's Kind -- 0 / 3 main story: the bubble eMAIN_MISSION (EEMOTION_TYPE 15),
+-- 2 side story: eSUB_MISSION (16), 4 / 5 the save point: eSAVE (14) and the quill icon;
+-- a minimap icon (6 / 7) only while they lie knocked out. (Oren's objective icon comes from
+-- the objective itself.) The bubble is KSCharacterBaseBP_C.PlayEmotionType (int @0x930:
+-- SpawnEmotionWithOffset sets it, RemoveEmotion -1; the townsfolk's "..." is 8).
+-- People wearing 15 or 16 join the markers ("Wirtshaus-Wirt, main story"; one pinned to an
+-- icon already isn't listed twice), the person list says it after the name, and the
+-- marker watch says a new one -- from the kept list of people only (M.fa_kept: it never
+-- scans for them itself).
+M.EMOTION_OFF = 0x930
+M.EMOTION_KIND = { [15] = N_("main story"), [16] = N_("side story") }
+M.npc_emotion = function(addr)
+    if not (shim and shim.Peek) or type(addr) ~= "number" or addr == 0 then return nil end
+    local ok, v = pcall(shim.Peek, addr + M.EMOTION_OFF, "i32")
+    if ok and type(v) == "number" then return math.floor(v) end
+    return nil
+end
+-- The people in `list` wearing a story bubble: { o, addr, em, x, y, z } each. Every
+-- person's bubble is counted into M.emo_sig ("8x14 15x1 -1x3"), logged when it changes:
+-- it shows the offset reads what the game shows.
+M.bubble_people = function(list)
+    local out, n = {}, {}
+    for _, o in ipairs(list or {}) do
+        local a = 0
+        pcall(function() a = o:GetAddress() end)
+        local em = M.npc_emotion(a)
+        if em then n[em] = (n[em] or 0) + 1 end
+        if em and M.EMOTION_KIND[em] then
+            local x, y, z = read_actor_pos(o)
+            if x then out[#out + 1] = { o = o, addr = a, em = em, x = x, y = y, z = z } end
+        end
+    end
+    local parts = {}
+    for em, c in pairs(n) do parts[#parts + 1] = string.format("%dx%d", em, c) end
+    table.sort(parts)
+    local s = table.concat(parts, " ")
+    if s ~= M.emo_sig then
+        M.emo_sig = s
+        log("MARKER bubbles of " .. #(list or {}) .. " people: " .. s)
+    end
+    return out
+end
+-- A bubble person's label: "Wirtshaus-Wirt, main story"; a story person not met yet
+-- ("???") just "main story".
+M.bubble_label = function(b)
+    local kind = tr(M.EMOTION_KIND[b.em] or "marker")
+    local nm
+    pcall(function() nm = NV.resolve_name(b.o) end)
+    if nm and nm ~= "" and nm ~= "???" then return nm .. ", " .. kind end
+    return kind
+end
+M.emotion_markers = function(out)
+    if not (shim and shim.Peek) then return out end
+    local have = {}
+    for _, m in ipairs(out) do
+        if m.actor then pcall(function() have[m.actor:GetAddress()] = true end) end
+    end
+    local said = {}
+    for _, b in ipairs(M.bubble_people(M.find_all("KSFieldNPCCharacter_C", 600))) do
+        if not have[b.addr] then
+            have[b.addr] = true
+            local label = M.bubble_label(b)
+            out[#out + 1] = { actor = b.o, x = b.x, y = b.y, z = b.z, label = label }
+            said[#said + 1] = string.format("%s (%d at %.0f,%.0f,%.0f)", label, b.em, b.x, b.y, b.z)
+        end
+    end
+    local s = table.concat(said, "; ")
+    if s ~= M.emo_said then
+        M.emo_said = s
+        log("MARKER story bubbles: " .. (s ~= "" and s or "none"))
+    end
+    return out
+end
+-- The kept list of a class (M.find_all) without scanning: nil when there is none for this
+-- level; only the objects still alive.
+M.fa_kept = function(cls)
+    local c = M.fa_cache[cls]
+    if not (c and c.key == (M.level_id() or M.area_said)) then return nil end
+    local out = {}
+    for i, h in ipairs(c.hs) do
+        if M.handle_ok(h) then out[#out + 1] = c.list[i] end
     end
     return out
 end
