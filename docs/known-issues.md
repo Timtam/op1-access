@@ -338,6 +338,24 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **A target in another part of a dungeon is "not reachable" — open (user report
+  2026-12-14).** Some dungeons are one level cut into parts that only their own passages
+  join: exits that lead into the same level, which the walker never goes through on the
+  way to anything else. The router searches the part you stand in. For a chest in another
+  part, "Nicht erreichbar, kein Weg gefunden" is true, but it doesn't help. In Orlicks
+  Anwesen (D_Plain_2_1) the user came into the wing (area B) by the entrance hall's upper
+  passage. Two of the wing's chests lie in its southern part, cut off by walls: the lower
+  floor (6300,-4150) and the upper floor (8630,-4200). Only the entrance hall's
+  ground-floor passage leads there (`LevelTrigger_To_B0`, arriving at `To_B2`,
+  (4500,-3550)). The game's searches from your trail covered 946 and 967 cells, the same
+  part as on the rebuilt level (948 cells). From B2's arrival point both chests are found.
+  The exit list doesn't help either:
+  - it names all six passages "nach Orlicks Anwesen, Gefahrenstufe 22";
+  - it also lists the passages of the other parts, which no walk reaches.
+
+  Wanted: tell the passages apart, and route through them (go through one, then walk
+  on).
+
 - **Through the pub's wall in Stillschnee — fixed 2026-12-13, checked on the level's
   rebuilt collision, not yet walked in the game.** The user (Therion's party, T_Snow_S):
   "Grüblerisches Mädchen" not reachable. The walk left the pub through its door, then the
