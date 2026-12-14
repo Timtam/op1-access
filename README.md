@@ -307,7 +307,10 @@ game's gamepad options stays the game's.
 - **The walker** takes you to the target over a computed route: around walls and
   people, up and down narrow stairs, and through doors, which it opens itself. When
   someone blocks the only way it says who (“Guard is in the way”), and at a chest or a
-  hidden item it waits for the game's prompt and tries another side when none comes.
+  hidden item it waits for the game's prompt and tries another side when none comes. In
+  a dungeon cut into parts that only its own passages join (Orlicks Anwesen), it plans a
+  way through them (“Through 2 passages”) and walks on by itself after each one; the list
+  calls them “Passage”.
 - **The guide** (Shift + Backspace) plans the same route but lets you walk: one sound,
   the target's own, plays at the route's next point and moves on as you reach it, so you
   can walk straight at it; the other radar sounds pause meanwhile. Far off the route

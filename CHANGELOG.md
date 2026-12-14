@@ -44,6 +44,21 @@ turns that section into the next version and uses it as the release notes.
   room sound still held the doors from before the scene, read one of them a few seconds
   later, and took the game down. Now it notices when the doors are new. The navigator
   also makes its list again when a target in it has gone, instead of reading the old one.
+- The walker goes through a dungeon's passages. Some dungeons are one level cut into parts
+  that only their own passages join: stairs and doorways into another part of the same
+  place. In Orlicks Anwesen two chests of the wing lie in its southern part, which only the
+  entrance hall's ground floor leads to. The walker searched only the part you stood in and
+  called them “Not reachable, no route found”. Now, when it finds no direct way, it
+  searches one through the passages (“Not directly reachable. Searching a way through the
+  passages”, a few seconds), says how many it takes (“Through 2 passages”), walks to the
+  first one and through it, and after the change of scene walks on by itself: to the next
+  passage, at last to the target. Where a passage is a door, it opens it as other doors.
+  Backspace stops the walk as always; pressed again, it goes on with the same plan, also
+  after a battle. The guide (Shift + Backspace) leads the same way, one passage after the
+  other. In the list such a target is “reachable through 2 passages” once the way is known,
+  “not directly reachable” before. The passages are called “Passage” there and among the
+  markers (“Passage to …” where the place behind has another name), no longer “to Orlicks
+  Anwesen, danger level 22” like the way out.
 
 ### Menus
 

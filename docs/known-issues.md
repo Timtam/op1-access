@@ -338,7 +338,8 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
-- **A target in another part of a dungeon is "not reachable" — open (user report
+- **A target in another part of a dungeon is "not reachable" — built 2026-12-14, planned
+  on the level's rebuilt collision, not yet walked in the game (user report
   2026-12-14).** Some dungeons are one level cut into parts that only their own passages
   join: exits that lead into the same level, which the walker never goes through on the
   way to anything else. The router searches the part you stand in. For a chest in another
@@ -355,6 +356,34 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
   Wanted: tell the passages apart, and route through them (go through one, then walk
   on).
+
+  Since then (`main.lua`, "THE WALK THROUGH THE PASSAGES"):
+  - A passage is an exit whose `m_nNextMapID` is this level. Its partner is the exit whose
+    `MyTriggerID` is its `NextTriggerID`, and going through puts you at the partner's
+    `SpawnPoint` (`NV.passages`, `NV.pass_pair`). The manor's pairs: B0↔B2, B1_155↔C1,
+    D0↔D1.
+  - When a walk's search fails in such a level, a breadth-first plan searches the target
+    and each passage from where you stand, then from each passage's arrival point
+    (`NV.via_bfs`, at most 4 passages, 60 s). It runs one slice a tick and keeps the
+    traces of each spot, so a failing search costs a few traces, not 7000 (the ledge
+    probes, `gcache3`, and the corridor slides, `slcache`, are shared now). The plan is
+    walked leg by leg, each leg a walk to the passage as to an exit (`NV.via_leg`). After
+    its transition, once you stand where it puts you, the next leg starts by itself
+    (`NV.via_arrive`); a jump right at the passage counts too, when it is a door the walker
+    or you opened at its prompt (`NV.via_watch`). The last leg is the target itself.
+  - The story can send a passage elsewhere for a while (the trigger's `MainMissonData`: in
+    the phases ML_GIL_1_090/100, B1_155 leads to D1). Arriving elsewhere, the walk searches
+    anew from there (at most 2 plans a walk).
+  - The list says "nicht direkt erreichbar" for such a target, "durch 2 Durchgänge
+    erreichbar" once a plan was found; the passages are "Durchgang" (or "Durchgang nach
+    …"), also among the markers.
+  - Plans on the manor's rebuilt collision (`scripts/router-sim/via.lua`): from the wing's
+    north part (7865,-8) to the lower chest through C1 and B0 (10 searches, 65067 traces:
+    about 1.3 s of traces in the game, a few seconds at a slice a tick); from the save
+    point through D0, C1 and B0; from
+    Edelhof's entrance to the north part's rooms through B1_155; from the south part back
+    to the save point through B2, B1_155 and D1. A spot no floor reaches: no plan, after
+    11 searches.
 
 - **Through the pub's wall in Stillschnee — fixed 2026-12-13, checked on the level's
   rebuilt collision, not yet walked in the game.** The user (Therion's party, T_Snow_S):

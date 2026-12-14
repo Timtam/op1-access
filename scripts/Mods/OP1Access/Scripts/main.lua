@@ -10864,7 +10864,9 @@ end
 NV.list_done = function(px, py)
     for _, t in ipairs(NV.list) do
         local key = NV.tkey(t)
-        t.unreach = (key and NV.is_noroute(key, px, py) and not NV.noroute[key].door) and true or false
+        local nr = key and NV.is_noroute(key, px, py) and NV.noroute[key]
+        -- (a way through the level's passages found from here: reachable)
+        t.unreach = (nr and not nr.door and type(nr.via) ~= "number") and true or false
     end
     table.sort(NV.list, function(a, b)
         if a.unreach ~= b.unreach then return b.unreach end
@@ -11254,10 +11256,12 @@ local function nav_announce(prefix)
         local okd, door, how = pcall(M.house_door_for, ox, oy, oz or pz, px, py, pz, nil, nil, NV.target_in_house(t))
         if okd and (door or how == "atdoor") then lvl = lvl .. ", " .. tr("inside a building"); noted = true
         elseif NV.is_noroute(key, px, py) then
-            lvl = lvl .. ", " .. (NV.noroute[key].door and tr("inside a building") or tr("not reachable")); noted = true
+            -- (in a level with passages "not directly reachable", NV.unreach_word)
+            lvl = lvl .. ", " .. (NV.noroute[key].door and tr("inside a building") or NV.unreach_word(NV.noroute[key]))
+            noted = true
         end
     elseif NV.is_noroute(key, px, py) then
-        lvl = lvl .. ", " .. tr("not reachable"); noted = true
+        lvl = lvl .. ", " .. NV.unreach_word(NV.noroute[key]); noted = true
     end
     local rr = key and NV.reach[key]
     if not noted and rr and rr.ok and rr.viadoor and NV.bg_valid(key, px, py) then
@@ -11276,10 +11280,16 @@ local function nav_announce(prefix)
             if okk and kind then t.name = tr(kind) end
         end
     end
-    -- an exit says where it leads (M.exit_dest: the game's level tables), per focus
+    -- an exit says where it leads (M.exit_dest: the game's level tables), per focus; a
+    -- passage into another part of this level says so (M.passage_label)
     if t.cat == "exit" and t.name == nil and t.actor then
         local okd, dest, lv = pcall(M.exit_dest, t.actor)
-        t.name = (okd and dest) and (trf("to %s", dest) .. (lv and (", " .. lv) or "")) or false
+        local okp, pn = pcall(M.passage_label, t.actor, okd and dest or nil)
+        if okp and pn then
+            t.name = pn
+        else
+            t.name = (okd and dest) and (trf("to %s", dest) .. (lv and (", " .. lv) or "")) or false
+        end
     end
     -- a shop says what it is ("Gasthaus", "Händler": M.shop_name), per focus
     if t.cat == "shop" and t.name == nil and t.actor then
@@ -11315,6 +11325,7 @@ end
 
 local function nav_cat_cycle(delta)
     NV.ctrlkey_t = os.clock()
+    NV.sel_n = (NV.sel_n or 0) + 1   -- (another target: a walk through passages isn't resumed, NV.via_resume)
     -- on the world map Home / End go through the regions
     if M.wm_region_cycle and M.wm_region_cycle(delta) then return end
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
@@ -11402,6 +11413,7 @@ end
 
 local function nav_obj_cycle(delta)
     NV.ctrlkey_t = os.clock()
+    NV.sel_n = (NV.sel_n or 0) + 1   -- (NV.via_resume)
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
     if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then
         if #NV.list == 0 then speak(tr("No targets here, control left or right for categories")); return end
@@ -11467,8 +11479,13 @@ local function nav_describe_path(pts)
 end
 
 local function nav_walk_begin_path(pts, label)
+    -- a leg through the level's passages (NV.via_leg) names it ("to passage 1 of 2"), and
+    -- the plan's first words come first ("Through 2 passages")
+    local g, pre = NV.goal, ""
+    if g and g.vlabel then label = g.vlabel .. ", " .. label end
+    if g and g.vsay then pre = g.vsay .. ". "; g.vsay = nil end
     -- Shift+Backspace: the route goes to THE GUIDE instead (NV.guide_begin), no walking
-    if NV.guide_req then NV.guide_begin(pts, label); return end
+    if NV.guide_req then NV.guide_begin(pts, label, pre); return end
     -- how close to come to each waypoint before turning to the next: 40 on a straight
     -- run, 22 at a real turn -- turning 40 early cut the inside corner into the wall
     for i = 2, #pts - 1 do
@@ -11494,7 +11511,7 @@ local function nav_walk_begin_path(pts, label)
         total = total + math.sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].y - pts[i - 1].y) ^ 2)
     end
     log(string.format("NAVWALK start mode=%s wps=%d total=%d", label, #pts, math.floor(total)))
-    speak(trf("Walking, %s, total %d", label, math.floor(total + 0.5)))
+    speak(pre .. trf("Walking, %s, total %d", label, math.floor(total + 0.5)))
 end
 
 -- ===== Trace-grid A*: own pathfinding, since the game ships no navmesh =====
@@ -11858,7 +11875,7 @@ local function nav_route_finish(goalnode)
                 -- the same grid: its traces hold (2026-11-16: a whole-area search again
                 -- without them would trace the whole area once more). People only make a
                 -- step "soft" there (the pawn trace hits them) -- still a step.
-                W.gcache, W.ecache, W.eside, W.gcache2 = R.gcache, R.ecache, R.eside, R.gcache2
+                W.gcache, W.ecache, W.eside, W.gcache2, W.gcache3 = R.gcache, R.ecache, R.eside, R.gcache2, R.gcache3
             end
             -- as wide as the search that failed (a whole-area search: the whole area)
             if R.whole then W = NV.route_widen(W, true) or W end
@@ -11970,7 +11987,9 @@ local function nav_route_finish(goalnode)
                         okd, door = pcall(M.house_door_for, g.x, g.y, g.z, R.px, R.py, R.pz, true, true, g.tin)
                     end
                     if okd and door then dx, dy, dz = read_actor_pos(door) end
-                    NV.noroute[g.key] = { x = R.px, y = R.py, area = M.map_id(), door = dx and door or nil }
+                    -- (parts: the level has passages, the list says "not directly reachable")
+                    NV.noroute[g.key] = { x = R.px, y = R.py, area = M.map_id(), door = dx and door or nil,
+                        parts = NV.has_passages and NV.has_passages() }
                     if dx and math.sqrt((dx - R.px) ^ 2 + (dy - R.py) ^ 2) > NV.ATDOOR and NV.route_begin then
                         NV.goal = { x = dx, y = dy, z = dz or R.pz, cat = "door", key = g.key }
                         speak(tr("Probably inside a building. Routing to its door"))
@@ -11978,6 +11997,10 @@ local function nav_route_finish(goalnode)
                         return
                     end
                 end
+                -- a leg through the passages found no way to its passage: the plan is over
+                if g and g.via then NV.via = nil end
+                -- ANOTHER PART OF THE LEVEL: a way through its passages (NV.via_begin)?
+                if g and not g.via and NV.via_begin and NV.via_begin(R) then return end
                 speak(tr("Not reachable, no route found"))
             end
         else
@@ -12324,7 +12347,7 @@ NV.route_job = function(mode, ox, oy, oz, px, py, pz, pad, wbox)
         came = {}, gbest = { [startk] = 0 }, closed = {}, via = {},
         doors = (okd and type(doors) == "table") and doors or {},
         walls = NV.walls_here(),   -- learned where walks got stuck (NV.learn_wall)
-        ecache = {}, gcache = {}, eside = {}, gcache2 = {}, traces = 0, pops = 0, started = os.clock(),
+        ecache = {}, gcache = {}, eside = {}, gcache2 = {}, gcache3 = {}, traces = 0, pops = 0, started = os.clock(),
         maxtr = 7000, maxt = 8,   -- (5200 before the diagonals: more traces per cell now)
         minx = math.min(0, gx) - pad, maxx = math.max(0, gx) + pad,
         miny = math.min(0, gy) - pad, maxy = math.max(0, gy) + pad,
@@ -12455,6 +12478,7 @@ NV.trail_retry = function(R)
     if not tp then return nil end
     local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, tp.x, tp.y, tp.z)
     W.trailpre, W.trail_n = pre, n
+    W.gcache3 = R.gcache3   -- (NV.rise_ok's probes are by world point)
     W.people, W.stepin, W.ofl_p, W.groundch, W.legchk = R.people, R.stepin, R.ofl_p, R.groundch, R.legchk
     W.saidlong = R.saidlong
     if R.mode == "bg" then W.maxt = 60 end
@@ -12569,6 +12593,8 @@ NV.route_widen = function(R, whole)
     end
     local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, R.px, R.py, R.pz, pad, wbox)
     W.gcache, W.ecache, W.eside, W.gcache2, W.slides = R.gcache, R.ecache, R.eside, R.gcache2, R.slides
+    W.gcache3 = R.gcache3   -- (the ledge rule's probes, NV.rise_ok: by world point, valid for any job)
+    W.slcache = R.slcache   -- (NV.via_search's slides)
     W.people, W.nopeople, W.blame, W.ppl_hit = R.people, R.nopeople, R.blame, R.ppl_hit
     W.stepin, W.ofl_p, W.pl_all, W.groundch, W.legchk = R.stepin, R.ofl_p, R.pl_all, R.groundch, R.legchk
     W.traces, W.pops, W.started, W.saidlong = R.traces, R.pops, R.started, R.saidlong
@@ -12627,6 +12653,7 @@ NV.route_shift = function(R, why)
             if math.abs(az - base.z) <= 100 and okl and not hitl and not who then
                 local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, ax, ay, az, R.pad, R.wbox)
                 W.shifted, W.shift_i, W.whole = base, i, R.whole
+                W.gcache3 = R.gcache3   -- (NV.rise_ok's probes are by world point)
                 W.people, W.nopeople, W.blame, W.ppl_hit = R.people, R.nopeople, R.blame, R.ppl_hit
                 W.stepin, W.ofl_p, W.pl_all, W.groundch, W.legchk = R.stepin, R.ofl_p, R.pl_all, R.groundch, R.legchk
                 W.pops0 = R.shifted and R.pops0 or R.pops
@@ -13219,6 +13246,14 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local used = 0
     local qx, qy = d[2], -d[1]                     -- across the step (straight steps: unit)
     local bo_x, bo_y = best.ox or 0, best.oy or 0
+    -- (the searches through the level's passages keep the slides per spot, R.slcache: every
+    -- search from a spot passes the same narrow ways again, NV.via_search)
+    local sk = R.slcache and (best.k .. ":" .. bo_x .. "," .. bo_y .. ">" .. nx .. "," .. ny)
+    if sk then
+        local c = R.slcache[sk]
+        if c then return true, c[1], c[2], 0 end
+        if c == false then return nil, nil, nil, 0 end
+    end
     local ax, ay = R.px + best.x * NV.STEP + bo_x, R.py + best.y * NV.STEP + bo_y
     local cx, cy = R.px + nx * NV.STEP, R.py + ny * NV.STEP
     local tries, seen = {}, {}
@@ -13279,11 +13314,14 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
                 if okp and hitp and R.nopeople and NV.stepin_person_at(R, fx, fy, bx, by, fz) then hitp = false end
                 if okp and not hitp then
                     if s ~= 0 then R.slides = (R.slides or 0) + 1 end
-                    return true, { qx * s, qy * s, pre = pre }, zb, used
+                    local so = { qx * s, qy * s, pre = pre }
+                    if sk then R.slcache[sk] = { so, zb } end
+                    return true, so, zb, used
                 end
             end
         end
     end
+    if sk then R.slcache[sk] = false end
     return nil, nil, nil, used
 end
 
@@ -13578,6 +13616,127 @@ NV.route_slice = function(R, budget, itercap, deadline)
     return nil
 end
 
+-- ===== PASSAGES: one level, several parts =====
+-- (user report 2026-12-14, Orlicks Anwesen: "Truhe 3" not reachable.) Some dungeons are
+-- ONE level cut into parts that only their own passages join: exits whose next level is
+-- this level (m_nNextMapID). Going through one puts you at its partner's SpawnPoint -- the
+-- exit whose MyTriggerID is this one's NextTriggerID. The router searches the part you stand
+-- in, so a chest in another part was "Nicht erreichbar, kein Weg gefunden": true, and no
+-- help. The manor: the entrance hall (with the way out to Edelhof), the wing's north and
+-- south parts, and the save point's rooms; the wing's south part only through the hall's
+-- ground-floor passage. Now a walk the router failed on searches a way through the passages
+-- (NV.via_bfs), then walks it leg by leg (NV.via_leg, further down).
+-- The pairing (no game calls). exits: { { a = address, name, nmap = its next level, my, nx =
+-- the trigger IDs, sx, sy, sz = its SpawnPoint }, ... }; lv: this level. -> the passages,
+-- those into lv whose partner is found: { a, name, actor, h, to = the partner's address,
+-- toname, arr = { x, y, z } = the partner's SpawnPoint, where it puts you }
+NV.pass_pair = function(exits, lv)
+    local out = {}
+    for _, e in ipairs(exits) do
+        if lv ~= nil and e.nmap == lv and e.nx ~= nil then
+            local q, n = nil, 0
+            for _, f in ipairs(exits) do
+                if f ~= e and f.my == e.nx then
+                    n = n + 1
+                    q = q or f
+                end
+            end
+            if q and q.sx then
+                out[#out + 1] = { a = e.a, name = e.name, actor = e.actor, h = e.h, to = q.a, toname = q.name,
+                    arr = { x = q.sx, y = q.sy, z = q.sz }, dup = (n > 1) or nil }
+            end
+        end
+    end
+    return out
+end
+-- One search of the plan: from spot s ({ x, y, z = the capsule's height (a floor + M.pfoot),
+-- cache }) to (gx, gy, gz), the whole area at once, then the half-shifted grids, as a walk
+-- tries (nav_route_step). Every search from a spot shares its traces (s.cache; any target
+-- from the same start can use them, NV.share_traces), the shifted grids theirs (s.shc), so a
+-- spot's part is traced once, however many passages are tried from it. legchk: the last
+-- leg's check (NV.goal_leg_ok: a chest's). pause(): between slices (the game's coroutine
+-- yields there, one slice a tick). deadline (os.clock): out of time.
+-- -> true (found), false (not), nil (out of time); the last job
+NV.via_search = function(s, gx, gy, gz, legchk, pause, deadline)
+    local R = NV.route_job("via", gx, gy, gz, s.x, s.y, s.z)
+    local c = s.cache
+    if c then
+        R.gcache, R.ecache, R.eside, R.gcache2 = c.g, c.e, c.s, c.g2
+        c.g3, c.sl = c.g3 or R.gcache3, c.sl or {}
+        R.gcache3, R.slcache = c.g3, c.sl
+    else
+        R.slcache = {}
+        s.cache = { g = R.gcache, e = R.ecache, s = R.eside, g2 = R.gcache2, g3 = R.gcache3, sl = R.slcache }
+    end
+    R.legchk = legchk or false
+    R = NV.route_widen(R, true) or R
+    while true do
+        local res, why = NV.route_slice(R, 8000, 30000, os.clock() + 0.040)
+        if res == "found" then return true, R end
+        if res == "fail" then
+            -- (no cell with a clear last leg, but the search got near: reachable, as the walk
+            -- goes there -- nav_route_finish)
+            if R.legbest and R.legchk ~= "spot" then return true, R end
+            if why ~= "box" and why ~= "cap" then return false, R end
+            local W = NV.route_shift(R, why)
+            if not W then return false, R end
+            s.shc = s.shc or {}
+            local sc = s.shc[W.shift_i]
+            if sc then
+                W.gcache, W.ecache, W.eside, W.gcache2, W.slcache = sc.g, sc.e, sc.s, sc.g2, sc.sl
+            else
+                W.slcache = {}
+                s.shc[W.shift_i] = { g = W.gcache, e = W.ecache, s = W.eside, g2 = W.gcache2, sl = W.slcache }
+            end
+            R = W
+        end
+        if deadline and os.clock() > deadline then return nil, R end
+        if pause then pause() end
+    end
+end
+-- THE PLAN: breadth first over the passages. From each spot -- first where you stand
+-- (start.notarget: the walk's own search there just failed) -- the target is searched,
+-- then every passage not taken yet; each one reached adds where it puts you as a spot
+-- (its partner, the way back, counts as taken). So the first plan found goes through the
+-- fewest passages. tgt = { x, y, z, legchk }; search(s, x, y, z, legchk) -> true / false /
+-- nil (out of time); maxn: the most passages in a row (NV.VIA_MAX).
+-- -> the passages in walking order (an empty list: the target is reachable from the start),
+-- or nil; how many searches; "time" when out of time
+NV.VIA_MAX = 4
+NV.via_bfs = function(start, tgt, passages, search, maxn)
+    maxn = maxn or NV.VIA_MAX
+    start.path = start.path or {}
+    local queue, qi, taken, n = { start }, 1, {}, 0
+    while queue[qi] do
+        local s = queue[qi]
+        qi = qi + 1
+        if not s.notarget then
+            n = n + 1
+            local ok = search(s, tgt.x, tgt.y, tgt.z, tgt.legchk)
+            if ok == nil then return nil, n, "time" end
+            if ok then return s.path, n end
+        end
+        if #s.path < maxn then
+            for _, P in ipairs(passages) do
+                if not taken[P.a] then
+                    n = n + 1
+                    local ok = search(s, P.x, P.y, P.z, false)
+                    if ok == nil then return nil, n, "time" end
+                    if ok then
+                        taken[P.a] = true
+                        if P.to then taken[P.to] = true end
+                        local path = {}
+                        for i, q in ipairs(s.path) do path[i] = q end
+                        path[#path + 1] = P
+                        queue[#queue + 1] = { x = P.arr.x, y = P.arr.y, z = P.arr.z, path = path }
+                    end
+                end
+            end
+        end
+    end
+    return nil, n
+end
+
 local function nav_route_step()
     local R = NV.route
     if not R then return end
@@ -13713,6 +13872,309 @@ local function nav_route_begin(mode, ox, oy, oz)
 end
 NV.route_begin = nav_route_begin   -- for nav_route_finish (defined above it)
 
+-- ===== PASSAGES IN THE GAME (NV.pass_pair, NV.via_search, NV.via_bfs: above) =====
+-- The level's passages, from the exits M.find_all keeps (never in a fade), kept per level
+-- and list: NV.pass_pair's, each with its goal (x, y, z: NV.exit_point, the place in its
+-- trigger box a walk to the exit goes for; else the actor) and its arrival on the floor
+-- under the partner's SpawnPoint, at the capsule's height (arr.z), as a search starts there.
+NV.passages = function()
+    local lv = M.level_id()
+    if lv == nil or M.fade_now then return {} end
+    local list = M.find_all("LevelTrigger_C", 600) or {}
+    local c = NV.pass_cache
+    if c and c.lv == lv and c.src == list then return c.out end
+    local ex = {}
+    for _, o in ipairs(list) do
+        local e = { actor = o, h = M.handle(o) }
+        pcall(function()
+            e.a = o:GetAddress()
+            e.name = o:GetFName():ToString()
+            e.nmap, e.my, e.nx = o.m_nNextMapID, o.MyTriggerID, o.NextTriggerID
+        end)
+        pcall(function() local s = o.SpawnPoint:K2_GetComponentLocation(); e.sx, e.sy, e.sz = s.X, s.Y, s.Z end)
+        if e.a and e.h then ex[#ex + 1] = e end
+    end
+    local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    local p = get_player_obj()
+    local out, parts = {}, {}
+    for _, P in ipairs(NV.pass_pair(ex, lv)) do
+        local rx, ry, rz = read_actor_pos(P.actor)
+        if rx then
+            P.x, P.y, P.z = rx, ry, rz
+            local oke, e = pcall(NV.exit_point, P.actor, rx, ry)
+            if oke and e then P.x, P.y, P.z = e.x, e.y, e.z end
+            local a = P.arr
+            local fl
+            if ksl and p then
+                fl = NV.floor_at(ksl, p, a.x, a.y, a.z, nil, 50) or NV.floor_at(ksl, p, a.x, a.y, a.z, NV_TRACE, 50)
+            end
+            a.fl = fl
+            a.z = (fl or (a.z - 50)) + (M.pfoot or 82)
+            out[#out + 1] = P
+            parts[#parts + 1] = string.format("%s -> %s (%.0f,%.0f,%s)%s", tostring(P.name), tostring(P.toname), a.x,
+                a.y, fl and string.format("%.0f", fl) or "no floor", P.dup and " (more than one partner)" or "")
+        end
+    end
+    NV.pass_cache = { lv = lv, src = list, out = out }
+    if #out > 0 then log(string.format("PASSAGES level %s: %d -- %s", tostring(lv), #out, table.concat(parts, "; "))) end
+    return out
+end
+NV.has_passages = function()
+    local ok, ps = pcall(NV.passages)
+    return (ok and ps and #ps > 0) and true or nil
+end
+-- How the list names an exit that is a passage (nil: it is none): "passage", or "passage to
+-- X" where it leads into a part named otherwise than the banner here. Not the destination's
+-- danger level: it is this level's. (Until 2026-12-14 the manor's six passages were all "to
+-- Orlicks Anwesen, danger level 22", like its way out.)
+M.passage_label = function(actor, dest)
+    local id
+    pcall(function() id = actor.m_nNextMapID end)
+    local lv = M.level_id()
+    if id == nil or lv == nil or id ~= lv then return nil end
+    local here = type(M.area_said) == "string" and M.area_said:match("^[^|]*") or nil
+    if dest and dest ~= "" and here and dest ~= here then return trf("passage to %s", dest) end
+    return tr("passage")
+end
+-- what the list says of a target the router failed on (NV.noroute's entry): in a level with
+-- passages "not directly reachable" until a search through them failed too -- or "reachable
+-- through 2 passages" once one found a way
+NV.unreach_word = function(nr)
+    if nr and nr.parts and type(nr.via) == "number" then
+        return trn("reachable through %d passage", "reachable through %d passages", nr.via, nr.via)
+    end
+    if nr and nr.parts and nr.via == nil then return tr("not directly reachable") end
+    return tr("not reachable")
+end
+
+-- THE WALK THROUGH THE PASSAGES. nav_route_finish calls NV.via_begin when a walk's search
+-- failed (after the house-door and "boxed in" cases), nav_walk_start when the target is
+-- known to be unreachable from here: a coroutine runs NV.via_bfs, one search slice per tick
+-- (NV.via_step, from nav_tick; Backspace cancels). A plan found is walked leg by leg: to the
+-- first passage's goal as to an exit (cat "exit", goal.via), through it (the transition ends
+-- the walk: nav_drive / nav_walk_watch set NV.via.wait), then -- once the field is back and
+-- you stand where the passage puts you -- the next leg (NV.via_arrive); after the last
+-- passage the target itself, as a walk to it (NV.via_final). A battle or a stop keeps the
+-- plan: Backspace goes on with the leg (NV.via_resume) while the same target is selected
+-- (NV.sel_n), in the same level, within 15 minutes. A passage that put you elsewhere (the
+-- story can send one to another exit: the trigger's MainMissonData) routes anew from there,
+-- at most NV.VIA_TRIES plans a walk. No plan is kept for later walks.
+NV.VIA_TIME, NV.VIA_TRIES = 60, 2
+NV.sel_n = 0
+NV.via_begin = function(R)
+    local g = NV.goal
+    if not (g and g.key and g.x) or g.via or g.stepin or g.cat == "door" or g.cat == "spot" or g.cat == "through" then
+        return false
+    end
+    if (g.vtries or 0) >= NV.VIA_TRIES then return false end
+    local okp, ps = pcall(NV.passages)
+    if not (okp and ps and #ps > 0) then return false end
+    local p = get_player_obj(); if not p then return false end
+    local px, py, pz = read_actor_pos(p); if not px then return false end
+    g.vtries = (g.vtries or 0) + 1
+    -- from where you stand. After the walk's own search failed here (R) the target needs
+    -- no search from it again, and that search gave the spot its traces (NV.share_traces)
+    local start = { x = px, y = py, z = pz, notarget = R ~= nil }
+    local c = NV.bg_cache
+    if c and c.x == px and c.y == py and c.z == pz and os.clock() - c.t < 60 then
+        start.cache = { g = c.g, e = c.e, s = c.s, g2 = c.g2, g3 = c.g3 }
+    end
+    local tgt = { x = g.x, y = g.y, z = g.z or pz, legchk = g.chest or (g.cat == "building" and "door") or nil }
+    local deadline = os.clock() + NV.VIA_TIME
+    local co = coroutine.create(function()
+        return NV.via_bfs(start, tgt, ps, function(s, x, y, z, lc)
+            return (NV.via_search(s, x, y, z, lc, coroutine.yield, deadline))
+        end)
+    end)
+    NV.via_job = { co = co, goal = g, t0 = os.clock(), said = os.clock(), lv = M.level_id(), tgt = nav_target(),
+        guide = NV.guide_req }
+    log(string.format("VIA search from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f), %d passages%s", px, py, pz, g.x, g.y,
+        tgt.z, #ps, start.cache and ", with the traces from here" or ""))
+    speak(tr("Not directly reachable. Searching a way through the passages"))
+    return true
+end
+NV.via_step = function()   -- nav_tick
+    local J = NV.via_job
+    if not J then return end
+    local lv = M.level_id()   -- (nil a moment while the level manager is looked up again)
+    if lv ~= nil and lv ~= J.lv then
+        NV.via_job = nil
+        log("VIA search dropped: another level")
+        return
+    end
+    local ok, path, n, why = coroutine.resume(J.co)
+    if not ok then
+        NV.via_job = nil
+        log("VIA ERR: " .. tostring(path))
+        speak(tr("Not reachable, no route found"))
+        return
+    end
+    local now = os.clock()
+    if coroutine.status(J.co) ~= "dead" then
+        if now - J.said > 10 then
+            J.said = now
+            speak(tr("Still routing"))
+        end
+        return
+    end
+    NV.via_job = nil
+    local g = J.goal
+    local nr = g.key and NV.noroute[g.key]
+    if path then
+        local names = {}
+        for i, P in ipairs(path) do names[i] = tostring(P.name) end
+        log(string.format("VIA plan in %.1f s, %d searches: %s", now - J.t0, n or 0,
+            #path > 0 and table.concat(names, ", ") or "the target from here"))
+        if #path == 0 then   -- (reachable from here after all: the walk to it)
+            if g.key then NV.noroute[g.key] = nil end
+            NV.goal = g
+            NV.route_begin("walk", g.x, g.y, g.z)
+            return
+        end
+        if nr then nr.via = #path end
+        NV.via = { path = path, step = 1, goal = g, tgt = J.tgt, lv = J.lv, sel = NV.sel_n, t0 = now, guide = J.guide }
+        NV.via_leg(trn("Through %d passage", "Through %d passages", #path, #path))
+        return
+    end
+    log(string.format("VIA no plan in %.1f s, %d searches%s", now - J.t0, n or 0, why == "time" and ", out of time" or ""))
+    if why == "time" then
+        speak(tr("No route found, search limit reached"))
+        return
+    end
+    if nr then nr.via = false end
+    speak(tr("Not reachable, not through the passages either"))
+end
+-- the walk to the plan's current passage (say: said before the walk's first words)
+NV.via_leg = function(say)
+    local V = NV.via
+    if not V then return end
+    V.wait, V.back, V.t0, V.stopped, V.jumped, V.lx, V.ly = nil, nil, os.clock(), nil, nil, nil, nil
+    local P = V.path[V.step]
+    if not P then
+        NV.via_final(say)
+        return
+    end
+    -- the passage as the level has it now (an exit gone: the plan is over)
+    local cur
+    for _, q in ipairs(NV.passages()) do
+        if q.a == P.a and q.name == P.name then cur = q end
+    end
+    if not (cur and M.handle_ok(cur.h)) then
+        NV.via = nil
+        log("VIA passage gone: " .. tostring(P.name))
+        speak(tr("Not reachable, no route found"))
+        return
+    end
+    V.path[V.step] = cur
+    NV.goal = { x = cur.x, y = cur.y, z = cur.z, cat = "exit", key = cur.a, via = true,
+        vlabel = trf("to passage %d of %d", V.step, #V.path), vsay = say }
+    NV.push, NV.retries, NV.bestgoal, NV.noimprove = nil, 0, nil, 0
+    NV.escapes, NV.last_escape, NV.approach, NV.iapproach = 0, nil, nil, nil
+    NV.guide_req = V.guide or nil
+    log(string.format("VIA leg %d of %d: %s at (%.0f,%.0f,%.0f), it puts you at (%.0f,%.0f)", V.step, #V.path,
+        tostring(cur.name), cur.x, cur.y, cur.z or 0, cur.arr.x, cur.arr.y))
+    NV.route_begin("walk", cur.x, cur.y, cur.z)
+end
+-- after the last passage (or one that put you elsewhere): the walk to the target itself.
+-- Its search failing starts a new plan from there (NV.via_begin, at most NV.VIA_TRIES).
+-- say: said first (nil: "On to the target", false: nothing)
+NV.via_final = function(say)
+    local V = NV.via
+    NV.via = nil
+    if not V then return end
+    local g = V.goal
+    local ox, oy, oz = g.x, g.y, g.z
+    local t = V.tgt
+    if t and (not t.h or M.handle_ok(t.h)) and (not t.kh or M.handle_ok(t.kh)) then
+        local okp, x, y, z = pcall(NV.tpos, t)
+        if okp and x then ox, oy, oz = x, y, z or oz end
+    end
+    if say == nil then say = tr("On to the target") end
+    NV.goal = { x = ox, y = oy, z = oz, cat = g.cat, key = g.key, chest = g.chest, tin = g.tin, vtries = g.vtries,
+        vsay = say or nil }
+    NV.push, NV.retries, NV.bestgoal, NV.noimprove = nil, 0, nil, 0
+    NV.escapes, NV.last_escape, NV.approach, NV.iapproach = 0, nil, nil, nil
+    NV.guide_req = V.guide or nil
+    log(string.format("VIA on to the target at (%.0f,%.0f,%.0f)", ox, oy, oz or 0))
+    NV.route_begin("walk", ox, oy, oz)
+end
+-- nav_tick, once a leg went into its passage (NV.via.wait): when the field has been back a
+-- second, the next leg -- if you stand where the passage puts you
+NV.via_arrive = function()
+    local V = NV.via
+    if not (V and V.wait) then return end
+    local now = os.clock()
+    if not V.back then V.back = now; return end   -- (the first tick with the field back)
+    if now - V.back < 1.0 then return end
+    local p = get_player_obj(); if not p then return end
+    local px, py = read_actor_pos(p); if not px then return end
+    local w = V.wait
+    V.wait, V.back = nil, nil
+    local lv = M.level_id()
+    if lv ~= nil and lv ~= V.lv then
+        NV.via = nil
+        log("VIA ended: another level")
+        return
+    end
+    local P = V.path[V.step]
+    local d = math.sqrt((px - P.arr.x) ^ 2 + (py - P.arr.y) ^ 2)
+    if d < 500 then
+        log(string.format("VIA through %s, %.0f from where it puts you", tostring(P.name), d))
+        V.step = V.step + 1
+        NV.via_leg()
+        return
+    end
+    -- no transition (a menu came up at the passage): on with this leg
+    if math.sqrt((px - P.x) ^ 2 + (py - P.y) ^ 2) < 600 and (M.jump_t == nil or M.jump_t < w) then
+        log("VIA no transition at " .. tostring(P.name) .. ": on with the leg")
+        NV.via_leg()
+        return
+    end
+    log(string.format("VIA %s put you at (%.0f,%.0f), not at (%.0f,%.0f): the target from here", tostring(P.name),
+        px, py, P.arr.x, P.arr.y))
+    speak(tr("The passage led elsewhere. Routing anew"))
+    NV.via_final(false)
+end
+-- nav_tick, while a plan goes and no passage is waited for: where you stand (V.lx, V.ly), and
+-- a jump the walk's own hooks didn't see -- a passage that is a door: the walker stops at its
+-- prompt and presses E itself (NV.door_auto_start), the guide ends there ("Öffnen, E") and you
+-- press it. A jump from the passage (within 600 of it just before): the next leg, as after
+-- the walk's transition. Any other jump (to the save point after a game over, a passage you
+-- took after stopping the walk yourself, V.stopped) ends the plan at the next Backspace
+-- (NV.via_resume): a new search from there.
+NV.via_watch = function()
+    local V = NV.via
+    if M.jump_t and M.jump_t > V.t0 then
+        if V.jumped then return end
+        V.jumped = true
+        local P = V.path[V.step]
+        if P and not V.stopped and V.lx and (V.lx - P.x) ^ 2 + (V.ly - P.y) ^ 2 < 600 ^ 2 then
+            log("VIA a jump at " .. tostring(P.name) .. ": through it")
+            V.wait = M.jump_t
+        else
+            log("VIA a jump away from the passage: the plan ends")
+        end
+        return
+    end
+    local p = get_player_obj(); if not p then return end
+    local px, py = read_actor_pos(p)
+    if px then V.lx, V.ly = px, py end
+end
+-- Backspace with a plan going (nav_walk_start): on with its leg. -> true when it went on
+NV.via_resume = function()
+    local V = NV.via
+    if not V then return false end
+    local lv = M.level_id()
+    if V.wait or V.jumped or (lv ~= nil and lv ~= V.lv) or V.sel ~= NV.sel_n or os.clock() - V.t0 > 900 then
+        NV.via = nil
+        return false
+    end
+    NV.paused = nil
+    log(string.format("VIA on with leg %d of %d", V.step, #V.path))
+    NV.via_leg()
+    return true
+end
+
 -- ===== Quiet background reachability check =====
 -- The list says "not reachable" BEFORE you try a target (user request 2026-11-13: offer
 -- only targets you can reach, or at least say which you can't). While you explore and
@@ -13761,7 +14223,7 @@ NV.bg_record = function(job, ok, how, viadoor)
                 NV.target_in_house(job.t))
             if okd and d then door = d end
         end
-        NV.noroute[job.key] = { x = job.px, y = job.py, area = job.area, door = door }
+        NV.noroute[job.key] = { x = job.px, y = job.py, area = job.area, door = door, parts = NV.has_passages() }
     end
     log(string.format("REACH %s %s d=%.0f dz=%.0f: %s (%s, traces=%d, pops=%d, slides=%d, %.1fs)", tostring(job.cat),
         tostring(job.name or job.key), math.sqrt((job.tx - job.px) ^ 2 + (job.ty - job.py) ^ 2), job.tz - job.pz,
@@ -13787,11 +14249,12 @@ NV.share_traces = function(R, px, py, pz)
     local c = NV.bg_cache
     if c and c.x == px and c.y == py and c.z == pz and os.clock() - c.t < 60 then
         R.gcache, R.ecache = c.g, c.e
-        R.eside, R.gcache2 = c.s or R.eside, c.g2 or R.gcache2
+        R.eside, R.gcache2, R.gcache3 = c.s or R.eside, c.g2 or R.gcache2, c.g3 or R.gcache3
         c.t = os.clock()
         return true
     end
-    NV.bg_cache = { x = px, y = py, z = pz, t = os.clock(), g = R.gcache, e = R.ecache, s = R.eside, g2 = R.gcache2 }
+    NV.bg_cache = { x = px, y = py, z = pz, t = os.clock(), g = R.gcache, e = R.ecache, s = R.eside, g2 = R.gcache2,
+        g3 = R.gcache3 }
     return false
 end
 -- Set up the check of target t from the player's spot; nil = nothing to search
@@ -14539,10 +15002,13 @@ local function nav_walk_start(quiet, guide)
     if quiet and os.clock() - (M.unexplore_t or -9) < 0.6 then return end
     -- THE GUIDE leading: either key stops it. Else this start plans for the guide
     -- (Shift+Backspace) or for a walk -- the flag is read where the route is handed over
+    -- (a plan's leg stopped by hand: a jump after this is no passage of it, NV.via_watch)
+    if NV.via and (NV.guide or nav_walking or NV.route or NV.door_auto) then NV.via.stopped = true end
     if NV.guide then NV.guide_stop(tr("Guide stopped")); NV.guide_req = nil; return end
     NV.guide_req = guide or nil
     if nav_walking then nav_walk_stop(tr("Walk stopped")); return end
     if NV.route then NV.route = nil; speak(tr("Routing cancelled")); return end
+    if NV.via_job then NV.via_job = nil; speak(tr("Routing cancelled")); return end   -- (NV.via_begin)
     if NV.door_auto then                -- the walker is opening a door: Backspace stops it
         NV.door_auto, NV.resume_walk = nil, nil
         pcall(function() shim.KeyEvent(0x45, false) end)
@@ -14550,6 +15016,9 @@ local function nav_walk_start(quiet, guide)
         return
     end
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running, try again after")); return end
+    -- a walk through the level's passages cut short (a battle, a stop): on with its leg,
+    -- before the list after a passage's jump counts as stale (NV.via_resume)
+    if NV.via and NV.via_resume() then return end
     -- after a teleport: never walk to a target of the part we left (NV.list_stale)
     if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then
         if #NV.list == 0 then speak(tr("Targets changed, none here")); return end
@@ -14634,12 +15103,16 @@ local function nav_walk_start(quiet, guide)
         end
     end
     -- the router already failed for this target from about here: say so right away
-    -- (a second press within 4 s tries anyway)
-    if not samehouse and NV.is_noroute(key, px, py)
-        and not (NV.retry_key == key and os.clock() - (NV.retry_t or -10) < 4) then
-        NV.retry_key, NV.retry_t = key, os.clock()
-        speak(tr("Not reachable from here. Press again to try anyway"))
-        return
+    -- (a second press within 4 s tries anyway). In a level with passages, before a search
+    -- through them failed: that search at once (NV.via_begin)
+    if not samehouse and NV.is_noroute(key, px, py) then
+        local nr = NV.noroute[key]
+        if nr.parts and nr.via ~= false and not nr.door and NV.via_begin(nil) then return end
+        if not (NV.retry_key == key and os.clock() - (NV.retry_t or -10) < 4) then
+            NV.retry_key, NV.retry_t = key, os.clock()
+            speak(tr("Not reachable from here. Press again to try anyway"))
+            return
+        end
     end
     -- navmesh first (free + instant if the game has it), else our traced A*
     local pts = nav_find_path(p, px, py, pz, ox, oy, oz)
@@ -14664,19 +15137,19 @@ end
 -- points are the old one's). Paused with the radar (menus, scenes, battles): nav_tick.
 M.GUIDE_SLOT = BEACON_HARDCAP - 1   -- (the last object slot: beacon_step leaves it to the guide)
 NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T = 90, 350, 3.0
-NV.guide_begin = function(pts, label)
+NV.guide_begin = function(pts, label, pre)
     NV.guide_req = nil
     local total = 0
     for i = 2, #pts do total = total + math.sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].y - pts[i - 1].y) ^ 2) end
     local cat = NV.goal and NV.goal.cat
-    NV.guide = { pts = pts, wp = 2, level = M.level_id and M.level_id() or nil,
+    NV.guide = { pts = pts, wp = 2, level = M.level_id and M.level_id() or nil, t0 = os.clock(),
         cue = CAT_CUE[cat] or (cat == "door" and CAT_CUE.building) or CAT_CUE.exit }
     M.guide_on = true
     -- (its slot may have held an object behind a wall: the route's next point is in sight)
     if shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, M.GUIDE_SLOT, 1.0, M.OCC_OPEN or 21000) end
     if shim and shim.AudioSetSourcePath then pcall(shim.AudioSetSourcePath, M.GUIDE_SLOT, 0, 0, 0, 0, 0, 21000) end
     log(string.format("GUIDE start %s wps=%d total=%d cat=%s", tostring(label), #pts, math.floor(total), tostring(cat)))
-    speak(trf("Guiding, %s, total %d", label, math.floor(total + 0.5)))
+    speak((pre or "") .. trf("Guiding, %s, total %d", label, math.floor(total + 0.5)))
 end
 NV.guide_stop = function(msg)
     NV.guide = nil
@@ -14725,6 +15198,14 @@ NV.guide_tick = function()   -- nav_tick, while exploring
     if arrived then
         log("GUIDE arrived")
         NV.guide_stop((not silent) and tr("Arrived") or nil)
+        return
+    end
+    -- through a passage of a plan (NV.via): the jump is the arrival, the next leg follows
+    -- (NV.via_arrive)
+    if NV.goal and NV.goal.via and NV.via and M.jump_t and M.jump_t > (g.t0 or 0) then
+        log("GUIDE through the passage")
+        NV.guide_stop(nil)
+        NV.via.wait = os.clock()
         return
     end
     local pts, now = g.pts, os.clock()
@@ -14806,6 +15287,8 @@ nav_drive = function()   -- per FRAME from the tick hooks: steer by holding arro
             end
             if waswalking and not (into_exit or into_event) then speak(tr("Walk stopped")) end
             if into_exit then log("NAVWALK through exit") end
+            -- a passage of a plan (NV.via): the next leg once the field is back (NV.via_arrive)
+            if into_exit and NV.goal.via and NV.via then NV.via.wait = os.clock() end
             if into_event then log("NAVWALK into the event") end
         end
         return
@@ -15155,7 +15638,12 @@ local function nav_walk_watch()   -- cancel/stuck/door supervision while walking
     local jump = math.sqrt((px - NV.prog.x) ^ 2 + (py - NV.prog.y) ^ 2)
     if jump > 900 then
         -- through an exit with a teleport (the academy door): the arrival, quietly
-        if NV.goal and NV.goal.cat == "exit" then log("NAVWALK through exit (jump)"); nav_walk_stop(); return end
+        if NV.goal and NV.goal.cat == "exit" then
+            log("NAVWALK through exit (jump)")
+            if NV.goal.via and NV.via then NV.via.wait = os.clock() end   -- (NV.via_arrive)
+            nav_walk_stop()
+            return
+        end
         nav_walk_stop(tr("Walk ended, went through a door")); return
     end
     if jump > 40 then
@@ -15294,6 +15782,17 @@ nav_tick = function()   -- ~10 Hz from the pump: routing slices + walk supervisi
             end
         end
     end
+    -- the search through the level's passages (NV.via_begin), a slice a tick; the next leg
+    -- of its plan once a passage is behind you
+    if NV.via_job then
+        local ok, err = pcall(NV.via_step)
+        if not ok then
+            NV.via_job = nil
+            log("VIA ERR: " .. tostring(err))
+        end
+    end
+    if NV.via and NV.via.wait and not nav_walking and not NV.route then pcall(NV.via_arrive) end
+    if NV.via and not NV.via.wait then pcall(NV.via_watch) end   -- (a door passage's jump)
     if nav_walking then pcall(nav_walk_watch) end
     if NV.guide then pcall(NV.guide_tick) end
     if NV.resume_walk and not nav_walking and not NV.route and not NV.door_auto then
@@ -15420,7 +15919,7 @@ nav_tick = function()   -- ~10 Hz from the pump: routing slices + walk supervisi
     pcall(NV.door_auto_step)          -- opening a door on the route (E, wait, walk on)
     -- (not for a list from before a teleport: its far targets cost thousands of traces
     -- each for nothing; the next navigator key rebuilds it)
-    if not NV.route and not nav_walking and not NV.list_stale() then
+    if not NV.route and not nav_walking and not NV.via_job and not NV.list_stale() then
         local ok, err = pcall(NV.bg_step)   -- quiet reachability check of the list
         if not ok and tostring(err) ~= NV.bgerr then
             NV.bgerr = tostring(err)
@@ -17425,7 +17924,10 @@ M.minimap_markers = function(pz)
         end
         if actor and (ic.type == 14 or ic.type == 15) and not npcs[aaddr] then
             local okd, dest, lv = pcall(M.exit_dest, actor)
-            if okd and dest then label = trf("%s, to %s", kind, dest) .. (lv and (", " .. lv) or "") end
+            -- (a passage into another part of this level: M.passage_label)
+            local okp, pn = pcall(M.passage_label, actor, okd and dest or nil)
+            if okp and pn then label = kind .. ", " .. pn
+            elseif okd and dest then label = trf("%s, to %s", kind, dest) .. (lv and (", " .. lv) or "") end
         end
         -- a story event's spot: the walker walks INTO it (walkcat "event")
         local walkcat = (ic.type == 14 or ic.type == 15) and "exit" or nil

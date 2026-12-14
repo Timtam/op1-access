@@ -66,6 +66,44 @@ Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den ex
     (-2061,-3301) floor 101 -> (4600,2340) floor 2001: found pops=1653 ledges=126 ...
     (0.1.0's main.lua: NOT reachable pops=976 ledges=226 no-room=635 ...)
 
+## A way through the level's passages
+
+Some dungeons are one level cut into parts that only their own passages join: exits into
+the same level. When a walk's search fails there, the game plans a way through them
+(`NV.via_bfs` in `main.lua`; `docs/known-issues.md`, "A target in another part of a
+dungeon"). The same plan without the game needs the level's exits too:
+
+    python -I -X utf8 scripts\level-dump.py <out>\...\D_Plain_2_1.umap passages > <dir>\D_Plain_2_1.exits.lua
+
+writes them as a Lua table: name, position, the map each leads to (`map`, the level's own
+ID for a passage), its trigger IDs (`my`, `nx`: an exit puts you at the spawn point of the
+one whose `my` is its `nx`), its trigger box, its spawn point, and the story's
+redirections (`missions`, from `MainMissonData`; listed, not applied). Game data too: keep
+it out of the repository. Then:
+
+    build\shim\lua.exe scripts\router-sim\via.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\D_Plain_2_1.lua <dir>\D_Plain_2_1.exits.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor>
+        [chest] [notarget] [verbose]
+
+- It pairs the passages as the game does (`NV.pass_pair`) and prints each: its goal (as
+  the walker's, `NV.exit_point`) and where it puts you, on the floor under its spawn
+  point. Then each search of the plan (from where, to where, found or not, cells,
+  traces) and the plan; exit code 0 when there is one.
+- `chest`: the target is a chest (its last leg is traced, as in the game). `notarget`:
+  the target isn't searched from the start, as in the game after the walk's own search
+  failed there. `verbose`: the router's log lines.
+
+Example, Orlicks Anwesen (2026-12-14): from the wing's north part to the chest on the
+south part's lower floor, which the walk had called "not reachable":
+
+    via.lua ... D_Plain_2_1.lua D_Plain_2_1.exits.lua 7865 -8 4201 6300 -4150 3701 chest notarget
+    passage LevelTrigger_To_B0 -> LevelTrigger_To_B2: goal (-550,-3600,-499), puts you at (4500,-3550) floor 3701
+    ...
+      from (7865,-8) to (4850,-1750,4201): found, 238 cells, 1 traces
+      from (-830,-795) to (-550,-3600,-499): found, 287 cells, 1 traces
+      from (4500,-3550) to (6300,-4150,3701): found, 72 cells, 2080 traces
+    (7865,-8) floor 4201 -> (6300,-4150) floor 3701: through LevelTrigger_To_C1, LevelTrigger_To_B0; 10 searches, 65067 traces, 0.6s
+
 ## What it models, and what not
 
 - Channel 0 (the router's floor and wall traces) sees the meshes and the fence boxes, not
@@ -74,9 +112,11 @@ Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den ex
 - Only the search: no walking, no people, no doors (their collision is in the level: shut,
   unless `open=`), no battles; walls learned from bumps only as given (`wall=`). The area
   box comes from the level's own extent, not from the field objects.
-- The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua` and
-  the router unit test (`tests/lua/router_test.lua`, a made-up level of boxes) share; when
-  a marker moves, it names it.
+- The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua`,
+  `via.lua` and the unit tests (`tests/lua/router_test.lua` and `via_test.lua`, made-up
+  levels of boxes) share; when a marker moves, it names it. The cut ends at
+  `nav_route_step`, so it holds the plan through the passages (`NV.pass_pair`,
+  `NV.via_search`, `NV.via_bfs`) but not the walk of it.
 
 ## Did a router change lose a route?
 

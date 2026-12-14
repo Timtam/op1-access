@@ -204,6 +204,13 @@ class Props:
             return ("ref", struct.unpack_from("<i", b, o)[0])
         if typ in ("NameProperty", "EnumProperty"):
             return self.fname(o)[0]
+        if typ == "StrProperty":
+            n = struct.unpack_from("<i", b, o)[0]
+            if n > 0:
+                return b[o + 4:o + 4 + n - 1].decode("latin-1")
+            if n < 0:
+                return b[o + 4:o + 4 + (-n - 1) * 2].decode("utf-16-le")
+            return ""
         if typ == "ByteProperty":
             return self.fname(o)[0] if t["size"] == 8 else b[o]
         if typ == "StructProperty":
@@ -246,6 +253,68 @@ def rotz(x, y, yaw):
 def root(pkg, ai):
     rc = pkg.props(ai).get("RootComponent")
     return rc[1] - 1 if rc and rc[0] == "ref" and rc[1] > 0 else None
+
+
+def world_scale(pkg, ci, depth=0):
+    """a component's scale with its parents'"""
+    d = pkg.props(ci)
+    sc = d.get("RelativeScale3D", (1, 1, 1))
+    att = d.get("AttachParent")
+    if att and att[0] == "ref" and att[1] > 0 and depth < 5:
+        ps = world_scale(pkg, att[1] - 1, depth + 1)
+        return tuple(a * b for a, b in zip(sc, ps))
+    return sc
+
+
+def lua_str(s):
+    return '"%s"' % str(s).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def passages(pkg, level):
+    """the level's exits (LevelTrigger_C) as a Lua table for scripts/router-sim/via.lua: the
+    actor, its Trigger box (centre, half extents, forward vector), its SpawnPoint, its trigger
+    IDs (enum names: an exit leads to the SpawnPoint of the one whose `my` is its `nx`) and
+    where it leads (map = m_nNextMapID, mapname = strNextMapName: the level's own name for a
+    passage into another part of it)"""
+    print("-- %s: its exits (LevelTrigger_C), from scripts/level-dump.py passages" % level)
+    print("return { level = %s, exits = {" % lua_str(level))
+    for i, e in enumerate(pkg.exports):
+        if pkg.cls(e) != "LevelTrigger_C":
+            continue
+        d = pkg.props(i)
+        rc = root(pkg, i)
+        loc = transform(pkg, rc)[0] if rc is not None else (0, 0, 0)
+
+        def comp(name):
+            r = d.get(name)
+            return r[1] - 1 if r and r[0] == "ref" and r[1] > 0 else None
+
+        tb, sp = comp("Trigger"), comp("SpawnPoint")
+        parts = ["name = %s" % lua_str(e["name"]), "x = %.1f, y = %.1f, z = %.1f" % loc]
+        parts.append("map = %s" % (d.get("m_nNextMapID") if isinstance(d.get("m_nNextMapID"), int) else "nil"))
+        parts.append("mapname = %s" % lua_str(d.get("strNextMapName", "")))
+        parts.append("area = %s" % lua_str(d.get("strNextAreaName", "")))
+        for key, prop in (("my", "MyTriggerID"), ("nx", "NextTriggerID")):
+            v = d.get(prop)
+            parts.append("%s = %s" % (key, lua_str(str(v).split("::")[-1]) if v is not None else "nil"))
+        if tb is not None:
+            bl, br, _ = transform(pkg, tb)
+            ext = pkg.props(tb).get("BoxExtent", (32.0, 32.0, 32.0))
+            ws = world_scale(pkg, tb)
+            yaw = math.radians(br[1])
+            parts.append("box = { cx = %.1f, cy = %.1f, cz = %.1f, ex = %.1f, ey = %.1f, ez = %.1f, fx = %.4f, fy = %.4f }"
+                         % (bl[0], bl[1], bl[2], ext[0] * ws[0], ext[1] * ws[1], ext[2] * ws[2], math.cos(yaw),
+                            math.sin(yaw)))
+        if sp is not None:
+            parts.append("spawn = { x = %.1f, y = %.1f, z = %.1f }" % transform(pkg, sp)[0])
+        missions = d.get("MainMissonData")
+        if isinstance(missions, list) and missions:
+            # (the story can send the exit elsewhere: NextTriggerID is the enum's index here)
+            ms = ["{ nx = %s, label = %s }" % (m.get("NextTriggerID"), lua_str(m.get("ProgressLabel", "")))
+                  for m in missions if isinstance(m, dict)]
+            parts.append("missions = { %s }" % ", ".join(ms))
+        print("  { %s }," % ", ".join(parts))
+    print("} }")
 
 
 def main():
@@ -295,8 +364,10 @@ def main():
                 c, e["name"], mesh, loc[0], loc[1], loc[2], rot[1], sc[0], sc[1], sc[2])
             if pat in line.lower():
                 print(line)
+    elif cmd == "passages":
+        passages(pkg, os.path.splitext(os.path.basename(sys.argv[1]))[0])
     else:
-        sys.exit("commands: classes | volumes | actors [text]")
+        sys.exit("commands: classes | volumes | actors [text] | passages")
 
 
 if __name__ == "__main__":
