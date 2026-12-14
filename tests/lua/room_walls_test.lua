@@ -167,6 +167,13 @@ local function setup(opts)
         level_id = function() return opts.level end,
         area_said = "Area",
         find_all = function(cls) return cls == "HouseEnterTriggerBP_C" and doors or {} end,
+        -- (kept objects: every door here stays alive)
+        handle = function(o)
+            local a = 0
+            pcall(function() a = o:GetAddress() end)
+            return a ~= 0 and { o = o, a = a } or nil
+        end,
+        handle_ok = function(h) return h ~= nil end,
         house_is_zone = function(a) return a == 0xDEAD end,
         house_entered = function(a) return opts.inside == a end,
         dt_addr = function() return 0x5000 end,

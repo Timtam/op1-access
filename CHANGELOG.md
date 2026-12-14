@@ -39,6 +39,11 @@ turns that section into the next version and uses it as the release notes.
   story's bubble (“Tavern keeper, main story”) or a side story's (“side story”). The
   person list says it after the name, and when such a bubble comes up while you explore,
   you hear it like a new icon (“New marker: Tavern keeper, main story, up left, 1200”).
+- The game no longer crashes after a story scene that rebuilds the town. In Edelhof,
+  after Barham gets the crystal ore, the scene sets up the whole town again. The mod's
+  room sound still held the doors from before the scene, read one of them a few seconds
+  later, and took the game down. Now it notices when the doors are new. The navigator
+  also makes its list again when a target in it has gone, instead of reading the old one.
 
 ### Menus
 

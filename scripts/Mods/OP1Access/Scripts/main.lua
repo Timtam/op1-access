@@ -8880,26 +8880,43 @@ M.env_level_info = function(id)
     return res
 end
 -- inside a house: any door of this level (lighting zones aside) whose IsHouseEnter is set,
--- within 2500 of you. The doors are listed once per level, then only their flags are read.
--- -> inside, the nearest door within 700 (for the doorway's blend: { a, o, x, y, z, d }), the
--- door of the house you are in
+-- within 2500 of you. The doors are listed once per door list, then only their flags are read.
+-- -> inside, the nearest door within 700 (for the doorway's blend: { a, o, h, x, y, z, d }),
+-- the door of the house you are in
+-- THE DOORS GO WITH THE KEPT DOOR LIST (user 2026-12-14, Edelhof: the game crashed after
+-- the scene in which Barham gets the crystal ore). Kept per level ID, they outlived a scene
+-- that built the level anew under the same ID: the next room step, after the router had
+-- cleared the room boxes for the new doors, read Actor_Room of the old, freed door (UE4SS
+-- FindProperty, an access violation pcall can't catch). Now the list is made again whenever
+-- M.find_all's door list is another one (it checks every kept door at each call and scans
+-- again when one is gone, and a scene with a fade drops it), and a door is used only while
+-- its handle (M.handle) is still good.
 M.env_in_house = function(px, py, pz)
     local E = M.env
-    local key = M.level_id() or M.area_said
-    if E.doors_key ~= key or not E.doors then
-        E.doors_key, E.doors = key, {}
-        for _, d in pairs(M.find_all("HouseEnterTriggerBP_C", 600) or {}) do
-            local a = 0
-            pcall(function() a = d:GetAddress() end)
-            if a ~= 0 and not M.house_is_zone(a) then
+    local list = M.find_all("HouseEnterTriggerBP_C", 600)
+    if E.doors_src ~= list or not E.doors then
+        E.doors_src, E.doors = list, {}
+        -- (the room boxes and doorway planes, cached per door address, go with it: see
+        -- M.house_door_for)
+        if list and M.house_cache_src ~= list then
+            M.house_cache, M.plane_cache, M.house_cache_src = {}, {}, list
+        end
+        for _, d in pairs(list or {}) do
+            local h = M.handle(d)
+            if h and not M.house_is_zone(h.a) then
                 local x, y, z = read_actor_pos(d)
-                if x then E.doors[#E.doors + 1] = { a = a, o = d, x = x, y = y, z = z } end
+                if x then E.doors[#E.doors + 1] = { a = h.a, o = d, h = h, x = x, y = y, z = z } end
             end
         end
     end
     local inside, near, neard, home = false, nil, 700, nil
     for _, d in ipairs(E.doors) do
-        if math.abs(d.x - px) < 2500 and math.abs(d.y - py) < 2500 and math.abs((d.z or pz) - pz) < 800 then
+        local ok = math.abs(d.x - px) < 2500 and math.abs(d.y - py) < 2500 and math.abs((d.z or pz) - pz) < 800
+        if ok and not M.handle_ok(d.h) then
+            ok = false
+            E.doors = nil   -- (gone after all: the list is made again next time)
+        end
+        if ok then
             if M.house_entered(d.a) then inside, home = true, d end
             local dd = math.sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
             if dd < neard and math.abs((d.z or pz) - pz) < 300 then near, neard = d, dd end
@@ -10749,7 +10766,9 @@ local function nav_build_list()
         if ok and ms then
             for _, m in ipairs(ms) do
                 if #NV.list < 60 then
-                    NV.list[#NV.list + 1] = { actor = m.actor, pos = { x = m.x, y = m.y, z = m.z },
+                    -- (h: the actor's handle -- gone, the list is stale: NV.list_stale)
+                    NV.list[#NV.list + 1] = { actor = m.actor, h = m.actor and M.handle(m.actor) or nil,
+                        pos = { x = m.x, y = m.y, z = m.z },
                         cat = c.name, name = m.label, walkcat = m.walkcat, known = true,
                         d = math.sqrt((m.x - px) ^ 2 + (m.y - py) ^ 2) }
                 end
@@ -10780,7 +10799,7 @@ local function nav_build_list()
                     if dolog and ok2 then log("NPC " .. (keep and "keep " or "omit ") .. tostring(why)) end
                 end
                 if keep then
-                    local e = { actor = o, cat = c.name, known = true, name = nm,
+                    local e = { actor = o, h = M.handle(o), cat = c.name, known = true, name = nm,
                         d = math.sqrt((ox - px) ^ 2 + (oy - py) ^ 2) }
                     if c.name == "chest" then pcall(function() e.addr = o:GetAddress() end) end
                     if c.name == "shop" then
@@ -10788,7 +10807,7 @@ local function nav_build_list()
                         -- trigger at the entrance
                         local okk, k = pcall(NV.shop_keeper, o)
                         if okk and k then
-                            e.keeper = k
+                            e.keeper, e.kh = k, M.handle(k)
                             local kx, ky = read_actor_pos(k)
                             if kx then e.d = math.sqrt((kx - px) ^ 2 + (ky - py) ^ 2) end
                         end
@@ -11333,14 +11352,24 @@ end
 -- and "save point, 16459", and the walk found no route (user report 2026-11-14). The
 -- minimap's icons follow a few seconds after the jump (2026-11-13: the headmaster's
 -- marker was there 4 s after it), so a list built within 4 s of a jump is stale too.
--- Returns why the list is stale ("jump" or "markers"), or false.
-NV.list_stale = function()
+-- GONE TARGETS (2026-12-14: a scene that builds the level anew under the same level ID --
+-- Barham's crystal ore in Edelhof -- frees every actor of the level, with no jump to see;
+-- the room code read a freed door and the game crashed). With `alive` (the navigator's keys,
+-- which read the targets' properties: an exit's m_nNextMapID, a person's name) a target
+-- whose actor (t.h) or shop keeper (t.kh) is gone makes the list stale too ("gone").
+-- Returns why the list is stale ("jump", "markers" or "gone"), or false.
+NV.list_stale = function(alive)
     local j = M.jump_t
     if j ~= nil and (NV.list_t or -1) < j + 4.0 then return "jump" end
     -- a radar marker came up or went away after the marker list was built (M.marker_watch)
     local c = NAV_CLASSES[NV.cat]
     if c and c.markers and M.marker_change_t ~= nil and (NV.list_t or -1) < M.marker_change_t then
         return "markers"
+    end
+    if alive then
+        for _, t in ipairs(NV.list) do
+            if (t.h and not M.handle_ok(t.h)) or (t.kh and not M.handle_ok(t.kh)) then return "gone" end
+        end
     end
     return false
 end
@@ -11350,7 +11379,7 @@ end
 -- ahead (a marker gone elsewhere in the list changes nothing for it). Not after a jump:
 -- the old part's icons follow a few seconds late, so one of them may still be listed.
 NV.list_refresh = function()
-    local why = NV.list_stale()
+    local why = NV.list_stale(true)
     local old = {}
     for _, t in ipairs(NV.list) do old[#old + 1] = tostring(NV.tkey(t)) end
     local sel = NV.list[NV.idx] and NV.tkey(NV.list[NV.idx])
@@ -11374,7 +11403,7 @@ end
 local function nav_obj_cycle(delta)
     NV.ctrlkey_t = os.clock()
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
-    if #NV.list > 0 and NV.list_stale() and NV.list_refresh() then
+    if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then
         if #NV.list == 0 then speak(tr("No targets here, control left or right for categories")); return end
         nav_announce(trn("%s, %d target. ", "%s, %d targets. ", #NV.list, M.cat_word(NAV_CLASSES[NV.cat].name), #NV.list))
         return
@@ -13902,7 +13931,7 @@ local function nav_info()
     NV.ctrlkey_t = os.clock()
     -- on the world map: the route to the place Page Up/Down picked (M.wm_route_say)
     if M.WM and M.WM.open and M.explore_now ~= true then pcall(M.wm_route_say); return end
-    if #NV.list > 0 and NV.list_stale() and NV.list_refresh() then   -- after a teleport
+    if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then   -- after a teleport
         if #NV.list == 0 then speak(tr("Targets changed, none here")); return end
         nav_announce(trn("Targets changed. %s, %d target. ", "Targets changed. %s, %d targets. ", #NV.list, M.cat_word(NAV_CLASSES[NV.cat].name), #NV.list))
         return
@@ -14522,7 +14551,7 @@ local function nav_walk_start(quiet, guide)
     end
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running, try again after")); return end
     -- after a teleport: never walk to a target of the part we left (NV.list_stale)
-    if #NV.list > 0 and NV.list_stale() and NV.list_refresh() then
+    if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then
         if #NV.list == 0 then speak(tr("Targets changed, none here")); return end
         nav_announce(trn("Targets changed. %s, %d target. ", "Targets changed. %s, %d targets. ", #NV.list, M.cat_word(NAV_CLASSES[NV.cat].name), #NV.list))
         return

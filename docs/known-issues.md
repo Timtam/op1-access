@@ -600,6 +600,19 @@ Open:
   signals seen in the dump, not used yet: EventManager.TheaterStatus (EEventTheater:
   NONE, UPDATE, RESTORE, FINISH_PRE, FINISH), EventManagerBP_C's talk blur timers
   (TalkPostTimerNow/Finish), KSGameStatics GetMainMenuEnable / IsFadeEnd.
+- **A scene that builds the level anew: crashed once, fixed, not tried again.** (User
+  2026-12-14, Edelhof, Cyrus and Therion: Barham gets the crystal ore in his house, the
+  scene fades out and in, and the game crashed 4 s after it, while the player pressed
+  through the navigator's categories.) The scene made every actor of the level again under
+  the same level ID (83). The room code kept its doors per level ID; the router, building
+  the exit list, cleared the room boxes for the new doors, and the next room step read
+  Actor_Room of the old, freed door: an access violation in UE4SS FindProperty (UE4's own
+  minidump in `Documents\My Games\Octopath_Traveler\Crashes`, the FName index 0x3D987 on
+  FindProperty's stack = Actor_Room in the object dump). Now the room code's doors go with
+  the kept door list (M.find_all checks every kept door at each call), and the navigator's
+  keys build the list again when one of its targets is gone (NV.list_stale "gone"):
+  before, an exit read after such a scene (its m_nNextMapID) could crash the same way.
+  Checked in a unit test (env_doors_test.lua, it fails on the old code).
 
 ## Threads
 
