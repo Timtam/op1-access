@@ -10626,6 +10626,8 @@ NV.resolve_name = function(o)
     if rec.lbl and rec.lbl:find("^NNPC_") then return nil end
     return rec.sname
 end
+-- (for code outside this block, where NV is the global nil: M.bubble_label)
+M.resolve_name = NV.resolve_name
 
 -- SHOPKEEPERS (2026-11-15, user report: the walk to the Wirtshaus in Atlasdam ended in
 -- the doorway, the keeper still to be found by hand). A shop's ShopTriggerBP_C is a
@@ -18038,7 +18040,9 @@ end
 M.bubble_label = function(b)
     local kind = tr(M.EMOTION_KIND[b.em] or "marker")
     local nm
-    pcall(function() nm = NV.resolve_name(b.o) end)
+    -- (M.resolve_name: NV is local to the navigator's block, here it would be the global nil
+    -- and the pcall would swallow it -- no bubble had its name until 2026-12-14)
+    pcall(function() nm = M.resolve_name(b.o) end)
     if nm and nm ~= "" and nm ~= "???" then return nm .. ", " .. kind end
     return kind
 end

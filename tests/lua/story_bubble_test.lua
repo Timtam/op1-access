@@ -22,9 +22,8 @@ local M = {
     fa_cache = {},
     area_said = "Stillschnee",
 }
-local NV = {}
 local env = {
-    M = M, NV = NV, math = math, string = string, table = table, ipairs = ipairs, pairs = pairs,
+    M = M, math = math, string = string, table = table, ipairs = ipairs, pairs = pairs,
     type = type, tostring = tostring, pcall = pcall, os = { clock = function() return clock end },
     N_ = function(s) return s end, tr = function(s) return s end,
     trf = function(fmt, ...) return string.format(fmt, ...) end,
@@ -66,7 +65,9 @@ local function person(addr, uniq, nm, em, x, y)
     mem[addr] = em
     return o
 end
-NV.resolve_name = function(o) return names[o.addr] end
+-- (M.resolve_name, not NV's: NV is local to the navigator's block in main.lua, and the
+-- environment here has no NV, so a label reading it finds no name, as in the game)
+M.resolve_name = function(o) return names[o.addr] end
 
 local keeper = person(0x1000, 481, "Wirtshaus-Wirt", 8, -1347, 372)
 local oren = person(0x2000, 477, "Oren", 15, -1370, 1500)
