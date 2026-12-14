@@ -1,0 +1,4 @@
+# Lua sources keep LF on every checkout. The unit tests in tests\lua cut functions out of
+# main.lua by "\nend\n"; on a Windows runner core.autocrlf made the checkout CRLF and 11 of
+# the 14 test files found nothing (CI 2026-12-14).
+*.lua text eol=lf
