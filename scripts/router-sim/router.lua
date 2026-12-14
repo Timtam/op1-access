@@ -36,6 +36,11 @@ function Router.new(src, W, opts)
     read_actor_pos = function(o) return o.x, o.y, 0 end,
     StaticFindObject = function() return {} end, get_player_obj = function() return {} end,
     class_name_of = function(a) return a and a.cls end,
+    -- (none in the mod: in a coroutine's Lua thread UE4SS's functions -- print, every
+    -- UObject call -- fail, "has no instance inside lua_instances"; 2026-12-14)
+    coroutine = setmetatable({}, { __index = function(_, k)
+      error("coroutine." .. tostring(k) .. ": no coroutines in the mod (UE4SS's functions fail in them)", 2)
+    end }),
     LOG = opts.log or function() end }, { __index = _G })
   -- the grid A*, floors, the ledge rule, slides, the learned walls, the search box and its
   -- retries

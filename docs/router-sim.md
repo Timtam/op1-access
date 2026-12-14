@@ -87,8 +87,10 @@ it out of the repository. Then:
 
 - It pairs the passages as the game does (`NV.pass_pair`) and prints each: its goal (as
   the walker's, `NV.exit_point`) and where it puts you, on the floor under its spawn
-  point. Then each search of the plan (from where, to where, found or not, cells,
-  traces) and the plan; exit code 0 when there is one.
+  point. Then it runs the plan as the game does, a 40 ms slice a tick (`NV.via_tick`),
+  and prints each search (from where, to where, found or not, cells, traces) and the
+  plan with its ticks (the game's are about a tenth of a second each); exit code 0 when
+  there is one.
 - `chest`: the target is a chest (its last leg is traced, as in the game). `notarget`:
   the target isn't searched from the start, as in the game after the walk's own search
   failed there. `verbose`: the router's log lines.
@@ -102,7 +104,7 @@ south part's lower floor, which the walk had called "not reachable":
       from (7865,-8) to (4850,-1750,4201): found, 238 cells, 1 traces
       from (-830,-795) to (-550,-3600,-499): found, 287 cells, 1 traces
       from (4500,-3550) to (6300,-4150,3701): found, 72 cells, 2080 traces
-    (7865,-8) floor 4201 -> (6300,-4150) floor 3701: through LevelTrigger_To_C1, LevelTrigger_To_B0; 10 searches, 65067 traces, 0.6s
+    (7865,-8) floor 4201 -> (6300,-4150) floor 3701: through LevelTrigger_To_C1, LevelTrigger_To_B0; 10 searches, 65067 traces, 28 ticks, 0.7s
 
 ## What it models, and what not
 

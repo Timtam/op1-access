@@ -1,4 +1,4 @@
--- Unit test of the walk through a level's own passages (NV.pass_pair, NV.via_bfs,
+-- Unit test of the walk through a level's own passages (NV.pass_pair, NV.via_bfs, NV.via_tick,
 -- NV.via_search: cut from main.lua with the router, scripts/router-sim). The user
 -- (2026-12-14, Orlicks Anwesen): "Truhe 3" not reachable. The manor is one level in four
 -- parts that only its passages join; the router searched the part you stood in. Now a walk
@@ -212,6 +212,76 @@ test("search: out of time gives nil", function()
     local ok = NV.via_search({ x = -1000, y = -200, z = 82 }, 1300, -300, 0, nil, function() pauses = pauses + 1 end,
         os.clock() - 1)
     eq(ok, nil, "out of time")
+end)
+
+-- ===== the game's stepper (NV.via_tick): no coroutine =====
+-- In the game the first plan died at once: UE4SS's functions (print, every UObject call)
+-- fail in a coroutine's Lua thread (2026-12-14). nav_tick now moves the plan a slice a tick.
+
+test("stepper: the same plan as in one go, a slice a tick, each search heard", function()
+    local W = rooms()
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    local heard = {}
+    local J = { P = NV.via_plan({ x = -1000, y = -200, z = 82 }, { x = 1300, y = -300, z = 0 }, rooms_passages()),
+        on_search = function(S, ok) heard[#heard + 1] = string.format("%s>%d,%d", ok and "+" or "-", S.gx, S.gy) end }
+    local ticks = 0
+    repeat
+        ticks = ticks + 1
+        local done = NV.via_tick(J, os.clock() + 0.0002)
+    until done or ticks > 100000
+    eq(names(J.P.path), "P1,P2", "plan")
+    eq(J.P.why, nil, "why")
+    eq(#heard, J.P.n, "searches heard: " .. table.concat(heard, " "))
+    eq(ticks > J.P.n, true, string.format("ticks (%d) against searches (%d)", ticks, J.P.n))
+    -- the plan in one go asks the same searches
+    local W2 = rooms()
+    local NV2 = Router.new(source, W2)
+    NV2.walls = { key = nil, list = {} }
+    local asked = {}
+    NV2.via_bfs({ x = -1000, y = -200, z = 82 }, { x = 1300, y = -300, z = 0 }, rooms_passages(),
+        function(s, x, y, z, lc)
+            local ok = NV2.via_search(s, x, y, z, lc, nil, nil)
+            asked[#asked + 1] = string.format("%s>%d,%d", ok and "+" or "-", x, y)
+            return ok
+        end)
+    eq(table.concat(heard, " "), table.concat(asked, " "), "the same searches")
+end)
+
+test("main.lua calls no coroutine function (they break every UE4SS call)", function()
+    local hits, ln = {}, 0
+    for line in (source .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        local code = line:gsub("%-%-.*$", "")
+        if code:find("coroutine%s*%.%s*%a+") then hits[#hits + 1] = ln .. ": " .. line end
+    end
+    eq(table.concat(hits, " | "), "", "coroutine calls")
+end)
+
+test("stepper: out of time ends the plan with why = time", function()
+    local W = rooms()
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    local J = { P = NV.via_plan({ x = -1000, y = -200, z = 82 }, { x = 1300, y = -300, z = 0 }, rooms_passages()),
+        deadline = os.clock() - 1 }
+    local done = NV.via_tick(J, os.clock() - 1)
+    eq(done, true, "done")
+    eq(J.P.path, nil, "no plan")
+    eq(J.P.why, "time", "why")
+end)
+
+test("stepper: no plan when the target's part has no passage", function()
+    local W = rooms()
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    local ps = rooms_passages()
+    table.remove(ps, 4)   -- (no P2: room C cut off)
+    local J = { P = NV.via_plan({ x = -1000, y = -200, z = 82 }, { x = 1300, y = -300, z = 0 }, ps) }
+    local ticks = 0
+    repeat ticks = ticks + 1 until NV.via_tick(J, os.clock() + 0.040) or ticks > 100000
+    eq(J.P.done, true, "done")
+    eq(J.P.path, nil, "no plan")
+    eq(J.P.why, nil, "why")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

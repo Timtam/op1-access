@@ -339,8 +339,8 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 ## Walker (user report 2026-11-14)
 
 - **A target in another part of a dungeon is "not reachable" — built 2026-12-14, planned
-  on the level's rebuilt collision, not yet walked in the game (user report
-  2026-12-14).** Some dungeons are one level cut into parts that only their own passages
+  on the level's rebuilt collision; the first try in the game failed, fixed since, not yet
+  walked in the game (user report 2026-12-14).** Some dungeons are one level cut into parts that only their own passages
   join: exits that lead into the same level, which the walker never goes through on the
   way to anything else. The router searches the part you stand in. For a chest in another
   part, "Nicht erreichbar, kein Weg gefunden" is true, but it doesn't help. In Orlicks
@@ -384,6 +384,21 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
     Edelhof's entrance to the north part's rooms through B1_155; from the south part back
     to the save point through B2, B1_155 and D1. A spot no floor reaches: no plan, after
     11 searches.
+  - The first try in the game (2026-12-14, evening) failed twice:
+    - The plan ran in a Lua coroutine, one search slice a tick. In a coroutine's Lua
+      thread every function of UE4SS fails: `print`, every UObject call, so every trace
+      ("The lua state ... has no instance inside lua_instances unordered map"). The plan
+      died at its first log line, and the walk said "Nicht erreichbar, kein Weg gefunden".
+      Now the plan is a stepper that nav_tick moves on (`NV.via_tick`). The router
+      simulator refuses coroutines, and `via_test.lua` checks that `main.lua` calls none.
+    - For the wing's upper chest (8630,-4200) the failed walk guessed "wohl in einem
+      Gebäude": the doorway plane of a guest room's door in the north part
+      (`HouseEnterTriggerBP_Guest6_195`, (7200,-3500)) had the chest on its inner side. The
+      walk went 11573 to that door and through it, and found no way from the room. In a
+      level with passages such a guess, the doorway plane alone, now waits: the passages
+      are searched first, and the door is tried only when they find no way.
+    - From where the user stood (D0's arrival, (4500,-300)), both chests of the south part
+      now plan through C1 and B0 (10 searches, 85567 and 95104 traces, 32 and 35 ticks).
 
 - **Through the pub's wall in Stillschnee — fixed 2026-12-13, checked on the level's
   rebuilt collision, not yet walked in the game.** The user (Therion's party, T_Snow_S):

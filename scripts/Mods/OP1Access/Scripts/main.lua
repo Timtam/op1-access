@@ -11984,15 +11984,24 @@ local function nav_route_finish(goalnode)
                     return
                 end
                 if g and g.key and g.cat ~= "door" then
-                    local okd, door, dx, dy, dz = false, nil, nil, nil, nil
+                    local okd, door, how, dx, dy, dz = false, nil, nil, nil, nil, nil
                     if g.cat ~= "exit" then   -- an exit is its own way out, never "in a house"
-                        okd, door = pcall(M.house_door_for, g.x, g.y, g.z, R.px, R.py, R.pz, true, true, g.tin)
+                        okd, door, how = pcall(M.house_door_for, g.x, g.y, g.z, R.px, R.py, R.pz, true, true, g.tin)
                     end
                     if okd and door then dx, dy, dz = read_actor_pos(door) end
                     -- (parts: the level has passages, the list says "not directly reachable")
-                    NV.noroute[g.key] = { x = R.px, y = R.py, area = M.map_id(), door = dx and door or nil,
+                    local nr = { x = R.px, y = R.py, area = M.map_id(), door = dx and door or nil,
                         parts = NV.has_passages and NV.has_passages() }
+                    NV.noroute[g.key] = nr
                     if dx and math.sqrt((dx - R.px) ^ 2 + (dy - R.py) ^ 2) > NV.ATDOOR and NV.route_begin then
+                        -- A LEVEL OF SEVERAL PARTS: there the doorway plane alone is a weak guess.
+                        -- In Orlicks Anwesen (2026-12-14) the walk went 11573 to a guest room's
+                        -- door for a chest in another part. So the passages first, and that door
+                        -- only if they find no way (NV.via_step)
+                        if how == "plane" and nr.parts and NV.via_begin
+                            and NV.via_begin(R, { x = dx, y = dy, z = dz or R.pz }) then
+                            return
+                        end
                         NV.goal = { x = dx, y = dy, z = dz or R.pz, cat = "door", key = g.key }
                         speak(tr("Probably inside a building. Routing to its door"))
                         NV.route_begin("walk", dx, dy, dz or R.pz)
@@ -13651,15 +13660,18 @@ NV.pass_pair = function(exits, lv)
     end
     return out
 end
+-- NO COROUTINES HERE: in a coroutine's Lua thread every function of UE4SS fails -- print,
+-- every UObject call, so every trace: "The lua state ... has no instance inside
+-- lua_instances unordered map" (the first plan in the game, 2026-12-14, died at its first
+-- log line). So a plan and its searches are steppers that nav_tick moves on a slice a tick
+-- (NV.via_tick); NV.via_search and NV.via_bfs run them in one go, for the tools offline.
 -- One search of the plan: from spot s ({ x, y, z = the capsule's height (a floor + M.pfoot),
 -- cache }) to (gx, gy, gz), the whole area at once, then the half-shifted grids, as a walk
 -- tries (nav_route_step). Every search from a spot shares its traces (s.cache; any target
 -- from the same start can use them, NV.share_traces), the shifted grids theirs (s.shc), so a
 -- spot's part is traced once, however many passages are tried from it. legchk: the last
--- leg's check (NV.goal_leg_ok: a chest's). pause(): between slices (the game's coroutine
--- yields there, one slice a tick). deadline (os.clock): out of time.
--- -> true (found), false (not), nil (out of time); the last job
-NV.via_search = function(s, gx, gy, gz, legchk, pause, deadline)
+-- leg's check (NV.goal_leg_ok: a chest's). -> the search { R = its job, s }
+NV.via_search_begin = function(s, gx, gy, gz, legchk)
     local R = NV.route_job("via", gx, gy, gz, s.x, s.y, s.z)
     local c = s.cache
     if c then
@@ -13672,27 +13684,41 @@ NV.via_search = function(s, gx, gy, gz, legchk, pause, deadline)
     end
     R.legchk = legchk or false
     R = NV.route_widen(R, true) or R
+    return { R = R, s = s }
+end
+-- one slice of search S, until os.clock() reaches until_t -> nil (not done yet), true (found),
+-- false (no way)
+NV.via_search_step = function(S, until_t)
+    local R = S.R
+    local res, why = NV.route_slice(R, 8000, 30000, until_t)
+    if res == "found" then return true end
+    if res ~= "fail" then return nil end
+    -- (no cell with a clear last leg, but the search got near: reachable, as the walk goes
+    -- there -- nav_route_finish)
+    if R.legbest and R.legchk ~= "spot" then return true end
+    if why ~= "box" and why ~= "cap" then return false end
+    local W = NV.route_shift(R, why)
+    if not W then return false end
+    local s = S.s
+    s.shc = s.shc or {}
+    local sc = s.shc[W.shift_i]
+    if sc then
+        W.gcache, W.ecache, W.eside, W.gcache2, W.slcache = sc.g, sc.e, sc.s, sc.g2, sc.sl
+    else
+        W.slcache = {}
+        s.shc[W.shift_i] = { g = W.gcache, e = W.ecache, s = W.eside, g2 = W.gcache2, sl = W.slcache }
+    end
+    S.R = W
+    return nil
+end
+-- the whole search at once (offline; pause(): called between slices; deadline: os.clock)
+-- -> true / false / nil (out of time); the last job
+NV.via_search = function(s, gx, gy, gz, legchk, pause, deadline)
+    local S = NV.via_search_begin(s, gx, gy, gz, legchk)
     while true do
-        local res, why = NV.route_slice(R, 8000, 30000, os.clock() + 0.040)
-        if res == "found" then return true, R end
-        if res == "fail" then
-            -- (no cell with a clear last leg, but the search got near: reachable, as the walk
-            -- goes there -- nav_route_finish)
-            if R.legbest and R.legchk ~= "spot" then return true, R end
-            if why ~= "box" and why ~= "cap" then return false, R end
-            local W = NV.route_shift(R, why)
-            if not W then return false, R end
-            s.shc = s.shc or {}
-            local sc = s.shc[W.shift_i]
-            if sc then
-                W.gcache, W.ecache, W.eside, W.gcache2, W.slcache = sc.g, sc.e, sc.s, sc.g2, sc.sl
-            else
-                W.slcache = {}
-                s.shc[W.shift_i] = { g = W.gcache, e = W.ecache, s = W.eside, g2 = W.gcache2, sl = W.slcache }
-            end
-            R = W
-        end
-        if deadline and os.clock() > deadline then return nil, R end
+        local r = NV.via_search_step(S, os.clock() + 0.040)
+        if r ~= nil then return r, S.R end
+        if deadline and os.clock() > deadline then return nil, S.R end
         if pause then pause() end
     end
 end
@@ -13700,43 +13726,97 @@ end
 -- (start.notarget: the walk's own search there just failed) -- the target is searched,
 -- then every passage not taken yet; each one reached adds where it puts you as a spot
 -- (its partner, the way back, counts as taken). So the first plan found goes through the
--- fewest passages. tgt = { x, y, z, legchk }; search(s, x, y, z, legchk) -> true / false /
--- nil (out of time); maxn: the most passages in a row (NV.VIA_MAX).
--- -> the passages in walking order (an empty list: the target is reachable from the start),
--- or nil; how many searches; "time" when out of time
+-- fewest passages. tgt = { x, y, z, legchk }; maxn: the most passages in a row (NV.VIA_MAX).
+-- A stepper: NV.via_plan makes it, NV.via_next names the next search (s, x, y, z, legchk; nil
+-- when none is left), NV.via_got takes its result (true / false / nil = out of time). Done
+-- (P.done): P.path = the passages in walking order (an empty list: the target is reachable
+-- from the start) or nil, P.n = how many searches, P.why = "time" when out of time.
 NV.VIA_MAX = 4
-NV.via_bfs = function(start, tgt, passages, search, maxn)
-    maxn = maxn or NV.VIA_MAX
+NV.via_plan = function(start, tgt, passages, maxn)
     start.path = start.path or {}
-    local queue, qi, taken, n = { start }, 1, {}, 0
-    while queue[qi] do
-        local s = queue[qi]
-        qi = qi + 1
-        if not s.notarget then
-            n = n + 1
-            local ok = search(s, tgt.x, tgt.y, tgt.z, tgt.legchk)
-            if ok == nil then return nil, n, "time" end
-            if ok then return s.path, n end
+    return { queue = { start }, qi = 1, taken = {}, n = 0, tgt = tgt, ps = passages, maxn = maxn or NV.VIA_MAX }
+end
+NV.via_next = function(P)
+    while not P.done do
+        local s = P.cur
+        if not s then
+            s = P.queue[P.qi]
+            if not s then
+                P.done = true
+                return nil
+            end
+            P.qi, P.cur, P.pi = P.qi + 1, s, 0
+            if not s.notarget then
+                P.n, P.ask = P.n + 1, false   -- (false: the target)
+                return s, P.tgt.x, P.tgt.y, P.tgt.z, P.tgt.legchk
+            end
         end
-        if #s.path < maxn then
-            for _, P in ipairs(passages) do
-                if not taken[P.a] then
-                    n = n + 1
-                    local ok = search(s, P.x, P.y, P.z, false)
-                    if ok == nil then return nil, n, "time" end
-                    if ok then
-                        taken[P.a] = true
-                        if P.to then taken[P.to] = true end
-                        local path = {}
-                        for i, q in ipairs(s.path) do path[i] = q end
-                        path[#path + 1] = P
-                        queue[#queue + 1] = { x = P.arr.x, y = P.arr.y, z = P.arr.z, path = path }
-                    end
-                end
+        local Q = (#s.path < P.maxn) and P.ps[P.pi + 1] or nil
+        if not Q then
+            P.cur = nil
+        else
+            P.pi = P.pi + 1
+            if not P.taken[Q.a] then
+                P.n, P.ask = P.n + 1, Q
+                return s, Q.x, Q.y, Q.z, false
             end
         end
     end
-    return nil, n
+    return nil
+end
+NV.via_got = function(P, ok)
+    local Q, s = P.ask, P.cur
+    P.ask = nil
+    if ok == nil then
+        P.done, P.why = true, "time"
+        return
+    end
+    if not ok or Q == nil then return end
+    if Q == false then   -- the target, from s
+        P.done, P.path = true, s.path
+        return
+    end
+    P.taken[Q.a] = true
+    if Q.to then P.taken[Q.to] = true end
+    local path = {}
+    for i, q in ipairs(s.path) do path[i] = q end
+    path[#path + 1] = Q
+    P.queue[#P.queue + 1] = { x = Q.arr.x, y = Q.arr.y, z = Q.arr.z, path = path }
+end
+-- the plan in one go, with search(s, x, y, z, legchk) -> true / false / nil (out of time)
+-- -> P.path, P.n, P.why
+NV.via_bfs = function(start, tgt, passages, search, maxn)
+    local P = NV.via_plan(start, tgt, passages, maxn)
+    while true do
+        local s, x, y, z, lc = NV.via_next(P)
+        if not s then break end
+        NV.via_got(P, search(s, x, y, z, lc))
+        if P.done then break end
+    end
+    return P.path, P.n, P.why
+end
+-- One tick of the game's plan J ({ P = NV.via_plan(...), deadline = os.clock() limit }):
+-- the next search begun if none runs, one slice of it until until_t, its result handed on.
+-- J.on_search(S, ok), if given, hears each search's end. -> true once the plan is done
+NV.via_tick = function(J, until_t)
+    local P = J.P
+    if P.done then return true end
+    if not J.S then
+        local s, x, y, z, lc = NV.via_next(P)
+        if not s then return true end
+        J.S = NV.via_search_begin(s, x, y, z, lc)
+        J.S.gx, J.S.gy, J.S.gz = x, y, z
+    end
+    local r = NV.via_search_step(J.S, until_t)
+    if r == nil and J.deadline and os.clock() > J.deadline then
+        J.S = nil
+        NV.via_got(P, nil)
+    elseif r ~= nil then
+        if J.on_search then J.on_search(J.S, r) end
+        J.S = nil
+        NV.via_got(P, r)
+    end
+    return P.done == true
 end
 
 local function nav_route_step()
@@ -13951,8 +14031,9 @@ end
 
 -- THE WALK THROUGH THE PASSAGES. nav_route_finish calls NV.via_begin when a walk's search
 -- failed (after the house-door and "boxed in" cases), nav_walk_start when the target is
--- known to be unreachable from here: a coroutine runs NV.via_bfs, one search slice per tick
--- (NV.via_step, from nav_tick; Backspace cancels). A plan found is walked leg by leg: to the
+-- known to be unreachable from here: the plan (NV.via_plan) runs one search slice per tick
+-- (NV.via_step -> NV.via_tick, from nav_tick; Backspace cancels; never in a coroutine, see
+-- NV.via_search_begin). A plan found is walked leg by leg: to the
 -- first passage's goal as to an exit (cat "exit", goal.via), through it (the transition ends
 -- the walk: nav_drive / nav_walk_watch set NV.via.wait), then -- once the field is back and
 -- you stand where the passage puts you -- the next leg (NV.via_arrive); after the last
@@ -13963,7 +14044,9 @@ end
 -- at most NV.VIA_TRIES plans a walk. No plan is kept for later walks.
 NV.VIA_TIME, NV.VIA_TRIES = 60, 2
 NV.sel_n = 0
-NV.via_begin = function(R)
+-- door: a house door the failed walk would have gone to (only a doorway plane's guess), put
+-- off for the passages: their search finding no way goes there after all
+NV.via_begin = function(R, door)
     local g = NV.goal
     if not (g and g.key and g.x) or g.via or g.stepin or g.cat == "door" or g.cat == "spot" or g.cat == "through" then
         return false
@@ -13982,16 +14065,16 @@ NV.via_begin = function(R)
         start.cache = { g = c.g, e = c.e, s = c.s, g2 = c.g2, g3 = c.g3 }
     end
     local tgt = { x = g.x, y = g.y, z = g.z or pz, legchk = g.chest or (g.cat == "building" and "door") or nil }
-    local deadline = os.clock() + NV.VIA_TIME
-    local co = coroutine.create(function()
-        return NV.via_bfs(start, tgt, ps, function(s, x, y, z, lc)
-            return (NV.via_search(s, x, y, z, lc, coroutine.yield, deadline))
-        end)
-    end)
-    NV.via_job = { co = co, goal = g, t0 = os.clock(), said = os.clock(), lv = M.level_id(), tgt = nav_target(),
-        guide = NV.guide_req }
-    log(string.format("VIA search from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f), %d passages%s", px, py, pz, g.x, g.y,
-        tgt.z, #ps, start.cache and ", with the traces from here" or ""))
+    NV.via_job = { P = NV.via_plan(start, tgt, ps), deadline = os.clock() + NV.VIA_TIME, goal = g, t0 = os.clock(),
+        said = os.clock(), lv = M.level_id(), tgt = nav_target(), guide = NV.guide_req, door = door,
+        on_search = function(S, ok)
+            local R = S.R
+            log(string.format("VIA search from (%.0f,%.0f) to (%.0f,%.0f,%.0f): %s, %d cells, %d traces", S.s.x, S.s.y,
+                S.gx or 0, S.gy or 0, S.gz or 0, ok and "found" or "no way", R and R.pops or 0, R and R.traces or 0))
+        end }
+    log(string.format("VIA search from (%.0f,%.0f,%.0f) to (%.0f,%.0f,%.0f), %d passages%s%s", px, py, pz, g.x, g.y,
+        tgt.z, #ps, start.cache and ", with the traces from here" or "",
+        door and string.format(", the house door at (%.0f,%.0f) put off", door.x, door.y) or ""))
     speak(tr("Not directly reachable. Searching a way through the passages"))
     return true
 end
@@ -14004,15 +14087,15 @@ NV.via_step = function()   -- nav_tick
         log("VIA search dropped: another level")
         return
     end
-    local ok, path, n, why = coroutine.resume(J.co)
+    local ok, done = pcall(NV.via_tick, J, os.clock() + 0.040)
     if not ok then
         NV.via_job = nil
-        log("VIA ERR: " .. tostring(path))
+        log("VIA ERR: " .. tostring(done))
         speak(tr("Not reachable, no route found"))
         return
     end
     local now = os.clock()
-    if coroutine.status(J.co) ~= "dead" then
+    if not done then
         if now - J.said > 10 then
             J.said = now
             speak(tr("Still routing"))
@@ -14020,6 +14103,7 @@ NV.via_step = function()   -- nav_tick
         return
     end
     NV.via_job = nil
+    local path, n, why = J.P.path, J.P.n, J.P.why
     local g = J.goal
     local nr = g.key and NV.noroute[g.key]
     if path then
@@ -14033,17 +14117,27 @@ NV.via_step = function()   -- nav_tick
             NV.route_begin("walk", g.x, g.y, g.z)
             return
         end
-        if nr then nr.via = #path end
+        -- (and no house door: that was a wrong guess, nav_walk_start would go there first)
+        if nr then nr.via, nr.door = #path, nil end
         NV.via = { path = path, step = 1, goal = g, tgt = J.tgt, lv = J.lv, sel = NV.sel_n, t0 = now, guide = J.guide }
         NV.via_leg(trn("Through %d passage", "Through %d passages", #path, #path))
         return
     end
     log(string.format("VIA no plan in %.1f s, %d searches%s", now - J.t0, n or 0, why == "time" and ", out of time" or ""))
+    if nr and why ~= "time" then nr.via = false end
+    local d = J.door
+    if d then   -- (the house door put off for the passages: there after all)
+        log("VIA no plan: to the house door after all")
+        NV.goal = { x = d.x, y = d.y, z = d.z, cat = "door", key = g.key }
+        NV.guide_req = J.guide or nil
+        speak(tr("Probably inside a building. Routing to its door"))
+        NV.route_begin("walk", d.x, d.y, d.z)
+        return
+    end
     if why == "time" then
         speak(tr("No route found, search limit reached"))
         return
     end
-    if nr then nr.via = false end
     speak(tr("Not reachable, not through the passages either"))
 end
 -- the walk to the plan's current passage (say: said before the walk's first words)

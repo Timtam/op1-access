@@ -58,7 +58,8 @@ turns that section into the next version and uses it as the release notes.
   other. In the list such a target is “reachable through 2 passages” once the way is known,
   “not directly reachable” before. The passages are called “Passage” there and among the
   markers (“Passage to …” where the place behind has another name), no longer “to Orlicks
-  Anwesen, danger level 22” like the way out.
+  Anwesen, danger level 22” like the way out. Nor does the walker take such a chest for
+  one inside a building any more and walk to a guest room's door first.
 
 ### Menus
 
