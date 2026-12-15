@@ -11800,10 +11800,12 @@ local function nav_ground(R, ksl, p, bx, by, za, fromstart)
     -- sees steps channel 0 misses -- the Flammhuld inn's side stairs, NV.stepin_leg)
     local ok, hit, oh = line_blocked(ksl, p, wx, wy, za + 160, wx, wy, za - 240, R.groundch)
     local z = false
+    local inbeam = false   -- (the trace began inside something)
     if ok and hit then
         local dist
         pcall(function() if type(oh.Distance) == "number" then dist = oh.Distance end end)
         z = dist and (za + 160 - dist) or za
+        inbeam = dist ~= nil and dist < 1
         if R.groundch then
             if dist and dist < 1 then z = false else z = NV.stepin_floor(R, wx, wy, z) end
         end
@@ -11813,6 +11815,33 @@ local function nav_ground(R, ksl, p, bx, by, za, fromstart)
         local inside, u = NV.solid_at(R, ksl, p, wx, wy, z)
         used = used + u
         if inside then z = false; R.nroom = (R.nroom or 0) + 1 end
+    end
+    -- A FLOOR UNDER A BEAM (user 2026-12-15, Grab des Imperators: the purple chest "Nicht
+    -- erreichbar", from the entrance and from the far side alike, in the whole area). The
+    -- way down to it is a ramp that runs under a bridge; the bridge's beams hang from 205 to
+    -- 295, the ramp's floor is at -30 below them. Going down the ramp, the trace began 160
+    -- over the floor before -- inside a beam --, and a trace that begins inside something
+    -- hits at once: the "floor" at its start, in the beam, no room to stand. The ramp ended
+    -- at the bridge. Where that happens now, the floor is traced again from the knee (55
+    -- over): one under the beam, with room for the body, is walked onto (the knee-high lines
+    -- between the cells still have to be clear). Where the start's floor has room it stays
+    -- as before: steep steps whose next top is over the trace's start (Victorskuhl's, the
+    -- router-sim's regression check). A wall is inside at the knee too: one trace dearer.
+    -- (The level's collision rebuilt, scripts/router-sim: NOT reachable, found with this.)
+    if not z and inbeam then
+        used = used + 1
+        local ok2, hit2, oh2 = line_blocked(ksl, p, wx, wy, za + 55, wx, wy, za - 240, R.groundch)
+        local d2
+        if ok2 and hit2 then
+            pcall(function() if type(oh2.Distance) == "number" then d2 = oh2.Distance end end)
+        end
+        if d2 and d2 >= 1 then
+            local z2 = za + 55 - d2
+            if R.groundch then z2 = NV.stepin_floor(R, wx, wy, z2) end
+            local inside, u = NV.solid_at(R, ksl, p, wx, wy, z2)
+            used = used + u
+            if not inside then z = z2; R.nbeam = (R.nbeam or 0) + 1 end
+        end
     end
     -- AN INVISIBLE FLOOR OVER CHANNEL 0'S (user report 2026-11-24, the Mountain Pass to the
     -- Brigands' Den, F_Mount_1_1: "not reachable" since 0.1.0, walked fine before). The rope
@@ -11854,8 +11883,8 @@ local function nav_route_finish(goalnode)
     NV.route = nil
     if not R then return end
     if not goalnode then
-        log(string.format("ROUTE fail traces=%d pops=%d slides=%d people-blocked=%d no-room=%d capsule-floors=%d too-narrow=%d ledges=%d %.1fs",
-            R.traces, R.pops, R.slides or 0, R.ppl_hit or 0, R.nroom or 0, R.npawn or 0, R.ntight or 0, R.nledge or 0,
+        log(string.format("ROUTE fail traces=%d pops=%d slides=%d people-blocked=%d no-room=%d capsule-floors=%d under-beams=%d too-narrow=%d ledges=%d %.1fs",
+            R.traces, R.pops, R.slides or 0, R.ppl_hit or 0, R.nroom or 0, R.npawn or 0, R.nbeam or 0, R.ntight or 0, R.nledge or 0,
             os.clock() - R.started))
         -- another side of a person or a chest: the next side (NV.spot_failed) -- not the
         -- search without people (the person you want to talk to stands beside the spot,
@@ -12141,8 +12170,8 @@ local function nav_route_finish(goalnode)
     local ez = (door and R.mode == "walk") and (door.wz or door.z or R.oz) or R.oz   -- the walk's end
     if ez - R.pz < -250 then floorword = ", " .. tr("downstairs")
     elseif ez - R.pz > 250 then floorword = ", " .. tr("upstairs") end
-    log(string.format("ROUTE ok cells=%d wps=%d traces=%d slides=%d no-room=%d capsule-floors=%d too-narrow=%d ledges=%d %.1fs (%d ticks, %.1f ms/tick, %.3f ms/trace)",
-        #chain, #pts, R.traces, R.slides or 0, R.nroom or 0, R.npawn or 0, R.ntight or 0, R.nledge or 0, os.clock() - R.started,
+    log(string.format("ROUTE ok cells=%d wps=%d traces=%d slides=%d no-room=%d capsule-floors=%d under-beams=%d too-narrow=%d ledges=%d %.1fs (%d ticks, %.1f ms/tick, %.3f ms/trace)",
+        #chain, #pts, R.traces, R.slides or 0, R.nroom or 0, R.npawn or 0, R.nbeam or 0, R.ntight or 0, R.nledge or 0, os.clock() - R.started,
         R.ticks or 0, (R.cpu or 0) * 1000 / math.max(1, R.ticks or 0), (R.cpu or 0) * 1000 / math.max(1, R.traces)))
     if R.mode == "walk" then
         if door then speak(tr("A shut door on the way")) end
@@ -13177,7 +13206,19 @@ NV.rise_ok = function(R, ksl, p, best, ax, ay, bx, by, zb)
             if ok and hit then
                 local dist
                 pcall(function() if type(oh.Distance) == "number" then dist = oh.Distance end end)
-                if dist and dist >= 1 then z = top - dist end
+                if dist and dist >= 1 then
+                    z = top - dist
+                elseif dist then
+                    -- (it began inside a beam over the step: again from the knee, as
+                    -- nav_ground does for the cells, "A FLOOR UNDER A BEAM")
+                    R.traces = R.traces + 1
+                    local ok2, hit2, oh2 = line_blocked(ksl, p, sx, sy, hi + 55, sx, sy, lo - 120, NV_TRACE)
+                    local d2
+                    if ok2 and hit2 then
+                        pcall(function() if type(oh2.Distance) == "number" then d2 = oh2.Distance end end)
+                    end
+                    if d2 and d2 >= 1 then z = hi + 55 - d2 end
+                end
             end
             R.gcache3[gk] = z
         end

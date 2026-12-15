@@ -66,6 +66,17 @@ Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den ex
     (-2061,-3301) floor 101 -> (4600,2340) floor 2001: found pops=1653 ledges=126 ...
     (0.1.0's main.lua: NOT reachable pops=976 ledges=226 no-room=635 ...)
 
+Example, the Grab des Imperators (D_Snow_2_3, 2026-12-15, the purple chest not reachable):
+the search fails from the entrance, but finds the chest from the top of the ramp down to
+it, and the entrance finds that top -- so the break lies on the ramp. Splitting a failed
+search at a spot in between like this narrows it down; there it was the cells under a
+bridge's beams (`main.lua`, "A FLOOR UNDER A BEAM"):
+
+    route.lua ... D_Snow_2_3.lua -3150 -13801 top -2150 -11770 top      NOT reachable pops=797  (cadc019)
+    route.lua ... D_Snow_2_3.lua -600 -12950 301 -2150 -11770 top       found pops=48
+    route.lua ... D_Snow_2_3.lua -3150 -13801 top -600 -12950 301       found pops=113
+    route.lua ... D_Snow_2_3.lua -3150 -13801 top -2150 -11770 top      found pops=522 under-beams=4  (since)
+
 ## A way through the level's passages
 
 Some dungeons are one level cut into parts that only their own passages join: exits into
@@ -132,6 +143,8 @@ found a route, its points are known places to stand: the next searches start the
 end there half the time); before that, random spots on the highest floor, roofs too.
 `at=` gives a first known spot. The old main.lua: `git show <commit>:scripts/Mods/OP1Access/Scripts/main.lua`.
 For 2026-12-13's changes: 900 searches on three levels, none lost, every route as long.
+For 2026-12-15's (floors under beams): 1200 on five levels, none lost; the first version
+lost one in Victorskuhl (T_Forest_L_A), steep steps whose top lies over the trace's start.
 
 ## The radar's room at a spot
 

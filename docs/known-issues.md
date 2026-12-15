@@ -338,6 +338,28 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **Under the bridge in the Grab des Imperators — fixed 2026-12-15, checked on the
+  level's rebuilt collision, not yet walked in the game.** The user (D_Snow_2_3, Therion
+  in the party): the purple chest (TrsrBx_Snow_D23_01 at (-2150,-11770), floor -99) "Nicht
+  erreichbar", from the entrance and again from the boss's side, each time after the
+  whole area (`ROUTE fail traces=24400 pops=823 ... no-room=333`). The only way down to it
+  is a ramp (y -13100..-12800, from 301 at x -800 to -99 at x -1700) that runs under the
+  bridge of the corridor above; the bridge's beams hang from 205 to 295, the ramp's floor
+  is at -30 under them. A cell's floor is traced from 160 over the floor before, which
+  there lay inside a beam: a hit at once, the "floor" in the beam, no room -- the ramp
+  ended at the bridge. Rebuilt offline (`route.lua`): NOT reachable from the entrance,
+  pops 797; from the ramp's top the chest was found, and the entrance found the ramp's
+  top. Since then a cell whose trace began inside something and has no room there is
+  traced again from the knee (55 over the floor before), and taken with room for the body
+  (`under-beams=` in `ROUTE ok` / `ROUTE fail`); the ledge rule's probes the same. A start
+  floor with room stays as it was: steep steps whose next top lies over the trace's start
+  (Victorskuhl, T_Forest_L_A) need it -- a first version that always looked again lost
+  that route. Offline now: from the entrance found (pops 522, 4 cells under beams), from
+  the boss's side found (829). `compare.lua`: 1200 random searches on five levels, none
+  lost, the routes as long but one here, a little shorter. To check in the game: walk to
+  the purple chest from the entrance; the route goes down the ramp (`ROUTE ok ...
+  under-beams=` over 0).
+
 - **Through the pub's wall in Stillschnee — fixed 2026-12-13, checked on the level's
   rebuilt collision, not yet walked in the game.** The user (Therion's party, T_Snow_S):
   "Grüblerisches Mädchen" not reachable. The walk left the pub through its door, then the

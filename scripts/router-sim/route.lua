@@ -1,6 +1,6 @@
 -- The walker's router (cut from main.lua) on a level's real collision, without the game:
 -- one search from a start to a goal, as the walk would make it, with the ROUTE numbers
--- the game logs (pops, ledges, no-room, capsule-floors). See docs/router-sim.md.
+-- the game logs (pops, ledges, no-room, capsule-floors, under-beams). See docs/router-sim.md.
 --
 -- Usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [options]
 --   a floor is a number, "top" (the highest floor there) or "under<z>" (the first floor
@@ -87,9 +87,9 @@ assert(sz and tz, "no floor at the start or the goal")
 
 local c0 = os.clock()
 local res, node, R = Router.search(NV, sx, sy, sz, tx, ty, tz, WALLS)
-print(string.format("(%.0f,%.0f) floor %.0f -> (%.0f,%.0f) floor %.0f: %s pops=%d ledges=%d no-room=%d capsule-floors=%d traces=%d %.1fs",
+print(string.format("(%.0f,%.0f) floor %.0f -> (%.0f,%.0f) floor %.0f: %s pops=%d ledges=%d no-room=%d capsule-floors=%d under-beams=%d traces=%d %.1fs",
   sx, sy, sz, tx, ty, tz, res == "found" and "found" or "NOT reachable", R.pops or 0, R.nledge or 0, R.nroom or 0,
-  R.npawn or 0, W.ntraces, os.clock() - c0))
+  R.npawn or 0, R.nbeam or 0, W.ntraces, os.clock() - c0))
 if res == "found" and opt.path then
   local cells, pts = Router.cells(NV, R, node)
   print(string.format("cells from (%.0f,%.0f): %s", R.px, R.py, cells))

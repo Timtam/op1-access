@@ -69,6 +69,12 @@ turns that section into the next version and uses it as the release notes.
   and it goes once the fight is won. The same holds for the two other monsters the game
   starts this way: the one in Hauptmanns Fluch (“Scourge of the Seas”, with the Leviathan
   Egg) and the Direwolf in the Wald der Läuterung (“Scaredy Sheep”).
+- The walker goes down ramps that pass under a bridge. In the Grab des Imperators the way
+  to the purple chest leads down a ramp under the bridge you cross higher up. Under the
+  bridge's beams the walker looked for the ground from inside a beam, found no room to
+  stand and called the chest “Not reachable, no route found”, from the entrance and from
+  the far side alike. Now, where that happens, it looks again from knee height and walks
+  under the bridge.
 
 ### Menus
 

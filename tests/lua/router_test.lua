@@ -141,5 +141,49 @@ test("the walls learned at both jambs leave the doorway open", function()
     assert(NV.walls_cross(walls, -100, -100, 100, -100), "through the wall beside it")
 end)
 
+-- A RAMP UNDER A BRIDGE (user 2026-12-15, Grab des Imperators: the purple chest "Nicht
+-- erreichbar"). A ramp from a platform (300) down to a floor (-100), 300 wide with nothing
+-- beside it, and a beam across it; going down, a cell's floor was traced from inside the
+-- beam: "no room", the ramp ended there.
+local function ramp(beam_x0, beam_x1, beam_lo, beam_hi)
+    local k = 1 / math.sqrt(1.25)   -- the ramp's top: z = 300 + x / 2, x -800..0
+    return World.load({
+        box(3, 0, 600, -150, 150, 200, 300),                       -- the platform
+        { 3, -800, 0, -150, 150, -200, 300,
+            { -1, 0, 0, 800, 1, 0, 0, 0, 0, -1, 0, 150, 0, 1, 0, 150, 0, 0, -1, 200, -0.5 * k, 0, k, 300 * k } },
+        box(3, -1500, -800, -150, 150, -200, -100),                -- the floor below
+        box(3, beam_x0, beam_x1, -300, 300, beam_lo, beam_hi),     -- the beam across
+    })
+end
+
+test("a ramp down under a beam: the floor under it is found", function()
+    -- (the beam 190..290 over the ramp's -25..25: room for the body; the cell at x -640
+    -- is traced from 205, inside the beam)
+    local NV = Router.new(source, ramp(-650, -550, 190, 290))
+    local res, node, R = Router.search(NV, 400, 0, 300, -1200, 0, -100)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    local under = false
+    for _, q in ipairs(pts) do
+        if q.x >= -650 and q.x <= -550 and q.z < 100 then under = true end
+    end
+    assert(under, "not under the beam: " .. cells)
+    assert((R.nbeam or 0) > 0, "no floor found under a beam")
+end)
+
+test("a beam too low for the head over the ramp: still no way", function()
+    -- (its underside 110: the ramp's floor under it is -40..30, the head needs 150)
+    local NV = Router.new(source, ramp(-680, -540, 110, 290))
+    local res, _, R = Router.search(NV, 400, 0, 300, -1200, 0, -100)
+    assert(res ~= "found", "found a way under it: pops " .. tostring(R.pops))
+end)
+
+test("the ledge rule under a beam: the ramp's floor between two cells is a slope", function()
+    -- every probe of the step x -510 -> -640 begins inside the beam (from 45 + 160)
+    local NV = Router.new(source, ramp(-700, -450, 190, 290))
+    local R = { startk = -1, gcache3 = {}, traces = 0 }
+    assert(NV.rise_ok(R, nil, nil, { z = 45, k = 0 }, -510, 0, -640, 0, -20), "taken for a ledge")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
