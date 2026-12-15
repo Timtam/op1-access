@@ -60,6 +60,15 @@ turns that section into the next version and uses it as the release notes.
   markers (“Passage to …” where the place behind has another name), no longer “to Orlicks
   Anwesen, danger level 22” like the way out. Nor does the walker take such a chest for
   one inside a building any more and walk to a guest room's door first.
+- A side story's monster in a dungeon is a marker now, once you carry what the story asks
+  for. In the Raureif-Grotte the Jotunn of “The Slumbering Giant” comes only when you step
+  on its spot with the information “Where the Ice Giant Sleeps”, which Scrutinize on the
+  Muttering Codger in Stillschnee gives. Unlike an optional boss's zone, that spot was no
+  marker. Now the marker list has it (“boss fight, side story: The Slumbering Giant”)
+  while the information is in your bag, so the walker and the guide can take you there,
+  and it goes once the fight is won. The same holds for the two other monsters the game
+  starts this way: the one in Hauptmanns Fluch (“Scourge of the Seas”, with the Leviathan
+  Egg) and the Direwolf in the Wald der Läuterung (“Scaredy Sheep”).
 
 ### Menus
 

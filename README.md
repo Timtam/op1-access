@@ -303,7 +303,9 @@ game's gamepad options stays the game's.
   one is said when it comes up (“New marker: hidden item, right, 3872”). Where an
   optional boss waits, the spot that starts the fight is a marker too (“boss fight”),
   though the minimap shows none; so is the object in a job shrine and the like, which you
-  examine with Enter (“object to examine”).
+  examine with Enter (“object to examine”). A side story's monster that comes only when you
+  carry what the story asks for (the Jotunn in the Raureif-Grotte) is a marker once you
+  carry it (“boss fight, side story: The Slumbering Giant”).
 - **The walker** takes you to the target over a computed route: around walls and
   people, up and down narrow stairs, and through doors, which it opens itself. When
   someone blocks the only way it says who (“Guard is in the way”), and at a chest or a

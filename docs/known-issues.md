@@ -970,6 +970,22 @@ Open:
   stand next to the person, and how many side story bubbles a town has (each is a marker).
   The log says `MARKER bubbles of N people: 8x14 15x1 ...` (every person's bubble, when
   it changes), `MARKER story bubbles: ...` (the ones listed) and `e15x1` in `MARKER icons:`.
+- **Side story monsters behind an item: built from the game's code, not seen in the game
+  yet.** (User 2026-12-15, the Raureif-Grotte: "there should be a boss here, not marked by
+  a zone at the cave's end like the other optional bosses".) The Jotunn of "Der schlafende
+  Riese" starts at an event box whose EventType_A is 14 (eHAVE_ITEM): the game plays its
+  event only while the item in EventParam_A_1 is in the backpack (EventFunctionBP
+  IsItemDeliveryCheck), here the info "Wo der Frostriese schläft" (INFO_SNO_TLA_007, item
+  507) from Studieren on the Murmelnder Kauz in Stillschnee. The whole placement table has
+  three such boxes: also the sea monster in Hauptmanns Fluch ("Fluch der Meere",
+  Leviathansei) and the Schreckenswolf in the Wald der Läuterung ("Angstschafe", "Wo der
+  Schreckenswolf schleicht"). The mod lists such a box as "Bosskampf, Nebengeschichte:
+  <title>" while it finds the item in the save game's backpack (KSSaveGameBP_C
+  PlayerBackpack +0x158, ItemList of ItemID/Num), and no longer once the box's
+  SpawnEndFlag is set; checked in a unit test (event_box_test.lua) and against the
+  user's save, where item 507 is in the backpack. Not yet seen in the game: the backpack
+  read, the marker, the walk into the box. The log says `MARKER item event SS_SN1_0002A1
+  needs INFO_SNO_TLA_007 x1 (item 507): have 1, listed (Der schlafende Riese)`.
 - **Purple chests: named, but none heard yet.** Since 73ca347 a chest whose mesh wears
   the thief material says "purple" ("violett"); ObjectType 1 is the wood chest, 2 the
   plain one, 3 was seen only where purple chests are (Felsfall, the path to the

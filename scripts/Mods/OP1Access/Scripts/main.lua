@@ -18048,14 +18048,91 @@ end
 -- statues SS_EX4_0137*, SC_SL_* and story spots, those with an icon pinned already).
 -- They join the markers as "object to examine"; the walk ends close by (170, like a chest)
 -- and Enter does the rest.
+-- SIDE STORY FIGHTS (user 2026-12-15, the Raureif-Grotte: "there should be a boss here,
+-- not marked by a zone at the cave's end like the other optional bosses"). Three event
+-- boxes in the whole placement table start their event only while an item is in the
+-- backpack: EventType_A 14 (ENPCEVENT_TYPE eHAVE_ITEM; EventFunctionBP's IsEventClear ->
+-- IsItemDeliveryCheck: FindItemFromBackpack(EventParam_A_1) >= EventParam_A_2), walked
+-- into like a boss box (EventTriggerBP plays every type but 1 at once). Each is a side
+-- story's monster: the Jotunn ("Der schlafende Riese", BOX_DSnow_12_S_000A; the info "Wo
+-- der Frostriese schläft", from Studieren on the Murmelnder Kauz in Stillschnee), the
+-- sea monster in Hauptmanns Fluch ("Fluch der Meere", BOX_DSea23_000A; the
+-- Leviathansei), the Schreckenswolf ("Angstschafe", BOX_SS_PL3_007600; the info "Wo der
+-- Schreckenswolf schleicht"). Listed as a boss fight with the side story's title
+-- (SMR_<SS_xxx_nnnn>00_TITLE) while the item is in the backpack; gone once the box's
+-- SpawnEndFlag is set (M.boss_beaten: these boxes have no EventEndFlag_A). Without the
+-- item the game starts nothing there: not listed, only logged. The backpack:
+-- KSSaveGameBP_C.PlayerBackpack @0x158, its ItemList TArray @+8 of { ItemID i32, Num i32 }
+-- (object dump); an item label's ItemID is in its row of /Game/Item/Database/ItemDB
+-- (ItemData.ItemID @0; INFO_SNO_TLA_007 = 507).
 M.EVT_PLACE, M.EVT_TYPE_A, M.EVT_END_A, M.EVT_BOSS, M.EVT_EXAMINE = 0x3A0, 0xCC, 0xD4, 6, 1
+M.EVT_HAVE_ITEM, M.EVT_SPAWN_END, M.EVT_PARAM_A1, M.EVT_PARAM_A2, M.EVT_LABEL_A = 14, 0x3C, 0xD8, 0xE0, 0x128
+M.BACKPACK_LIST, M.ITEM_ID = 0x158 + 8, 0
 M.boss_beaten = function(a)
     local en = shim.Peek(a + M.EVT_PLACE + M.EVT_END_A, "i32")
+    if type(en) ~= "number" or en <= 0 then en = shim.Peek(a + M.EVT_PLACE + M.EVT_SPAWN_END, "i32") end
     if type(en) ~= "number" or en <= 0 then return false end
     local sg = M.save_game()
     if not sg then return false end
     local ok, v = pcall(function() return sg:GetBitFlag(en) end)
     return ok and v == true
+end
+-- how many of an item (its ItemDB label as an FName) the backpack holds, and its ItemID;
+-- nil when that can't be read
+M.backpack_count = function(c, n)
+    if not (shim and shim.Peek and shim.DtFind and c and c > 0) then return nil end
+    local dt = M.dt_addr("/Game/Item/Database/ItemDB")
+    local row = dt and shim.DtFind(dt, c, n or 0)
+    if not row or row == 0 then return nil end
+    local id = shim.Peek(row + M.ITEM_ID, "i32")
+    local sg, sa = M.save_game(), 0
+    if sg then pcall(function() sa = sg:GetAddress() end) end
+    if type(id) ~= "number" or id <= 0 or not sa or sa == 0 then return nil end
+    local data, cnt = shim.Peek(sa + M.BACKPACK_LIST, "ptr"), shim.Peek(sa + M.BACKPACK_LIST + 8, "i32")
+    if type(data) ~= "number" or data == 0 or type(cnt) ~= "number" or cnt < 0 or cnt > 20000 then return nil end
+    local have = 0
+    for i = 0, cnt - 1 do
+        if shim.Peek(data + i * 8, "i32") == id then
+            local k = shim.Peek(data + i * 8 + 4, "i32")
+            if type(k) == "number" and k > 0 then have = have + k end
+        end
+    end
+    return have, id
+end
+-- a side story's title from one of its event labels ("SS_SN1_0002A1", "SS_PL3_007603" ->
+-- SMR_SS_SN1_000200_TITLE "Der schlafende Riese"), or nil; each looked up once
+M.side_story_title = function(label)
+    local base = type(label) == "string" and label:match("^(SS_%w+_%d%d%d%d)")
+    if not base then return nil end
+    M.ss_titles = M.ss_titles or {}
+    local t = M.ss_titles[base]
+    if t == nil then
+        t = M.gt_label("SMR_" .. base .. "00_TITLE") or false
+        M.ss_titles[base] = t
+    end
+    return t or nil
+end
+-- an item-gated event box's marker label, or nil (beaten, or the item isn't in the
+-- backpack); its state logged when it changes
+M.item_event_label = function(a)
+    if not (shim and shim.PeekFName) or M.boss_beaten(a) then return nil end
+    local P = a + M.EVT_PLACE
+    local c, n = shim.PeekFName(P + M.EVT_PARAM_A1)
+    local need = tonumber(M.fname_str(shim.PeekFName(P + M.EVT_PARAM_A2))) or 1
+    local have, id = M.backpack_count(c, n)
+    local ev = M.fname_str(shim.PeekFName(P + M.EVT_LABEL_A))
+    local title = M.side_story_title(ev)
+    local ok = type(have) == "number" and have >= need
+    local sig = string.format("%s needs %s x%d (item %s): %s", ev, M.fname_str(c, n), need, tostring(id),
+        have and ("have " .. have) or "backpack not read")
+    M.item_evt_sig = M.item_evt_sig or {}
+    if M.item_evt_sig[a] ~= sig then
+        M.item_evt_sig[a] = sig
+        log("MARKER item event " .. sig .. (ok and ", listed" or ", not listed")
+            .. (title and (" (" .. title .. ")") or ""))
+    end
+    if not ok then return nil end
+    return title and trf("boss fight, side story: %s", title) or tr("boss fight")
 end
 M.event_markers = function(out)
     if not (shim and shim.Peek) then return out end
@@ -18072,6 +18149,9 @@ M.event_markers = function(out)
             label, walkcat = tr("boss fight"), "event"
         elseif et == M.EVT_EXAMINE then
             label = tr("object to examine")
+        elseif et == M.EVT_HAVE_ITEM then
+            label = M.item_event_label(a)
+            if label then walkcat = "event" end
         end
         if label then
             local x, y, z = read_actor_pos(o)
