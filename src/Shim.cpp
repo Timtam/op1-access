@@ -31,6 +31,7 @@
 #include <string>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -938,9 +939,22 @@ int l_audio_set_source_path(lua_State* L) {
                      (float)arg_num(L, 5), (float)arg_num(L, 6), (float)arg_num(L, 7));
     return 0;
 }
+// AudioLoadCue(cueType, path[, lufs]) -> ok, seconds, fileSeconds, lufs, gainDb: a category's
+// cue file, the silence after its sound cut off; with lufs (the objects' cues) leveled to
+// that loudness, without (the one-shots) to a peak of 0.9. The rest says what was done: the
+// cue's length and the file's, the sound's loudness in the file, the gain (CueLevel.h).
 int l_audio_load_cue(lua_State* L) {
-    lua_pushboolean(L, SA_LoadCue((int)arg_int(L, 1), arg_str(L, 2)));
-    return 1;
+    const float target = lua_type(L, 3) == LUA_TNUMBER ? (float)lua_tonumber(L, 3)
+                                                       : std::numeric_limits<float>::quiet_NaN();
+    SA_CueInfo info{};
+    const int ok = SA_LoadCue((int)arg_int(L, 1), arg_str(L, 2), target, &info);
+    lua_pushboolean(L, ok);
+    if (!ok) return 1;
+    lua_pushnumber(L, info.seconds);
+    lua_pushnumber(L, info.fileSeconds);
+    lua_pushnumber(L, info.lufs);
+    lua_pushnumber(L, info.gainDb);
+    return 5;
 }
 int l_audio_play_cue(lua_State* L) {
     SA_PlayCue((int)arg_int(L, 1));

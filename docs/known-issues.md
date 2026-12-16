@@ -807,6 +807,24 @@ Open:
 
 ## Navigation
 
+- **The radar's sounds leveled by loudness, their silence cut: measured, not heard yet
+  (2026-12-16).** (User: "can it be that the passages' sounds aren't heard as far as the
+  chests'?") The shim scaled every cue file to the same peak; as the shim decodes them
+  (miniaudio, 44.1 to 48 kHz), the passage's short hit then sounded 4.2 dB under the chest's
+  longer sound, the shop 4.3, the building 6.5, people 10.8 (BS.1770 momentary loudness, the
+  loudest 400 ms) -- at 9 dB per doubling a passage faded out at ~70 % of a chest's distance.
+  And the files end in up to a second of silence (exit.flac 0.53 s of sound in 1.53 s, npc
+  0.19 in 1.21); a cue never starts again before its end, so passages, buildings and shops
+  pinged every ~1.6 s at any distance (the law's slowest is 1.5 s), chests and people sped
+  up only from 13 and 19 m in. Now (src/CueLevel.h, tested in reverb_test.cpp) the silence
+  goes at 60 dB under the peak and the objects' cues are leveled by loudness to main.lua's
+  CUE_LUFS: chest, exit, building, shop at the chest's level from before (-16.4 LUFS),
+  people at theirs (-27.2). The pings now follow the distance down to 8.4 m (chest, fastest
+  0.78 s), 5.9 (building, 0.64), 5.0 (passage, 0.58), 3.6 (shop, 0.48), 1.2 (person,
+  0.24). To hear: whether passages now carry as far as chests; whether people's faster
+  pings near you are too busy in a town; whether people should come up to the places'
+  level too (the user's call: one number in CUE_LUFS). Each file's `CUE` log line says its
+  lengths, loudness and gain.
 - **People on the radar: those you can talk to or use a path action on. Not heard yet.**
   The rule "talkable iff the text label's dialogue ID is non-zero" left out the village
   chiefs (CN_NP_MOS_000000_0000), barkeeps and dungeon merchants and every side-story

@@ -92,11 +92,20 @@ void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float ga
 // ~100 ms. Its reverb send stays. Open again when the source is switched off.
 void SA_SetOcclusion(int id, float gain, float cutoffHz);
 
-// Load a custom cue sound for a category (cueType 0..8) from a file. Format is
+// Load a custom cue sound for a category (cueType 0..9) from a file. Format is
 // auto-detected: WAV, FLAC, or MP3 (FLAC/MP3 keep files small). Decoded to mono at
-// the engine rate and played per ping in place of the generated tone. Returns 1 on
-// success, 0 if the file is missing or cannot be decoded.
-int  SA_LoadCue(int cueType, const char* path);
+// the engine rate and played per ping in place of the generated tone. The silence after
+// the sound is cut off; with targetLufs (a number) the cue is leveled to that loudness
+// (its loudest 400 ms, K-weighted), with NaN to a peak of 0.9 (CueLevel.h). Returns 1 on
+// success, 0 if the file is missing or cannot be decoded; info (may be null) says what
+// was done.
+typedef struct SA_CueInfo {
+    float seconds;      // the cue's length now (the sound)
+    float fileSeconds;  // the file's length
+    float lufs;         // the sound's loudness as in the file (its loudest 400 ms)
+    float gainDb;       // the gain it got
+} SA_CueInfo;
+int  SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info);
 
 // Play a cue once (non-looping, 2D / centred), e.g. a wall-bump. If that cueType has
 // no loaded buffer, a generated fallback is played instead (6 bump: thud, 7 door:

@@ -75,6 +75,17 @@ turns that section into the next version and uses it as the release notes.
   stand and called the chest “Not reachable, no route found”, from the entrance and from
   the far side alike. Now, where that happens, it looks again from knee height and walks
   under the bridge.
+- Passages, exits, buildings and shops are heard as far away as chests. The mod brought
+  every radar sound to the same peak level, and the passages' short sound then came out
+  about 4 dB quieter than the chests' longer one (shops 4 dB, buildings 6.5 dB): it faded
+  out at about two thirds of a chest's distance. Now the mod levels the sounds by how loud
+  they sound. People stay as loud as before.
+- The radar's sounds ping faster as you come closer, as they were meant to. The sound
+  files end in up to a second of silence, and the radar never repeats a sound before it
+  has ended: passages, buildings and shops pinged once every 1.6 seconds however near they
+  were, and chests and people got no faster from 13 and 19 m in. The silence is cut off
+  now, so the pings keep getting faster until a chest is 8 m away, a building 6 m, a
+  passage 5 m, a shop 3.5 m and a person 1 m.
 
 ### Menus
 

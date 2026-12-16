@@ -8050,6 +8050,17 @@ local ASSET_DIR = M.mod_dir_abs() .. "Assets\\"   -- (Mods\OP1Access\ or ue4ss\M
 local CUE_FILE  = { [0] = "chest", [1] = "exit", [2] = "npc", [3] = "building", [4] = "shop", [5] = "wall", [6] = "bump", [7] = "door",
                     [8] = "pathaction", [9] = "talk" }
 local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep files small
+-- THE OBJECTS' LEVELS (2026-12-16, user: "can it be that the passages' sounds aren't heard
+-- as far as the chests'?"). They were: the shim scaled every cue to the same PEAK, and with
+-- it the passage's short hit sounded 4.2 dB under the chest's longer sound (shop 4.3,
+-- building 6.5) -- at 9 dB per doubling heard ~30 % less far. Now the objects' cues are
+-- leveled by their LOUDNESS (LUFS: the loudest 400 ms, K-weighted; src/CueLevel.h): the
+-- places all at the chest's level from before, people at theirs from before, ~11 dB under
+-- the places (many in a town; whether they should come up too is the user's call). The
+-- one-shots (bump, door, ...) keep a peak of 0.9. The shim also cuts the files' silence
+-- after the sound (up to a second): a cue never starts again before its end, so it held
+-- passages, buildings and shops at one ping in ~1.6 s whatever the distance.
+local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4 }
 local cues_loaded = false
 local function load_cues()
     if cues_loaded then return end
@@ -8057,9 +8068,19 @@ local function load_cues()
     cues_loaded = true   -- once per session; changed files need a game restart
     for ct = 0, 9 do
         for _, ext in ipairs(CUE_EXTS) do
-            local ok = false
-            pcall(function() ok = shim.AudioLoadCue(ct, ASSET_DIR .. CUE_FILE[ct] .. "." .. ext) end)
-            if ok then log("CUE " .. CUE_FILE[ct] .. " <- " .. ext); break end
+            local ok, sec, filesec, lufs, gdb = false, nil, nil, nil, nil
+            pcall(function()
+                ok, sec, filesec, lufs, gdb = shim.AudioLoadCue(ct, ASSET_DIR .. CUE_FILE[ct] .. "." .. ext, CUE_LUFS[ct])
+            end)
+            if ok then
+                if type(sec) == "number" and type(filesec) == "number" and type(lufs) == "number" and type(gdb) == "number" then
+                    log(string.format("CUE %s <- %s: %.2f s of %.2f, %.1f LUFS %+.1f dB%s", CUE_FILE[ct], ext, sec, filesec,
+                        lufs, gdb, CUE_LUFS[ct] and string.format(" (to %.1f)", CUE_LUFS[ct]) or " (peak)"))
+                else
+                    log("CUE " .. CUE_FILE[ct] .. " <- " .. ext)
+                end
+                break
+            end
         end
     end
 end

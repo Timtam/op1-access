@@ -41,6 +41,7 @@ extern "C" {
 #include "SpatialAudio.h"
 #include "Reverb.h"
 #include "RadarLaw.h"
+#include "CueLevel.h"
 
 namespace {
 
@@ -119,6 +120,7 @@ std::mutex g_mtx;
 constexpr int NUM_CUES = 10;                // cue types 0..9 (chest/exit/npc/building/shop/wall/bump/door/pathaction/talk)
 float* g_cueBuf[NUM_CUES] = { nullptr };    // decoded mono @ SR samples per category (null = generated tone)
 int    g_cueLen[NUM_CUES] = { 0 };
+constexpr float CUE_MAX_PEAK = 2.0f;           // a cue leveled by its loudness peaks at most here (SA_LoadCue)
 
 // one-shot (non-looping, 2D) cue, e.g. the wall-bump. -1 = nothing playing.
 constexpr int THUD_LEN  = (int)(0.15 * SR);  // generated fallback thud length (bump)
@@ -1337,7 +1339,9 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     g_src[id].x = x; g_src[id].y = y; g_src[id].z = z;
 }
 
-int SA_LoadCue(int cueType, const char* path) {
+int SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info) {
+    static_assert(SR == cue::RATE, "CueLevel.h's K-weighting is for the shim's rate");
+    if (info) *info = SA_CueInfo{ 0.0f, 0.0f, -200.0f, 0.0f };
     if (cueType < 0 || cueType >= NUM_CUES || !path) return 0;
     // miniaudio decodes WAV / FLAC / MP3 (built-in) -> mono f32 at our sample rate.
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 1, SR);
@@ -1355,10 +1359,33 @@ int SA_LoadCue(int cueType, const char* path) {
     }
     ma_decoder_uninit(&dec);
     if (samples.empty()) return 0;
-    // peak-normalize so cue files of any export loudness play at a consistent level
+    const size_t fileLen = samples.size();
+    // THE SILENCE AFTER THE SOUND goes (2026-12-16, CueLevel.h): a cue never starts again
+    // before its end, and the files' second of silence held passages, buildings and shops
+    // at their slowest ping whatever the distance. 60 dB under the peak is no sound any more.
+    const size_t len = cue::sound_end(samples.data(), fileLen, -60.0f, (size_t)(0.02 * SR));
+    samples.resize(len);
+    cue::fade_out(samples.data(), len, (size_t)(0.002 * SR));
     float peak = 0.0f;
     for (size_t k = 0; k < samples.size(); ++k) { float a = std::fabs(samples[k]); if (a > peak) peak = a; }
-    if (peak > 1e-4f) { float sc = 0.9f / peak; for (size_t k = 0; k < samples.size(); ++k) samples[k] *= sc; }
+    const double lufs = cue::max_momentary(samples.data(), len);
+    float sc = 1.0f;
+    if (targetLufs == targetLufs) {
+        // THE OBJECTS BY THEIR LOUDNESS (2026-12-16, CueLevel.h): with the same peak the
+        // passage's short hit sounded 4.2 dB under the chest's longer sound and was heard
+        // ~30 % less far; main.lua gives each category its level. Peaks up to CUE_MAX_PEAK
+        // (the output's soft limit takes a near one's few overs: 1.3 ms the building's at 1.1 m).
+        sc = cue::level_gain(lufs, peak, targetLufs, CUE_MAX_PEAK);
+    } else if (peak > 1e-4f) {
+        sc = 0.9f / peak;   // the one-shots (bump, door, ...): a peak of 0.9, as always
+    }
+    for (size_t k = 0; k < samples.size(); ++k) samples[k] *= sc;
+    if (info) {
+        info->seconds = (float)len / (float)SR;
+        info->fileSeconds = (float)fileLen / (float)SR;
+        info->lufs = (float)lufs;
+        info->gainDb = sc > 0.0f ? 20.0f * std::log10(sc) : 0.0f;
+    }
     float* buf = new float[samples.size()];
     std::memcpy(buf, samples.data(), samples.size() * sizeof(float));
     {

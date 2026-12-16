@@ -227,7 +227,8 @@ game's gamepad options stays the game's.
   from where the thing is (Steam Audio, 3D), within 25 m. Every time the distance halves,
   a sound gets 9 dB louder and repeats 1.5 times faster: a step toward something near
   changes it much, a step toward something far away little, and far things are quiet.
-  Something right beside you sounds right beside you: on your own floor a thing's height
+  Chests, exits, buildings and shops are equally loud at the same distance; people are
+  quieter, as a town has many of them. Something right beside you sounds right beside you: on your own floor a thing's height
   doesn't count (another floor still comes from above or below), the last metre makes it
   louder still, and its echoes are weaker than a far thing's, as in a real room. An
   opened chest is silent. A

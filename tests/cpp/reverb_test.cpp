@@ -2,13 +2,15 @@
 // scripts/build-shim.cmd): the decay times the network reaches, per band too, that it
 // stays stable (also while its decay and pre-delay change), its level against the fixed
 // reverb the radar had before 2026-11-29 (REV_CAL in SpatialAudio.cpp comes from here),
-// and the early echoes (EchoTap).
+// and the early echoes (EchoTap). And src/RadarLaw.h (the distance law) and src/CueLevel.h
+// (how a cue file is made ready: its silence cut, its loudness).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 #include "../../src/Reverb.h"
 #include "../../src/RadarLaw.h"
+#include "../../src/CueLevel.h"
 
 static const float SR = 48000.0f;
 static int g_fail = 0;
@@ -367,6 +369,76 @@ int main() {
         double tail = 0.0;
         for (int n = 0; n < 4800; ++n) tail += std::fabs(fl.tick(0.0f, 600.0f, 0.95f, 0.3f));
         check(tail < 1e-3, "  and it dies away", tail, 0.0, 1e-3);
+    }
+
+    // THE CUES (CueLevel.h, 2026-12-16): their loudness as BS.1770 reads it, the silence after
+    // the sound cut off, the gain to a category's level
+    {
+        const int R = cue::RATE;
+        const double PI2 = 2.0 * 3.14159265358979;
+        auto sine = [&](double hz, double amp, int len) {
+            std::vector<float> s(len);
+            for (int n = 0; n < len; ++n) s[n] = (float)(amp * std::sin(PI2 * hz * n / R));
+            return s;
+        };
+        const std::vector<float> s1k = sine(1000.0, 1.0, R);
+        const double l1k = cue::max_momentary(s1k.data(), s1k.size());
+        check(std::fabs(l1k + 3.01) < 0.05, "cue loudness: a full-scale 1 kHz sine reads -3.01 LUFS", l1k, -3.06, -2.96);
+        const std::vector<float> h1k = sine(1000.0, 0.5, R);
+        const double lh = cue::max_momentary(h1k.data(), h1k.size());
+        check(std::fabs(lh - (l1k - 6.02)) < 0.05, "  half the amplitude: 6 dB less", lh, l1k - 6.07, l1k - 5.97);
+        const std::vector<float> s10k = sine(10000.0, 1.0, R);
+        const double l10k = cue::max_momentary(s10k.data(), s10k.size());
+        check(l10k - l1k > 3.1 && l10k - l1k < 3.6, "  10 kHz: 3.3 dB louder (the shelf: +4 up high, +0.7 at 1 kHz)", l10k - l1k, 3.1, 3.6);
+        const std::vector<float> s40 = sine(40.0, 1.0, R);
+        const double l40 = cue::max_momentary(s40.data(), s40.size());
+        check(l1k - l40 > 1.5, "  40 Hz: quieter (the ear's high-pass)", l1k - l40, 1.5, 99.0);
+        // a 100 ms burst in silence: a quarter of the 400 ms window's energy, 6 dB under
+        std::vector<float> burst = sine(1000.0, 1.0, R / 10);
+        burst.resize(R, 0.0f);
+        const double lb = cue::max_momentary(burst.data(), burst.size());
+        check(std::fabs(lb - (l1k - 6.02)) < 0.15, "  a 100 ms burst: 6 dB under the steady tone", lb, l1k - 6.17, l1k - 5.87);
+        // and as short at the very end: the window runs on into the silence after it
+        const std::vector<float> shortcue = sine(1000.0, 1.0, R / 10);
+        const double ls = cue::max_momentary(shortcue.data(), shortcue.size());
+        check(std::fabs(ls - lb) < 0.05, "  a 100 ms cue with nothing after it reads the same", ls, lb - 0.05, lb + 0.05);
+        const std::vector<float> quiet(R, 0.0f);
+        check(cue::max_momentary(quiet.data(), quiet.size()) == -200.0, "  silence: -200", cue::max_momentary(quiet.data(), quiet.size()), -200.0, -200.0);
+
+        // the silence after the sound: 0.5 s of tone, then a second of nothing
+        std::vector<float> tail = sine(440.0, 0.8, R / 2);
+        tail.resize(R / 2 + R, 0.0f);
+        const size_t e = cue::sound_end(tail.data(), tail.size(), -60.0f, R / 50);
+        check(e <= (size_t)(R / 2) && e > (size_t)(R / 2 - 120), "sound end: the tone's end, the silence after it gone", (double)e, R / 2 - 120, R / 2);
+        // a fading tail stays down to 60 dB under the peak
+        std::vector<float> fade(R);
+        for (int n = 0; n < R; ++n) fade[n] = (float)(std::sin(PI2 * 440.0 * n / R) * std::pow(10.0, -80.0 * n / R / 20.0));
+        const double te = (double)cue::sound_end(fade.data(), fade.size(), -60.0f, 0) / R;
+        check(std::fabs(te - 0.75) < 0.01, "  a tail fading 80 dB a second: kept to -60 dB, 0.75 s", te, 0.74, 0.76);
+        std::vector<float> click(R, 0.0f);
+        click[10] = 0.9f;
+        check(cue::sound_end(click.data(), click.size(), -60.0f, R / 50) == (size_t)(R / 50), "  a click: at least the shortest cue",
+              (double)cue::sound_end(click.data(), click.size(), -60.0f, R / 50), R / 50, R / 50);
+        check(cue::sound_end(quiet.data(), quiet.size(), -60.0f, R / 50) == quiet.size(), "  silence: left as it is",
+              (double)cue::sound_end(quiet.data(), quiet.size(), -60.0f, R / 50), quiet.size(), quiet.size());
+        std::vector<float> ones(100, 1.0f);
+        cue::fade_out(ones.data(), ones.size(), 10);
+        check(ones[99] == 0.0f && ones[89] == 1.0f && std::fabs(ones[94] - 0.5f) < 1e-6, "  the cut fades out", ones[94], 0.5, 0.5);
+
+        // the gain to a level
+        const float g = cue::level_gain(-20.6, 0.9f, -16.4, 2.0f);
+        check(std::fabs(20.0 * std::log10(g) - 4.2) < 0.01, "level: -20.6 LUFS to -16.4 is +4.2 dB", 20.0 * std::log10(g), 4.19, 4.21);
+        const float gc = cue::level_gain(-40.0, 0.9f, -16.4, 2.0f);
+        check(std::fabs(gc * 0.9f - 2.0f) < 1e-5, "  a peak past 2 is held at 2", gc * 0.9f, 2.0, 2.0);
+        check(cue::level_gain(-200.0, 0.0f, -16.4, 2.0f) == 1.0f, "  silence: unchanged", cue::level_gain(-200.0, 0.0f, -16.4, 2.0f), 1.0, 1.0);
+        // and the leveled tone reads the target
+        std::vector<float> lv = sine(1000.0, 0.05, R);
+        float pk = 0.0f;
+        for (float v : lv) pk = std::max(pk, std::fabs(v));
+        const float gl = cue::level_gain(cue::max_momentary(lv.data(), lv.size()), pk, -16.4, 2.0f);
+        for (float& v : lv) v *= gl;
+        const double ll = cue::max_momentary(lv.data(), lv.size());
+        check(std::fabs(ll + 16.4) < 0.01, "  a tone leveled to -16.4 reads -16.4", ll, -16.41, -16.39);
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

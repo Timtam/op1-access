@@ -31,5 +31,11 @@ Example: `chest.flac`, `npc.mp3`, `wall.wav`.
   fine too — a cue never repeats faster than it can fully play, so it won't clip; up close
   its repeats just sit back-to-back and distance shows through volume + reverb.
 - Make categories sound DISTINCT (different timbre/pitch) so they're easy to tell apart.
-- Mono or stereo both work (downmixed to mono, then spatialized). Normalize the level.
+- Mono or stereo both work (downmixed to mono, then spatialized).
+- The level is up to the mod: it brings every object sound to the same loudness (chests,
+  exits, buildings and shops alike, people about 11 dB under them), measured over the
+  loudest 400 ms the way loudness meters do (EBU R128 momentary loudness), so a short sound
+  plays as loud as a long one. The other sounds (wall, bump, door, ...) get the same peak.
+- Silence at the end of a file is cut off (everything 60 dB under its peak), so it doesn't
+  slow the pings down: a sound never repeats before it has ended.
 - Files are loaded once at startup. After adding or changing files, restart the game.
