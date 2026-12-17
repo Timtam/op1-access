@@ -810,6 +810,21 @@ Open:
 
 ## Navigation
 
+- **Exits at another level than their arrival point: offline only (2026-12-17).** In
+  Steingrad (T_Mount_L_A) "Steingrad-Höhen" was "Nicht erreichbar" (user). The exit's box
+  stands across a bridge's deck (900) at the top of a long ramp; its SpawnPoint lies 1650
+  down the ramp at 360, and "the spawn's level first" (NV.exit_pick) took a ledge under the
+  bridge's edge at 489 as the goal. The town's other exit, to the pass, had a wall's top
+  (-241) beside its street (-499). Since then a goal floor must put a body in the box (feet
+  not over its top, NV.EXIT_BODY over its bottom), and the spawn's level counts only where
+  the floor under the spawn would do that too. On the level's collision (router-sim, a
+  scratch harness over the exits of 6 rebuilt levels): both Steingrad exits found from
+  their spawns and from where the user stood; in T_Forest_L_A the exit to F_Forest_2_2
+  moved from a post's top (500, at the box's top) into the street under it (315), and the
+  other 17 stayed the same. Of the 416 exits, 28 have the spawn outside the box's height.
+  After the failed search the walker had gone "through" the inn's door (shut, 100 away)
+  as if it stood in an open doorway (NV.through_door); a door with a DoorObj now counts
+  only when you stand in it. Not walked in the game yet.
 - **The radar's sounds leveled by loudness, their silence cut: measured, not heard yet
   (2026-12-16).** (User: "can it be that the passages' sounds aren't heard as far as the
   chests'?") The shim scaled every cue file to the same peak; as the shim decodes them

@@ -86,6 +86,14 @@ turns that section into the next version and uses it as the release notes.
   were, and chests and people got no faster from 13 and 19 m in. The silence is cut off
   now, so the pings keep getting faster until a chest is 8 m away, a building 6 m, a
   passage 5 m, a shop 3.5 m and a person 1 m.
+- The walker finds the way to an exit whose arrival point lies at another height: in
+  Steingrad both exits were “not reachable”. The walk aimed at a ledge under the bridge
+  to the Steingrad-Höhen and at the top of a wall beside the street to the pass, because
+  you arrive through those exits down the ramp or up the steps. It now aims at the
+  bridge and the street, where you actually pass through.
+- After a failed search the walker no longer heads for a closed door you are only standing
+  near, such as the inn's door in Steingrad. It steps through a doorway only when it is open or you
+  stand in it.
 
 ### Menus
 

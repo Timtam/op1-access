@@ -4,6 +4,9 @@
 -- 800 high, set into a rock: its mouth is a passage at the ground (401) under a rock whose top
 -- is at 1013; the floor was looked for only 160 over to 240 under the box's middle (800) and
 -- 40 inside its ends -- no place, the walker went for the actor inside the rock.
+-- And Steingrad (2026-12-17): both exits' spawns stand at another level than their boxes,
+-- and "the spawn's level first" took a floor nothing reaches (a ledge under a bridge, a
+-- wall's top).
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\exit_pick_test.lua scripts\Mods\OP1Access\Scripts\main.lua [temp dir]
 
@@ -14,7 +17,9 @@ f:close()
 local fn = source:match("(NV%.exit_pick = function%(.-\nend)\n")
 assert(fn, "no NV.exit_pick in main.lua")
 local NV = {}
-assert(load(fn, "=exit_pick", "t", { NV = NV, math = math, table = table, ipairs = ipairs, type = type }))()
+local env = { NV = NV, math = math, table = table, ipairs = ipairs, type = type }
+assert(load(assert(source:match("(NV%.EXIT_BODY = %d+)"), "no NV.EXIT_BODY"), "=body", "t", env))()
+assert(load(fn, "=exit_pick", "t", env))()
 
 local failed, passed = 0, 0
 local function test(name, f)
@@ -68,6 +73,52 @@ test("two floors in a tall box: the one at the spawn's level", function()
     end
     local _, _, z = NV.exit_pick(0, 0, 600, 150, 50, 1, 0, 0, -400, two, 600, 380)
     assert(z == 300, "the path, not the deck: " .. tostring(z))
+end)
+
+-- Steingrad (T_Mount_L_A), the exit to the Steingrad-Höhen: the box at (1600,1050,990),
+-- 64 x 500 x 800, forward (-1,0), across a bridge's deck (900, y 875..1225) between two
+-- parapets (y 800..850 and 1250..1300, invisible walls on top to 1325). Under the deck's
+-- edge, y <= 840, a ledge at 489 (the deck's underside at 700 shuts it off from above).
+-- The spawn is 1650 away down the ramp, at (-80,1070,360) on its floor at 300.
+local function bridge(x, y, hi, lo)
+    local function at(z) return z <= hi and z >= lo end
+    if x < 0 then return at(300) and 300 or false end            -- the ramp at the spawn
+    if (y >= 800 and y <= 850) or (y >= 1250 and y <= 1300) then
+        if hi >= 1325 then return at(1325) and 1325 or false end   -- a parapet's top
+        if y <= 840 and at(489) then return 489 end
+        return false
+    end
+    if y >= 875 and y <= 1225 then return at(900) and 900 or false end
+    if y < 800 and at(489) then return 489 end
+    return false
+end
+
+test("Steingrad: the bridge's deck, not the ledge under it at the far spawn's level", function()
+    local x, y, z = NV.exit_pick(1600, 1050, 990, 32, 250, -1, 0, -80, 1070, bridge, 400, 360)
+    assert(z == 900, "the deck: " .. tostring(z))
+    assert(math.abs(x - 1600) < 1 and y >= 875 and y <= 1225, string.format("on the deck: (%s,%s)", x, y))
+end)
+
+-- Steingrad's other exit, to the pass: the box at (-2050,-2700,-510), 100 x 600 x 400, in
+-- the street at -499; at its end (y >= -2450) a wall's top at -241. The spawn up the steps,
+-- at (-1550,-2650,-240) on -299.
+local function street(x, y, hi, lo)
+    local function at(z) return z <= hi and z >= lo end
+    if x > -1700 then return at(-299) and -299 or false end
+    if y >= -2450 then return at(-241) and -241 or false end
+    return at(-499) and -499 or false
+end
+
+test("Steingrad: the street the box stands in, not a wall's top at the spawn's level", function()
+    local _, y, z = NV.exit_pick(-2050, -2700, -510, 50, 300, -1, 0, -1550, -2650, street, 200, -240)
+    assert(z == -499 and y < -2450, string.format("the street: %s at y %s", tostring(z), tostring(y)))
+end)
+
+test("a floor no body there fires is still the last resort", function()
+    -- only a floor 50 over the box's top (300 + 200): taken, as nothing else is there
+    local function over(x, y, hi, lo) return (550 <= hi and 550 >= lo) and 550 or false end
+    local _, _, z = NV.exit_pick(0, 0, 300, 150, 50, 1, 0, 0, -400, over, 200, nil)
+    assert(z == 550, "the one floor: " .. tostring(z))
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

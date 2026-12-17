@@ -11905,7 +11905,20 @@ end
 -- in), the line runs 10 past the ends (the capsule's reach), and a place at the spawn's
 -- level is taken first -- under 250 from it; else the nearest one found, by the way and
 -- the height.)
+-- (2026-12-17, user in Steingrad: "here a way isn't found again". The exit to the
+-- Steingrad-Höhen is a box 800 high across a bridge's deck (900), at the top of a long ramp;
+-- its SpawnPoint is 1650 away down that ramp, at 360. "The spawn's level first" took a
+-- ledge under the bridge's edge at 489 -- the only floor on the box's line near 360 --,
+-- which nothing reaches: "Nicht erreichbar". The town's other exit had it too: its box is
+-- in the street at -499, its spawn up the steps at -240, and a wall's top at -241 on the
+-- box's end was the goal. Now a floor counts only where a body standing on it is in the
+-- box: its feet not over the box's top, its head (NV.EXIT_BODY) over its bottom -- and the
+-- spawn's level only where a body on the floor under the spawn would be in the box too; a
+-- spawn at another level says nothing about the box's (the router-sim on the level's
+-- collision: both goals found at once; 28 of the 416 exits have the spawn outside the
+-- box's height). A floor no body there fires is the last resort, as before.)
 -- ez: the box's half height (nil: 200 as before), sz: the spawn's height (nil: any)
+NV.EXIT_BODY = 170   -- (the capsule: 82 from the floor to its middle, M.pfoot)
 NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     local fl = math.sqrt(fx * fx + fy * fy)
     if fl < 0.01 then return nil, nil, nil, 0 end
@@ -11921,7 +11934,13 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     table.sort(ss, function(a, b) return math.abs(a - s0) < math.abs(b - s0) end)
     local hz = ez or 200
     local hi, lo = cz + hz + 100, cz - hz - 200
-    local tried, best, bscore = 0, nil, nil
+    -- a body standing on floor z is in the box (feet not over its top, head over its bottom)
+    local function fires(z) return z <= cz + hz + 5 and z + NV.EXIT_BODY >= cz - hz end
+    if sz then
+        local fs = floor_at(sx, sy, sz + 160, sz - 240)
+        if fs and not fires(fs) then sz = nil end   -- (no floor found there: its level, as before)
+    end
+    local tried, best, bscore, worst, wscore = 0, nil, nil, nil, nil
     for _, s in ipairs(ss) do
         if tried >= 80 then break end
         tried = tried + 1
@@ -11929,14 +11948,24 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
         -- (first at the spawn's own level: the Secret Path's mouth is a passage under a rock
         -- whose top, 6 m up, a trace from the box's top found first; then the box's height)
         local z = sz and floor_at(x, y, sz + 160, sz - 240) or nil
-        if not z then z = floor_at(x, y, hi, lo) end
+        if z and not fires(z) then z = nil end
+        if not z then
+            z = floor_at(x, y, hi, lo)
+            -- over the box's top: what is under it
+            if z and z > cz + hz + 5 then z = floor_at(x, y, cz + hz, lo) or z end
+        end
         if z then
             local dz = sz and math.abs(z - sz) or 0
-            if dz < 250 then return x, y, z, tried end
             local score = math.abs(s - s0) + 2 * dz
-            if not bscore or score < bscore then best, bscore = { x, y, z }, score end
+            if not fires(z) then
+                if not wscore or score < wscore then worst, wscore = { x, y, z }, score end
+            else
+                if dz < 250 then return x, y, z, tried end
+                if not bscore or score < bscore then best, bscore = { x, y, z }, score end
+            end
         end
     end
+    best = best or worst
     if best then return best[1], best[2], best[3], tried end
     return nil, nil, nil, tried
 end
@@ -12383,6 +12412,9 @@ end
 -- the library, the walker stopped 1 unit outside the plane and 22 off the center line,
 -- the body-wide test grazed the frame, and "no route" said "The door is shut" in the
 -- open door (2026-11-14). Then the step goes toward the target's side.
+-- A DOOR OF ITS OWN (DoorObj) counts only when you stand in it: it is shut otherwise (user
+-- 2026-12-17, Steingrad: no route to the exit 4000 away, and the walker went "through" the
+-- inn's shut door 100 behind you -- the exit lay beyond its plane -- into the inn's prompt).
 NV.through_door = function(px, py, pz, ox, oy)
     if M.popup_said then return nil end          -- a prompt is up: that door is shut
     local okd, doors = pcall(M.door_list)
@@ -12393,7 +12425,10 @@ NV.through_door = function(px, py, pz, ox, oy)
         if dist < 160 and math.abs((d.z or pz) - pz) < 300 and dist < bd then
             local ap = (px - d.cx) * d.nx + (py - d.cy) * d.ny
             local at = (ox - d.cx) * d.nx + (oy - d.cy) * d.ny
-            if ap * at < 0 or (math.abs(ap) < 40 and math.abs(at) > 40) then best, bd, bat = d, dist, at end
+            local inside = math.abs(ap) < 40
+            if (d.open or inside) and (ap * at < 0 or (inside and math.abs(at) > 40)) then
+                best, bd, bat = d, dist, at
+            end
         end
     end
     if not best then return nil end
