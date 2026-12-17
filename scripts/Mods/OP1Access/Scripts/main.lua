@@ -5315,8 +5315,9 @@ M.bt_enemy_text = function(en, label)
 end
 -- STATUS EFFECTS: BuffIcon_C widgets whose StateIcon texture names the effect,
 -- "UiTX_Battle_IconStatus_Up_PAttack" / "..._Down_Poison"; TurnNum = turns left.
--- Party panel: BuffIcon_00..03 and DebuffIcon_00..03. Enemy panel: StateIcon01/02 (the
--- two shown, cycling) and DiseaseIconList (all of them).
+-- Party panel: BuffIcon_00..03 and DebuffIcon_00..03. Enemy panel: StateIcon01/02 (its
+-- DiseaseIconList, the page shown). Only where a panel's status lists can't be read:
+-- THE STATUS LISTS below.
 M.STATUS_UP = { AbilityAll = N_("abilities hit all"), AttackAll = N_("attacks hit all"), Avoid = N_("evasion up"),
     BPBoost = N_("BP boost"), Counter = N_("counter"), Critical = N_("critical up"), CriticalContinu = N_("criticals continue"),
     Dark = N_("dark enchant"), DDefense = N_("damage guard"), EAvoid = N_("elemental evasion up"), Fire = N_("fire enchant"),
@@ -5331,6 +5332,17 @@ M.STATUS_DOWN = { Adhesive = N_("stuck"), Avoid = N_("evasion down"), Break = N_
     Hit = N_("accuracy down"), MAttack = N_("elemental attack down"), MDefense = N_("elemental defense down"),
     MSealed = N_("abilities sealed"), PAttack = N_("physical attack down"), Pdefense = N_("physical defense down"),
     Poison = N_("poisoned"), Silence = N_("silenced"), Sleep = N_("asleep"), Speed = N_("speed down"), Spoison = N_("badly poisoned") }
+-- a status's words from its icon's key ("Down", "Poison") and the number the icon shows:
+-- the turns left, or with times set how often -- the "x2" (MultiMark) of an effect that
+-- doesn't count turns (EnableTurnCount off: counter, reflect, hide) -> "poisoned, 2 turns", "Down"
+M.bt_status_words = function(dir, key, n, times)
+    local name = (dir == "Up" and M.STATUS_UP[key]) or (dir == "Down" and M.STATUS_DOWN[key])
+    name = name and tr(name) or (dir == "Up" and trf("%s up", key) or trf("%s down", key))
+    if n and n > 0 then
+        name = name .. ", " .. (times and trn("%d time", "%d times", n) or trn("%d turn", "%d turns", n))
+    end
+    return name, dir   -- (dir: "Up" helps, "Down" weakens)
+end
 M.bt_icon_status = function(ic)   -- -> "poisoned, 2 turns" or nil
     -- an icon in use has IconIN set: the 54 unused copies in a test were "visible" (4)
     -- with the default texture (Up_MAttack) and "8" turns, but IconIN false
@@ -5342,42 +5354,166 @@ M.bt_icon_status = function(ic)   -- -> "poisoned, 2 turns" or nil
     local res = M.icon_tex(ic, 0x258)   -- StateIcon's texture
     local dir, key = (res or ""):match("IconStatus_(%a+)_(%w+)$")
     if not dir then return nil end
-    local name = (dir == "Up" and M.STATUS_UP[key]) or (dir == "Down" and M.STATUS_DOWN[key])
-    name = name and tr(name) or (dir == "Up" and trf("%s up", key) or trf("%s down", key))
-    local t = M.wtext(ic.TurnNum)
-    if t and t:match("^%d+$") and not M.placeholder(t) then
-        name = name .. ", " .. trn("%d turn", "%d turns", tonumber(t))
-    end
-    return name, dir   -- (dir: "Up" helps, "Down" weakens)
+    -- the number only while it shows: a count of 0 hides TurnNum and leaves its old text
+    local n, mm
+    pcall(function()
+        local tv, t = M.wvis(ic.TurnNum), M.wtext(ic.TurnNum)
+        if tv ~= 1 and tv ~= 2 and t and t:match("^%d+$") and not M.placeholder(t) then n = tonumber(t) end
+        mm = M.wvis(ic.MultiMark)
+    end)
+    return M.bt_status_words(dir, key, n, mm == 0)
 end
-M.bt_statuses = function(icons)   -- unique effects of a list of BuffIcon_C widgets
+M.bt_statuses = function(icons)   -- unique effects of a list of BuffIcon_C widgets: { { s, dir }, ... }
     local out, seen = {}, {}
     for _, ic in ipairs(icons) do
-        local s
-        pcall(function() s = M.bt_icon_status(ic) end)
+        local s, dir
+        pcall(function() s, dir = M.bt_icon_status(ic) end)
         local k = s and s:match("^[^,]+")
-        if s and not seen[k] then seen[k] = true; out[#out + 1] = s end
+        if s and not seen[k] then seen[k] = true; out[#out + 1] = { s = s, dir = dir } end
     end
     return out
 end
-M.bt_enemy_statuses = function(w)
-    local icons = {}
-    for _, nm in ipairs({ "StateIcon01", "StateIcon02" }) do
-        pcall(function() local ic = w[nm]; if ic then icons[#icons + 1] = ic end end)
+-- THE STATUS LISTS (user 2026-12-17: "Tab in battle: the statuses -- unconscious,
+-- poisoned -- are always badly out of date"). They were read off the panels' icons, and
+-- the game leaves those as they are when a character's LAST effect ends: an empty list
+-- only collapses the row they sit in (DebuffIconPanel / BuffIconPanel; the party's
+-- SettingPlayerDebuffIcon, the enemy's UpdateDiseaseIcon skip SetupDiseaseIcon then), so
+-- the icons keep IconIN, texture and number (bytecode: scripts/bp-disasm.py). Therion was
+-- "unconscious, 1 turn" for ten minutes. A row also holds only 4 icons (party) or 2
+-- (enemy) and pages through the rest. Now the panels' own lists, rebuilt at every status
+-- update (from the character's SearchDiseaseByCategory): BuffListForIcon / DebuffListForIcon
+-- (party +0x3D8 / +0x3E8), DiseaseListForIcon (enemy +0x320), TArray<ExecDiseaseHandler>
+-- (0x58 bytes: Enable +0x0, Permanent +0x1, DiseaseData.DiseaseType +0x20, its bools
+-- EnableResist +0x21, EnableTurnCount +0x23, BattleEndContinue +0x25, AdvValue1 +0x28;
+-- Counter +0x40), read raw. A type is named by the icon the game gives it
+-- (LibBattle_C:GetIconTextureFromDiseaseType, by the type's VALUE; types without an icon
+-- are nothing the game shows); its number as the icon gets it. A list that doesn't look
+-- like that struct: the icons, from a row that is shown.
+M.BT_BUFF_LIST, M.BT_DEBUFF_LIST, M.BT_ENEMY_LIST = 0x3D8, 0x3E8, 0x320
+M.BT_HANDLER, M.BT_FATAL_POISON = 0x58, 0xA19   -- (BattleManagerBP_C.IsFatalPoison: type 0's worse icon)
+M.BT_DISEASE = {
+    [1] = "Down_Silence", [2] = "Down_Dark", [3] = "Down_Confu", [4] = "Down_Sleep", [5] = "Down_Fear",
+    [6] = "Down_Faint", [8] = "Up_Provoke", [9] = "Up_Reflec", [10] = "Up_Counter", [11] = "Up_EAvoid",
+    [12] = "Up_Invincible", [20] = "Up_PAttack", [21] = "Down_PAttack", [22] = "Up_MAttack",
+    [23] = "Down_MAttack", [24] = "Up_PDefense", [25] = "Down_Pdefense", [26] = "Up_Mdefense",
+    [27] = "Down_MDefense", [28] = "Up_Hit", [29] = "Down_Hit", [30] = "Up_Avoid", [31] = "Down_Avoid",
+    [32] = "Up_Critical", [33] = "Down_Critical", [34] = "Up_Speed", [35] = "Down_Speed", [36] = "Up_Regene",
+    [37] = "Up_SPRegene", [38] = "Up_BPBoost", [39] = "Up_Reraise", [40] = "Up_ItemAll", [41] = "Up_AttackAll",
+    [42] = "Up_MConverge", [43] = "Up_AbilityAll", [47] = "Up_MContinu", [48] = "Up_DDefense",
+    [49] = "Up_Health", [50] = "Up_CriticalContinu", [52] = "Up_MCritical", [53] = "Down_Break",
+    [59] = "Down_BuffUnavailable", [61] = "Down_Adhesive", [83] = "Down_MSealed" }
+M.BT_ENCHANT = { [0] = "Fire", [1] = "Fire", [2] = "Ice", [3] = "Thunder", [4] = "Wind", [5] = "Light", [6] = "Dark" }
+-- num entries of a TArray<ExecDiseaseHandler> at data, read with peek(addr, kind) ->
+-- { { type, adv, perm, turn, n }, ... }; nil when they don't look like that struct (its
+-- bools not 0/1, a counter out of range: another size or layout)
+M.bt_disease_read = function(peek, data, num)
+    if not num or num < 0 or num > 32 then return nil end
+    if num == 0 then return {} end
+    if not data or data == 0 then return nil end
+    local out = {}
+    for i = 0, num - 1 do
+        local b = data + i * M.BT_HANDLER
+        for _, off in ipairs({ 0x0, 0x1, 0x21, 0x23, 0x25 }) do
+            local v = peek(b + off, "u8")
+            if v == nil or v > 1 then return nil end
+        end
+        local ty, adv, n = peek(b + 0x20, "u8"), peek(b + 0x28, "i32"), peek(b + 0x40, "i32")
+        if not (ty and adv and n) or n < -1000 or n > 1000 then return nil end
+        out[#out + 1] = { type = ty, adv = adv, perm = peek(b + 0x1, "u8") == 1, turn = peek(b + 0x23, "u8") == 1, n = n }
     end
-    pcall(function()
-        w.DiseaseIconList:ForEach(function(_, e) local ic = e:get(); if ic then icons[#icons + 1] = ic end end)
-    end)
-    return M.bt_statuses(icons)
+    return out
 end
-M.bt_party_statuses = function(w)
-    local icons = {}
-    for k = 0, 3 do
-        for _, nm in ipairs({ "BuffIcon_0", "DebuffIcon_0" }) do
-            pcall(function() local ic = w[nm .. k]; if ic then icons[#icons + 1] = ic end end)
+-- an entry's words and direction ("poisoned, 2 turns", "Down"); nil for a type without an
+-- icon. fatal: the battle's poison is the worse one; party: a traveler's panel.
+M.bt_disease_words = function(e, fatal, party)
+    local k = M.BT_DISEASE[e.type]
+    if e.type == 0 then k = fatal and "Down_Spoison" or "Down_Poison" end
+    if e.type == 19 then k = M.BT_ENCHANT[e.adv] and ("Up_" .. M.BT_ENCHANT[e.adv]) end
+    if not k then return nil end
+    local dir, key = k:match("^(%a+)_(%w+)$")
+    -- the number as SetupDiseaseIcon hands it to the icon: none for a permanent effect,
+    -- but a traveler's regenerations (36, 37) show theirs anyway
+    local n = e.perm and 0 or e.n
+    if party and (e.type == 36 or e.type == 37) then n = e.n end
+    return M.bt_status_words(dir, key, n, not e.turn)
+end
+M.bt_fatal_poison = function()
+    local v
+    pcall(function()
+        local ma = M.addr_of(M.bt_manager())
+        v = ma and shim.Peek(ma + M.BT_FATAL_POISON, "u8")
+    end)
+    return v ~= nil and v ~= 0
+end
+-- the effects in a panel's lists (at the offsets), each once, in the game's order:
+-- { { s = "poisoned, 2 turns", dir = "Down" }, ... } and the raw entries for the log
+-- ("6/1 0/3p 10/2x": type/counter, p permanent, x no turns); nil when a list is unreadable
+M.bt_list_statuses = function(w, offs, party)
+    local a = M.addr_of(w)
+    if not (a and shim and shim.Peek) then return nil end
+    local out, seen, raw, fatal = {}, {}, {}, nil
+    for _, off in ipairs(offs) do
+        local l = M.bt_disease_read(shim.Peek, shim.Peek(a + off, "ptr"), shim.Peek(a + off + 8, "i32"))
+        if not l then
+            if not M.bt.dlist_bad then
+                M.bt.dlist_bad = true
+                log(string.format("BT status list +0x%X unreadable: the icons instead", off))
+            end
+            return nil
+        end
+        for _, e in ipairs(l) do
+            raw[#raw + 1] = string.format("%d/%d%s%s", e.type, e.n, e.perm and "p" or "", e.turn and "" or "x")
+            if e.type == 0 and fatal == nil then fatal = M.bt_fatal_poison() end
+            local s, dir = M.bt_disease_words(e, fatal, party)
+            local key = s and s:match("^[^,]+")
+            if s and not seen[key] then seen[key] = true; out[#out + 1] = { s = s, dir = dir } end
         end
     end
-    return M.bt_statuses(icons)
+    return out, table.concat(raw, " ")
+end
+-- a row of icons the game shows: its panel neither collapsed (1) nor hidden (2); unknown: yes
+M.bt_row_shown = function(w, row)
+    local v
+    pcall(function() v = M.wvis(w[row]) end)
+    return not (v == 1 or v == 2)
+end
+-- an enemy's effects (words): its panel's list, else the two icons of its row
+-- (StateIcon01/02, its whole DiseaseIconList: the page shown)
+M.bt_enemy_statuses = function(w)
+    local l = M.bt_list_statuses(w, { M.BT_ENEMY_LIST }, false)
+    if not l then
+        l = {}
+        if M.bt_row_shown(w, "BuffIconPanel") then
+            local icons = {}
+            for _, nm in ipairs({ "StateIcon01", "StateIcon02" }) do
+                pcall(function() local ic = w[nm]; if ic then icons[#icons + 1] = ic end end)
+            end
+            l = M.bt_statuses(icons)
+        end
+    end
+    local out = {}
+    for _, e in ipairs(l) do out[#out + 1] = e.s end
+    return out
+end
+-- a traveler's effects ({ s, dir } each, debuffs first; the raw entries for the log): its
+-- panel's lists, else the icons of its rows that are shown
+M.bt_party_effects = function(w)
+    local l, raw = M.bt_list_statuses(w, { M.BT_DEBUFF_LIST, M.BT_BUFF_LIST }, true)
+    if l then return l, raw end
+    local icons = {}
+    for _, row in ipairs({ { "DebuffIconPanel", "DebuffIcon_0" }, { "BuffIconPanel", "BuffIcon_0" } }) do
+        if M.bt_row_shown(w, row[1]) then
+            for k = 0, 3 do
+                pcall(function() local ic = w[row[2] .. k]; if ic then icons[#icons + 1] = ic end end)
+            end
+        end
+    end
+    return M.bt_statuses(icons), "icons"
+end
+M.bt_party_statuses = function(w)   -- (words)
+    local out = {}
+    for _, e in ipairs((M.bt_party_effects(w))) do out[#out + 1] = e.s end
+    return out
 end
 -- boost points: the filled ones of the 5 gauge points (BattleBoostGaugePoint_C)
 M.bt_bp = function(w)
@@ -5396,7 +5532,7 @@ M.bt_party_text = function(pm)
     local s = trf("%s, HP %s of %s, SP %s of %s, BP %d", pm.name, tostring(M.wtext(w.TextHPValue)),
         tostring(M.wtext(w.TextHPMaxValue)), tostring(M.wtext(w.TextMPValue)), tostring(M.wtext(w.TextMPMaxValue)),
         M.bt_bp(w))
-    if dead then s = trf("%s, down", s) end
+    if dead then return trf("%s, down", s) end   -- (its panel keeps the last effects: M.bt_overview)
     local st = M.bt_party_statuses(w)
     if #st > 0 then s = s .. ". " .. table.concat(st, "; ") end
     return s
@@ -6140,19 +6276,12 @@ M.bt_num = function(s)
     local d = s:gsub("%D", "")
     return tonumber(d)
 end
--- the weakening effects on a party panel: its Down icons, each once
+-- the weakening effects on a party panel, each once (and its lists' raw entries, for the log)
 M.bt_debuffs = function(w)
-    local out, seen = {}, {}
-    for k = 0, 3 do
-        for _, nm in ipairs({ "DebuffIcon_0", "BuffIcon_0" }) do
-            local ic, s, dir
-            pcall(function() ic = w[nm .. k] end)
-            if ic then pcall(function() s, dir = M.bt_icon_status(ic) end) end
-            local key = s and s:match("^[^,]+")
-            if s and dir == "Down" and not seen[key] then seen[key] = true; out[#out + 1] = s end
-        end
-    end
-    return out
+    local out = {}
+    local l, raw = M.bt_party_effects(w)
+    for _, e in ipairs(l) do if e.dir == "Down" then out[#out + 1] = e.s end end
+    return out, raw
 end
 M.bt_overview = function()
     local members = {}
@@ -6161,7 +6290,8 @@ M.bt_overview = function()
         pcall(function() m.dead = w.IsDead == true end)
         pcall(function() m.hp, m.hpmax = M.bt_num(M.wtext(w.TextHPValue)), M.bt_num(M.wtext(w.TextHPMaxValue)) end)
         pcall(function() m.sp, m.spmax = M.bt_num(M.wtext(w.TextMPValue)), M.bt_num(M.wtext(w.TextMPMaxValue)) end)
-        m.debuffs = M.bt_debuffs(w)
+        -- (a fallen traveler's panel keeps its last effects: UpdateStatus skips them at 0 HP)
+        if not m.dead then m.debuffs, m.raw = M.bt_debuffs(w) end
         members[#members + 1] = m
     end
     if #members == 0 then speak(tr("The battle is starting")); return end
@@ -6172,7 +6302,11 @@ M.bt_overview = function()
         if sh == "0" then broken[#broken + 1] = M.bt_target_name(en, living) end
     end
     local s = M.bt_overview_text(members, broken)
-    log("BKEY overview: " .. s)
+    local raws = {}
+    for _, m in ipairs(members) do
+        if m.raw and m.raw ~= "" then raws[#raws + 1] = m.name .. " " .. m.raw end
+    end
+    log("BKEY overview: " .. s .. (#raws > 0 and (" [" .. table.concat(raws, "; ") .. "]") or ""))
     speak(s)
 end
 -- Turn order: the timeline's ActionOrderIcon_C widgets (visible, EnableActionOrder),

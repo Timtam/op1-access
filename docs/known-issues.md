@@ -212,6 +212,19 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 (1c473c0) heard on the flats: "weak to Bogen, 2 unknown", then "weak to Bogen, Eis,
 1 unknown". Not yet seen or checked:
 
+- **Status effects from the game's own lists: in a unit test only (2026-12-17).** Tab said
+  "Therion: bewusstlos, 1 Runde" for ten minutes, Cyrus' and Olberic's effects came and
+  went just as late (user, session log 2026-12-17). Keys 1-9 and Tab read the effects off
+  the panels' icons (`BuffIcon_C`), and the game leaves those standing when a character's
+  LAST effect ends: it only collapses their row (bytecode). Now the panels' own lists,
+  rebuilt with every status update (party `BuffListForIcon` / `DebuffListForIcon`, enemy
+  `DiseaseListForIcon`), read raw, all entries (a row shows only 4, an enemy's 2); the
+  icons only where a list doesn't look like the struct ("BT status list ... unreadable",
+  logged once a battle), and then only from a row that is shown. A fallen traveler gets
+  no effects (its panel stops updating at 0 HP). Not heard yet: whether the effects now
+  come and go on time, an effect with a "×" count ("Konter, 2 Mal"), the worse poison
+  ("schwer vergiftet", BattleManagerBP_C.IsFatalPoison). The log line "BKEY overview: ...
+  [Therion 6/1 0/3p 10/2x]" lists the raw entries: type/counter, p permanent, x no turns.
 - **The attack's weapon: Left heard, Right in a unit test only.** Left/Right on Attack switch
   the weapon, and nothing was said (user, 2026-11-18). Since 42c9b2d Attack says it
   ("Angriff, Speer") and a switch says the new one ("Bogen"), from the item's
@@ -254,16 +267,6 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   6-9 were only tried with one traveler.
 - **"N targets" for an all-enemies skill** was not heard: Feuerball against one enemy
   showed a single target.
-- **Status effects are read but untested** (3ad2bc9). Keys 1-9 add buffs, debuffs
-  and ailments with turns left, from the `BuffIcon_C` textures. No real effect could be
-  caused with a level-1 Cyrus (Verteidigen sets none), so only "no phantom effects" is
-  checked. Unused icon copies first gave a false "elemental attack up, 8 turns"; now
-  only icons with `IconIN` count.
-- **The overview (Tab, 0a3d83c): in a unit test only.** It takes the party panels' HP and
-  SP texts (numbers with separators stripped), `IsDead`, and the weakening effects (the
-  `Down` icons, as above), and the enemies whose shield reads "0". Whether a real poison
-  or blindness shows up there is as untested as the status effects themselves; the log
-  line "BKEY overview: ..." shows what was said.
 - **Damage numbers** are read since 2026-11-14 (8aad812), together with healing and
   shield changes: "Eissentinel 55 weak, Eissentinel broken", "Cyrus 26", "Cyrus +500
   HP", "Eissentinel recovers, shield 1". Checked against one enemy. Not yet heard: SP

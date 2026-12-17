@@ -102,6 +102,10 @@ turns that section into the next version and uses it as the release notes.
   half or less, who suffers from poison, blindness, sleep or another weakening effect, and
   whose SP are at a quarter or less. Then the enemies that are broken now. When all are
   fine: “No problems in the party”.
+- Status effects are up to date: one that has ended is no longer named (the overview kept
+  saying “unconscious, 1 turn” long after it was over), and all of a character's effects
+  are said, not only the four (an enemy's two) on screen. An effect the game counts with a
+  “×” instead of turns says it that way: “counter, 2 times”.
 
 ## [0.2.1] - 2026-11-30
 
