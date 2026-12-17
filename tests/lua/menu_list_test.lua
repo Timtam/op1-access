@@ -104,5 +104,44 @@ test("on the main menu a list left active by the jobs screen is not read", funct
     assert(#said == 0 and M.ml.said == nil, "nothing said, the last row forgotten")
 end)
 
+-- A long list scrolls virtually: its row widgets (8 in the journal) show the entries from
+-- CursorPos_ScrollTop on. With no row showing its cursor icon, the row AT the cursor is
+-- read -- CursorPosition - ScrollTop, not CursorPosition (2026-12-17, found reading the
+-- journal's code: a scrolled list had no such row, or named the wrong one).
+local function scrolled(n, top, cur)
+    local rows = {}
+    for k = 1, n do
+        rows[k] = { RefIcon_Cursor = { hidden = true }, RefText_Col1 = "entry " .. (top + k), IndexInAll = top + k - 1 }
+    end
+    local w = list_of("MainMenuItemListWidget_C")
+    w.CursorPosition, w.CursorPos_ScrollTop = cur, top
+    w.ItemWidgetList_ActiveItems = {
+        ForEach = function(_, fn) for k, r in ipairs(rows) do fn(k, { get = function() return r end }) end end }
+    return w
+end
+local function read_rows(w)
+    reset("ListWidget_C", w, {})
+    M.wvis = function(x) return (x and x.hidden) and 1 or 0 end
+    M.placeholder = function() return false end
+    M.ml_screen = function() return "items", nil, nil end
+    M.ml_speak = function(_, _, _, say) said[#said + 1] = say end
+    M.poll_menu_list()
+end
+
+test("no row shows the cursor: the row at the cursor, counted from the scrolled-to top", function()
+    read_rows(scrolled(8, 3, 10))
+    assert(said[1] == "entry 11", tostring(said[1]))   -- (cursor 10 = the 11th entry, 8th row)
+end)
+
+test("no row shows the cursor, the list not scrolled: the row at the cursor", function()
+    read_rows(scrolled(8, 0, 2))
+    assert(said[1] == "entry 3", tostring(said[1]))
+end)
+
+test("a scroll position that can't be right is ignored", function()
+    read_rows(scrolled(8, 5, 2))   -- (top past the cursor: as if not scrolled)
+    assert(said[1] == "entry 8", tostring(said[1]))
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

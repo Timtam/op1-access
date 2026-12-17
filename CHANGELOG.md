@@ -102,6 +102,10 @@ turns that section into the next version and uses it as the release notes.
   choice, “Learn skills” or “Equip support skills”) until the menu was opened again. A
   support skill entry not unlocked yet is now said as “Locked skill” in your language; it
   was said in English.
+- In a long list the mod names the entry under the cursor also in the moment the game
+  shows no cursor on any entry. A list longer than the screen keeps entries only for the
+  lines you see (8 in the journal), and the mod counted from the top of the whole list:
+  once scrolled down, it named another entry or none.
 
 ### Battles
 

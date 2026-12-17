@@ -4700,9 +4700,17 @@ M.poll_menu_list = function()
         -- (not in the shop: a goods row without its cursor icon is the moment Enter opens
         -- the picker, before the picker shows -- nothing to say then)
         if not row and scr == "shop" then return end
+        -- no row with the cursor icon: the row at the cursor. The list scrolls virtually
+        -- (bytecode GetItemWidgetForVirtualScroll): its MaxItemNum row widgets (8 in the
+        -- journal, the class default 13) show the entries from CursorPos_ScrollTop on, so the
+        -- cursor's row is CursorPosition - ScrollTop, not CursorPosition (a scrolled list
+        -- had no such row, or named the wrong one)
         if not row then
+            local top = 0
+            pcall(function() top = w.CursorPos_ScrollTop end)
+            if type(top) ~= "number" or top < 0 or top > (cur or 0) then top = 0 end
             pcall(function()
-                w.ItemWidgetList_ActiveItems:ForEach(function(k, e) if k == cur + 1 then row = e:get() end end)
+                w.ItemWidgetList_ActiveItems:ForEach(function(k, e) if k == cur - top + 1 then row = e:get() end end)
             end)
         end
         if not row then return end

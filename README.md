@@ -342,6 +342,12 @@ out.
   says where you are again.
 - The jobs screen: each traveler with their job and secondary job, and on the job wheel
   the job, who has it equipped already, and the stats it would give.
+- The journal: the travelers' stories and the side stories by region with their progress,
+  then a list's entries (“new”, “finished”, the chapter), the region when it changes, and
+  the text beside it. W and S move one entry. A and D page, as the game does: first to the
+  top or bottom of the 8 entries on screen, then 8 further, so a press may jump up to 8
+  entries. An entry loses its “new” once you move on from it. Under “All” the side
+  stories come in the game's own order, not by region.
 - The objective is read when the menu opens, and with Q in the field and in the menu's
   category list.
 - The world map: the place under the cursor (town, path or dungeon, region, danger

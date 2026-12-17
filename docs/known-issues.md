@@ -728,6 +728,20 @@ Open:
 
 ## Menus
 
+- **A long list's row when no row shows the cursor: in a unit test only (2026-12-17).**
+  The lists scroll virtually (ListWidget_C bytecode: GetItemWidgetForVirtualScroll,
+  RefreshActiveItemText): `ItemWidgetList_ActiveItems` holds MaxItemNum widgets (13 by
+  default, the journal's 8), refilled from `CursorPos_ScrollTop` on. The reader's fallback
+  (no `RefIcon_Cursor` shown) took row `CursorPosition` and now takes `CursorPosition -
+  CursorPos_ScrollTop` (tests/lua/menu_list_test.lua). When the game shows no cursor icon
+  at all wasn't seen; the journal session of 2026-12-17 read every row by its icon.
+- **The journal's side stories: A/D page (the game's), heard 2026-12-17.** A user found
+  the list "inconsistent": every row said matched the game. A side-story list has
+  `EnablePageScroll` on: A/D (Left/Right) move to the top/bottom of the 8 rows on screen,
+  then 8 on (PageScroll), so from "Nicht Gutes im Schilde" (31 of 56) A gave 23, D 30, D
+  38, A 31. The entries follow the save's `SubMissionOrder` (ids, 200 slots, 0 = empty;
+  "Alle" = GetAllAreaListItemData) and matched it entry for entry; a row's "neu" goes when
+  the cursor leaves it (SubMissionEvent, SetSubMissionNewFlag).
 - **Status screen and journal: tried with one party.** Both were silent (user,
   2026-11-18); read since 90bfd3a, fixed after a test in the game (1f74464) and heard
   again with Slot 1 (Cyrus, Ophilia, Tressa, Olberic). Status: name, which of four and
