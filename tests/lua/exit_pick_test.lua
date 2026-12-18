@@ -18,7 +18,8 @@ local fn = source:match("(NV%.exit_pick = function%(.-\nend)\n")
 assert(fn, "no NV.exit_pick in main.lua")
 local NV = {}
 local env = { NV = NV, math = math, table = table, ipairs = ipairs, type = type }
-assert(load(assert(source:match("(NV%.EXIT_BODY = %d+)"), "no NV.EXIT_BODY"), "=body", "t", env))()
+-- (the constants: NV.EXIT_BODY up to the function)
+assert(load(assert(source:match("(NV%.EXIT_BODY = .-)\nNV%.exit_pick = function"), "no NV.EXIT_BODY"), "=consts", "t", env))()
 assert(load(fn, "=exit_pick", "t", env))()
 
 local failed, passed = 0, 0
@@ -112,6 +113,51 @@ end
 test("Steingrad: the street the box stands in, not a wall's top at the spawn's level", function()
     local _, y, z = NV.exit_pick(-2050, -2700, -510, 50, 300, -1, 0, -1550, -2650, street, 200, -240)
     assert(z == -499 and y < -2450, string.format("the street: %s at y %s", tostring(z), tostring(y)))
+end)
+
+-- Felsfall (T_Cliff_L_A, 2026-12-18), the exit to the Felsfall-Unterland: the box at
+-- (-2500,-1900,-1100), 64 x 600 x 400, forward (-1,0), across a wooden staircase (y -2040 to
+-- -1800) that goes down from the landing at -999 (x >= -2000), where the spawn stands, to
+-- -1228 under the box. At the box's end, beside the stairs, a rock with its top at -1126
+-- (y -1700 to -1600); between them a drop to the lower town, out of reach; on the stairs'
+-- other side a wall up to -845.
+local function staircase(x, y, hi, lo)
+    local function at(z) return z <= hi and z >= lo end
+    if x >= -2000 and y >= -2100 and y <= -1600 then return at(-999) and -999 or false end
+    if y >= -2040 and y <= -1800 then
+        local z = -999 - (-2000 - x) * 0.458   -- (the steps)
+        return at(z) and z or false
+    end
+    if y >= -1700 and y <= -1600 then return hi >= -1126 and at(-1126) and -1126 or false end
+    if y >= -2100 and y < -2040 then return hi >= -845 and at(-845) and -845 or false end
+    return false
+end
+
+test("Felsfall: the stairs the spawn walks down, not a rock's top nearer its level", function()
+    local _, y, z = NV.exit_pick(-2500, -1900, -1100, 32, 300, -1, 0, -2000, -1900, staircase, 200, -900)
+    assert(z and math.abs(z + 1228) < 2, "the stairs' foot: " .. tostring(z))
+    assert(y >= -2040 and y <= -1800, "on the stairs: " .. tostring(y))
+end)
+
+test("a straight walk stops at a step too high, a wall and a drop", function()
+    -- ground at 0; the box at (500,0,100) across x (y -200..200), the spawn at (0,0,50). In
+    -- front of the box's middle (x >= 300, |y| <= 40) a platform 60 up, a wall (no room up to
+    -- x 340) or a pit 100 deep: the walks to the middle fail there, the first one past it wins
+    for _, kind in ipairs({ "step", "wall", "drop" }) do
+        local function ground(x, y, hi, lo)
+            local z = 0
+            if x >= 300 and math.abs(y) <= 40 then
+                if kind == "wall" and x < 340 then return false end
+                z = (kind == "step") and 60 or (kind == "drop") and -100 or 0
+            end
+            return (z <= hi and z >= lo) and z or false
+        end
+        local calls = 0
+        local function counted(x, y, hi, lo) calls = calls + 1; return ground(x, y, hi, lo) end
+        local x, y, z = NV.exit_pick(500, 0, 100, 32, 200, 1, 0, 0, 0, counted, 200, 50)
+        assert(x == 500 and z == 0 and math.abs(y) >= 90, string.format("%s: (%s,%s,%s)", kind, x, y, z))
+        assert(calls < 100, kind .. ": " .. calls .. " floor probes")
+    end
 end)
 
 test("a floor no body there fires is still the last resort", function()

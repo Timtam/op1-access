@@ -94,6 +94,10 @@ turns that section into the next version and uses it as the release notes.
 - After a failed search the walker no longer heads for a closed door you are only standing
   near, such as the inn's door in Steingrad. It steps through a doorway only when it is open or you
   stand in it.
+- The walker finds the way from Felsfall down to the lower town (Felsfall-Unterland) again.
+  That exit lies across a wooden staircase, and the walk aimed at the top of a rock beside
+  the stairs, which no way reaches. It now aims at the spot in the exit that you reach by
+  walking straight from where you arrive through it, here the foot of the stairs.
 
 ### Menus
 

@@ -11775,11 +11775,15 @@ NV.exit_point = function(actor, rx, ry)
     NV.exit_cache[addr] = c
     local sx, sy, sz = rx, ry, nil
     pcall(function() local s = actor.SpawnPoint:K2_GetComponentLocation(); sx, sy, sz = s.X, s.Y, s.Z end)
+    -- (the people there: the floor under one counts, and so does the room where one stands --
+    -- they move on, and someone on the stairs mustn't stop the walk from the spawn)
+    local ppl
+    pcall(function() ppl = NV.people_scan(cx, cy, cz) end)
     local x, y, z, tried = NV.exit_pick(cx, cy, cz, ex, ey, fx, fy, sx, sy, function(qx, qy, hi, lo)
         local ksl = NV.exit_ksl or StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         NV.exit_ksl = ksl
         if not ksl then return false end
-        return (NV.pawn_floor({ px = qx, py = qy, pz = (hi + lo) / 2, people = {} }, ksl, p, qx, qy, (hi + lo) / 2, hi, lo))
+        return (NV.pawn_floor({ px = qx, py = qy, pz = (hi + lo) / 2, people = ppl or {} }, ksl, p, qx, qy, (hi + lo) / 2, hi, lo))
     end, type(ez) == "number" and ez or nil, sz)
     c.x, c.y, c.z = x, y, z
     local nm = "?"
@@ -11925,8 +11929,20 @@ end
 -- spawn at another level says nothing about the box's (the router-sim on the level's
 -- collision: both goals found at once; 28 of the 416 exits have the spawn outside the
 -- box's height). A floor no body there fires is the last resort, as before.)
+-- (2026-12-18, user in Felsfall: "I can't reach the lower town any more". The exit to the
+-- Felsfall-Unterland is a box 600 wide across a wooden staircase, whose steps are at -1228
+-- there; its spawn stands at the stairs' top, on -999. At the box's end, beside the stairs,
+-- a rock's top at -1126 lay within the 250 of the spawn's level and won; nothing reaches it,
+-- "Nicht erreichbar" (the stairs came only as "the nearest one found"). Now the first floor
+-- in the box that the spawn's floor leads to in a STRAIGHT WALK wins, nearest to the spawn's
+-- spot on the line first: every 40 along the way a floor with room for the capsule
+-- (floor_at), at most NV.EXIT_RISE over the last one and NV.EXIT_DROP under it -- stairs and
+-- ramps go, walls, rails and drops don't. At most NV.EXIT_WALKS walks of up to
+-- NV.EXIT_WALK; none gets there: the rules above, as before.)
 -- ez: the box's half height (nil: 200 as before), sz: the spawn's height (nil: any)
 NV.EXIT_BODY = 170   -- (the capsule: 82 from the floor to its middle, M.pfoot)
+NV.EXIT_RISE, NV.EXIT_DROP = 45, 60    -- (a walk's step up / down every 40)
+NV.EXIT_WALK, NV.EXIT_WALKS = 1000, 6
 NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     local fl = math.sqrt(fx * fx + fy * fy)
     if fl < 0.01 then return nil, nil, nil, 0 end
@@ -11944,11 +11960,25 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     local hi, lo = cz + hz + 100, cz - hz - 200
     -- a body standing on floor z is in the box (feet not over its top, head over its bottom)
     local function fires(z) return z <= cz + hz + 5 and z + NV.EXIT_BODY >= cz - hz end
+    local fs
     if sz then
-        local fs = floor_at(sx, sy, sz + 160, sz - 240)
+        fs = floor_at(sx, sy, sz + 160, sz - 240)
         if fs and not fires(fs) then sz = nil end   -- (no floor found there: its level, as before)
     end
-    local tried, best, bscore, worst, wscore = 0, nil, nil, nil, nil
+    -- the spawn's floor leads to floor z at (x, y) in a straight walk
+    local walks = 0
+    local function walk_to(x, y, z)
+        local d = math.sqrt((x - sx) ^ 2 + (y - sy) ^ 2)
+        if not fs or d > NV.EXIT_WALK or walks >= NV.EXIT_WALKS then return false end
+        walks = walks + 1
+        local n, w = math.max(1, math.ceil(d / 40)), fs
+        for i = 1, n do
+            w = floor_at(sx + (x - sx) * i / n, sy + (y - sy) * i / n, w + NV.EXIT_RISE, w - NV.EXIT_DROP)
+            if not w then return false end
+        end
+        return math.abs(w - z) < 30
+    end
+    local tried, first, best, bscore, worst, wscore = 0, nil, nil, nil, nil, nil
     for _, s in ipairs(ss) do
         if tried >= 80 then break end
         tried = tried + 1
@@ -11968,12 +11998,13 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
             if not fires(z) then
                 if not wscore or score < wscore then worst, wscore = { x, y, z }, score end
             else
-                if dz < 250 then return x, y, z, tried end
-                if not bscore or score < bscore then best, bscore = { x, y, z }, score end
+                if walk_to(x, y, z) then return x, y, z, tried end
+                if dz < 250 then first = first or { x, y, z }
+                elseif not bscore or score < bscore then best, bscore = { x, y, z }, score end
             end
         end
     end
-    best = best or worst
+    best = first or best or worst
     if best then return best[1], best[2], best[3], tried end
     return nil, nil, nil, tried
 end

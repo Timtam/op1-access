@@ -824,6 +824,21 @@ Open:
 
 ## Navigation
 
+- **Exits across stairs: offline only (2026-12-18).** In Felsfall (T_Cliff_L_A)
+  "Felsfall-Unterland" was "Nicht erreichbar" (user: "in Felsfall I can't reach the lower
+  town any more"). The exit's box, 64 x 600 x 400 at (-2500,-1900,-1100), stands across a
+  wooden staircase whose steps are at -1228 there; the SpawnPoint is at the stairs' top, on
+  -999. NV.exit_pick took a rock's top at the box's end (-1126, within 250 of the spawn's
+  level) as the goal, and before 2026-12-17 a wall's top beside the stairs (-845); nothing
+  reaches either. Now the first floor in the box that a straight walk from the spawn's floor
+  reaches wins: every 40 a floor with room for the capsule, at most 45 up and 60 down, up to
+  6 walks of up to 1000 each. The people around are left out of those floors
+  (NV.people_scan), so someone on the stairs doesn't stop the walk. On the level's collision
+  (router-sim, 7 rebuilt levels, 23 exits), the foot of the stairs is found from where the
+  user stood (194 pops). The old goal fails there (576 pops; the game logged 636). One
+  other goal moved: Steingrad's exit to T_Mount_L_C, from a floor at -119 at the box's end
+  to the foot of the ramp in its middle (-297), straight down from its spawn. Not walked in
+  the game yet.
 - **Exits at another level than their arrival point: offline only (2026-12-17).** In
   Steingrad (T_Mount_L_A) "Steingrad-Höhen" was "Nicht erreichbar" (user). The exit's box
   stands across a bridge's deck (900) at the top of a long ramp; its SpawnPoint lies 1650
