@@ -18438,9 +18438,14 @@ end
 -- minimap icon. The game's own rule (LevelManagerBP, cooked bytecode): a placed person
 -- whose placement has an active event (EventFunctionBP ActiveEventCheck) is marked by the
 -- EventList row's Kind -- 0 / 3 main story: the bubble eMAIN_MISSION (EEMOTION_TYPE 15),
--- 2 side story: eSUB_MISSION (16), 4 / 5 the save point: eSAVE (14) and the quill icon;
--- a minimap icon (6 / 7) only while they lie knocked out. (Oren's objective icon comes from
--- the objective itself.) The bubble is KSCharacterBaseBP_C.PlayEmotionType (int @0x930:
+-- 2 side story: eSUB_MISSION (16), 4 / 5 the save point: eSAVE (14) and the quill icon.
+-- RefreshSpawn also calls AddRadarMapIcon 6 / 7 for them (after the bubble, or alone while
+-- they lie knocked out), yet the radar listed no icon for the Stillschnee keeper: the bubble
+-- is the sure sign. (Oren's objective icon comes from the objective itself.) A side story's
+-- row marks only if it has a MissionLabel (GetSubMissionInfo), i.e. the person who starts it;
+-- its later steps mark no one (2026-12-18, Felsfall: the husband to whom "Weg durch die
+-- Wälder" brings his wife -- event type 3, lead NPC 49 there -- had neither bubble nor
+-- icon). The bubble is KSCharacterBaseBP_C.PlayEmotionType (int @0x930:
 -- SpawnEmotionWithOffset sets it, RemoveEmotion -1; the townsfolk's "..." is 8).
 -- People wearing 15 or 16 join the markers ("Wirtshaus-Wirt, main story"; one pinned to an
 -- icon already isn't listed twice), the person list says it after the name, and the
