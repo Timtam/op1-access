@@ -341,6 +341,37 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **The purple chest in the Höhle der Echsenmenschen — fixed 2026-12-19, checked on the
+  level's rebuilt collision, not yet walked in the game.** The user (D_Desert_2_1, beside
+  chest 07 at (-188,1489), floor 551): chest 10 (TrsrBx_Desert_D21_10 at (-2210,-480),
+  floor 52) "Nicht erreichbar" after the whole area and the shifted grid (`ROUTE fail
+  traces=99893 pops=2092 ... ledges=538`). The chest lies at the end of a low tunnel
+  (ceiling ~275-300), and the tunnel begins with a bend at ~40 degrees, ~100 wide,
+  between two blocking volumes. On the player's grid the only step through it was a
+  diagonal whose two straight steps beside it ended inside the volumes, and the corner
+  rule (a diagonal needs both open) shut it. Rebuilt offline: from the plateau above the
+  bend NOT reachable; from the chest out NOT reachable either (pops 36): the start's floor
+  was traced from 160 over the capsule, inside the tunnel's ceiling, every first step a
+  "ledge", and no shifted grid started. Since then a diagonal whose two straight steps
+  beside it are both shut is a step on level ground (its ends and the floor halfway within
+  45) when the body fits (`xt` in `ROUTE cells`, `xts` where it grazes a wall); the
+  start's floor is traced from the capsule's middle, a shifted start's again from 55 over
+  the start where 160 over it lies inside something; a shifted grid that failed is
+  followed by the other two (not for the search without people or the trail's searches);
+  and the floors those diagonal steps measure are cached apart (the cache is per cell and
+  200 high band, and in a first version a climb on a steep slope, F_Snow_2_2, took the "no
+  floor" such a step had measured from 160 lower: the route went round). Offline now, from
+  every start on a grid of spots: plateau -> chest 75 of 75, tunnel -> plateau 92 of 92,
+  the strip before the bend -> chest 47 of 47 (before: none). `compare.lua`: 1200 random
+  searches on eight levels, none lost, 24 found that weren't (22 in Steingrad, through one
+  narrow diagonal at (1594,-1851) and a steep drop after it, neither seen in the game), one
+  longer (Steingrad, 483 -> 1057: the start's own grid now finds the way through that
+  diagonal, before only a shifted grid found the short one). The bridge on the way from
+  the user's spot (BPI_Com_Bridge_E2) collides by its triangles in the game, which the
+  rebuild leaves out, so that whole way isn't checked offline. To check in the game: walk
+  to the purple chest from chest 07; the route goes through the bend (an `xt` among the
+  `ROUTE cells`), and back out of the tunnel from the chest.
+
 - **Under the bridge in the Grab des Imperators — fixed 2026-12-15, checked on the
   level's rebuilt collision, not yet walked in the game.** The user (D_Snow_2_3, Therion
   in the party): the purple chest (TrsrBx_Snow_D23_01 at (-2150,-11770), floor -99) "Nicht

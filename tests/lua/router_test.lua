@@ -185,5 +185,55 @@ test("the ledge rule under a beam: the ramp's floor between two cells is a slope
     assert(NV.rise_ok(R, nil, nil, { z = 45, k = 0 }, -510, 0, -640, 0, -20), "taken for a ledge")
 end)
 
+-- THE HÖHLE DER ECHSENMENSCHEN (user 2026-12-19: the purple chest "Nicht erreichbar"). The
+-- low tunnel to it begins with a diagonal bend ~100 wide between two blocking volumes,
+-- and on the grid its only step was a diagonal whose two straight steps beside it ended
+-- inside the volumes: the corner rule shut it.
+-- a solid {nx*x + ny*y <= d} (within 1500 of the origin), z0..z1
+local function halfplane(flags, nx, ny, d, z0, z1)
+    return { flags, -1500, 1500, -1500, 1500, z0, z1,
+        { -1, 0, 0, 1500, 1, 0, 0, 1500, 0, -1, 0, 1500, 0, 1, 0, 1500, 0, 0, -1, -z0, 0, 0, 1, z1,
+          nx, ny, 0, d } }
+end
+-- a corridor 110 wide along the diagonal y = x, its walls only the capsule's profile sees
+local function diagonal_corridor()
+    local s = 0.70711
+    return World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),     -- the ground
+        halfplane(2, s, -s, -55, 0, 400),              -- the wall north-west of it
+        halfplane(2, -s, s, -55, 0, 400),              -- ...and south-east
+    })
+end
+
+test("a diagonal passage: both straight steps beside it shut, the diagonal is the way", function()
+    local NV = Router.new(source, diagonal_corridor())
+    local res, node, R = Router.search(NV, -500, -500, 0, 500, 500, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells = Router.cells(NV, R, node)
+    assert(cells:find("xt"), "not as a diagonal passage's steps: " .. cells)
+end)
+
+test("a diagonal passage narrower than the body: no way", function()
+    local s = 0.70711
+    local NV = Router.new(source, World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        halfplane(2, s, -s, -35, 0, 400),              -- 70 wide: both side lines hit
+        halfplane(2, -s, s, -35, 0, 400),
+    }))
+    local res, _, R = Router.search(NV, -500, -500, 0, 500, 500, 0)
+    assert(res ~= "found", "found a way through: pops " .. tostring(R.pops))
+end)
+
+test("a start under a low ceiling: the floor under the player, not the ceiling", function()
+    -- the tunnel's roof 200..600 over the floor: traced from 160 over the capsule, the start's
+    -- floor was the roof, every first step a ledge, and no shifted grid started
+    local NV = Router.new(source, World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -1500, 1500, -300, 300, 200, 600),      -- the roof
+    }))
+    local res, _, R = Router.search(NV, 0, 0, 0, 1000, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops) .. ", ledges " .. tostring(R.nledge))
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -12012,8 +12012,10 @@ end
 -- ground height at cell (bx,by) approached from height za (down-trace from
 -- za+160 to za-240; false = void / too big a drop / no room to stand). Cached per cell
 -- + band. fromstart: za is the start node's, the player's capsule, not a floor.
-local function nav_ground(R, ksl, p, bx, by, za, fromstart)
-    local gk = cellkey(bx, by) .. "@" .. math.floor((za - R.pz) / 200 + 0.5)
+-- pre: a prefix for the cache key, entries of their own (a diagonal passage's step: "T",
+-- see NV.route_slice).
+local function nav_ground(R, ksl, p, bx, by, za, fromstart, pre)
+    local gk = (pre or "") .. cellkey(bx, by) .. "@" .. math.floor((za - R.pz) / 200 + 0.5)
     local c = R.gcache[gk]
     if c ~= nil then return c, 0 end
     local wx, wy = R.px + bx * NV.STEP, R.py + by * NV.STEP
@@ -12286,7 +12288,13 @@ local function nav_route_finish(goalnode)
             local par = R.came[nd.k]
             local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
             local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
-            if par and par.x ~= nd.x and par.y ~= nd.y then t = t .. "x" end
+            if par and par.x ~= nd.x and par.y ~= nd.y then
+                t = t .. "x"
+                -- (a diagonal passage's step, "t"; grazing a wall there: "ts")
+                local tw = R.ecache["t" .. par.k .. ">" .. nd.k]
+                if tw == nil then tw = R.ecache["t" .. nd.k .. ">" .. par.k] end
+                if tw then t = t .. (tw == "soft" and "ts" or "t") end
+            end
             if (nd.ox or 0) ~= 0 or (nd.oy or 0) ~= 0 then
                 t = t .. string.format("~%d", math.floor(math.abs((nd.ox or 0) + (nd.oy or 0)) + 0.5))
             end
@@ -12895,22 +12903,53 @@ end
 NV.SHIFTS = { { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 -- (why: "box" = out of cells, "cap" = out of traces / time. The whole area out of traces:
 -- a shifted grid starts without the traces done so far and can't get further.)
+-- The eight shifts are three grids: the four diagonal ones one (65,65 and -65,-65 lie a
+-- cell apart), the two along x another, the two along y the third.
+NV.shift_kind = function(d) return (d[1] ~= 0 and d[2] ~= 0) and 1 or (d[1] ~= 0 and 2 or 3) end
 NV.route_shift = function(R, why)
-    if R.shifted and (R.pops or 0) > 3 then return nil end
+    local i0 = (R.shift_i or 0) + 1
+    if R.shifted and (R.pops or 0) > 3 then
+        -- A SHIFTED GRID THAT SEARCHED AND FAILED: the next of the three grids, each once
+        -- (2026-12-19, the Höhle der Echsenmenschen: the tunnel to the purple chest begins
+        -- with a diagonal bend ~100 wide, and whether a grid's diagonal steps run down its
+        -- middle depends on where the grid lies -- from the plateau above it 5 starts in 75
+        -- found no way on their own grid nor on the (65,65) one, but did on the (65,0) one;
+        -- scripts/router-sim). Not for the search without people or from your trail: each
+        -- grid is another search of the whole area.
+        if R.nopeople or R.trailpre then return nil end
+        local k = NV.shift_kind(NV.SHIFTS[R.shift_i])
+        while NV.SHIFTS[i0] and NV.shift_kind(NV.SHIFTS[i0]) == k do i0 = i0 + 1 end
+        if not NV.SHIFTS[i0] then return nil end
+    end
     if R.whole and why == "cap" then return nil end
     local base = R.shifted or { x = R.px, y = R.py, z = R.pz }
     local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
     local p = get_player_obj()
     if not (ksl and p) then return nil end
     local h = NV.STEP / 2
-    for i = (R.shift_i or 0) + 1, #NV.SHIFTS do
+    for i = i0, #NV.SHIFTS do
         local d = NV.SHIFTS[i]
         local ax, ay = base.x + d[1] * h, base.y + d[2] * h
-        local okf, hitf, ohf = line_blocked(ksl, p, ax, ay, base.z + 160, ax, ay, base.z - 240)
+        local top = base.z + 160
+        local okf, hitf, ohf = line_blocked(ksl, p, ax, ay, top, ax, ay, base.z - 240)
+        local dist
         if okf and hitf then
-            local dist
             pcall(function() if type(ohf.Distance) == "number" then dist = ohf.Distance end end)
-            local az = dist and (base.z + 160 - dist) or base.z
+            -- (it began inside a low ceiling -- the tunnel in the Höhle der Echsenmenschen,
+            -- 2026-12-19: no shifted grid started there at all. Again from 55 over the
+            -- start, as nav_ground does under a beam; inside something there too: no start.)
+            if dist and dist < 1 then
+                top = base.z + 55
+                okf, hitf, ohf = line_blocked(ksl, p, ax, ay, top, ax, ay, base.z - 240)
+                dist = nil
+                if okf and hitf then
+                    pcall(function() if type(ohf.Distance) == "number" then dist = ohf.Distance end end)
+                    if dist and dist < 1 then hitf = false end
+                end
+            end
+        end
+        if okf and hitf then
+            local az = dist and (top - dist) or base.z
             local okl, hitl = line_blocked(ksl, p, base.x, base.y, base.z + 55, ax, ay, az + 55)
             -- (the walk goes from you to that start first: not through a person -- the
             -- traces don't see people, and a start 65 beyond a guard in a narrow street
@@ -13417,8 +13456,12 @@ NV.RISE_FREE, NV.RISE_MARGIN = 45, 12
 NV.rise_ok = function(R, ksl, p, best, ax, ay, bx, by, zb)
     local az = best.z
     if best.k == R.startk and not R.shifted then
-        -- (the start node's z is the player's capsule, not the floor: the floor under him)
-        if R.start_floor == nil then R.start_floor = NV.ground_at(R, ksl, p, R.px, R.py, R.pz) or false end
+        -- (the start node's z is the player's capsule, not the floor: the floor under him,
+        -- traced from the capsule's middle down -- free space, he stands there. Traced from
+        -- 160 over it, as the cells' floors are, it began inside a low ceiling and took that
+        -- for the floor: in the tunnel of the Höhle der Echsenmenschen, 2026-12-19, every
+        -- first step was a "ledge", the walk out of it "not reachable".)
+        if R.start_floor == nil then R.start_floor = NV.ground_at(R, ksl, p, R.px, R.py, R.pz - 160) or false end
         az = R.start_floor or (R.pz - (M.pfoot or 82))
     end
     if math.abs(zb - az) <= NV.RISE_FREE then return true end
@@ -13656,8 +13699,27 @@ NV.route_slice = function(R, budget, itercap, deadline)
                 local nx, ny = best.x + d[1], best.y + d[2]
                 local diag = d[1] ~= 0 and d[2] ~= 0
                 local inbox = nx >= R.minx and nx <= R.maxx and ny >= R.miny and ny <= R.maxy
+                -- A DIAGONAL PASSAGE (2026-12-19, the Höhle der Echsenmenschen, user: the
+                -- purple chest "Nicht erreichbar"): the low tunnel to it begins with a bend at
+                -- about 45 degrees, ~100 wide, between two blocking volumes. On the grid the
+                -- only step through it was a diagonal, and both straight steps beside it
+                -- ended inside the volumes -- no corner to cut there, only the passage. Where
+                -- NEITHER straight step beside a diagonal is open, the diagonal is a step on
+                -- level ground (below) if the body fits through all along it: the knee-high
+                -- lines (centre, 42 to each side) and the capsule profile's centre line, as
+                -- for every diagonal, and its side lines 40 out as for a straight step (both
+                -- hit: too narrow; one: it grazes a wall, "soft"). One open beside it: the
+                -- corner rule as before (the way around that corner is the open step). Not
+                -- from a slid point, not on step-in routes. (scripts/router-sim on the
+                -- level's collision: the strip before the bend -> the chest, NOT reachable
+                -- -> found.)
+                local tight = false
                 if inbox and diag and (fromslid or not (open4[d[1] .. ",0"] and open4["0," .. d[2]])) then
-                    inbox = false
+                    if fromslid or R.stepin or open4[d[1] .. ",0"] or open4["0," .. d[2]] then
+                        inbox = false
+                    else
+                        tight = true
+                    end
                 end
                 if inbox and fromslid then
                     -- from a slid point: straight steps only, slid again or back onto the grid
@@ -13669,7 +13731,12 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         blocked = blocked + 1
                     end
                 elseif inbox then
-                    local zb, used = nav_ground(R, ksl, p, nx, ny, best.z, best.k == R.startk and not R.shifted)
+                    -- (a diagonal passage's floor cached apart, "T": the floor cache is per
+                    -- cell and 200 high band, and what a step traces first there stands for
+                    -- the band -- a step up a steep snow slope, F_Snow_2_2, took the "no
+                    -- floor" these steps had traced from 160 lower, and the climb was lost)
+                    local zb, used = nav_ground(R, ksl, p, nx, ny, best.z, best.k == R.startk and not R.shifted,
+                        tight and "T" or nil)
                     budget = budget - used
                     if zb and math.abs(zb - best.z) <= 200
                         and (not R.stepin or NV.stepin_rise_ok(R, ksl, p, best, nx, ny, zb))
@@ -13785,6 +13852,49 @@ NV.route_slice = function(R, budget, itercap, deadline)
                             end
                             R.ecache[ekey] = w
                         end
+                        -- a diagonal passage (above): on level ground only -- its two ends
+                        -- and the floor halfway within 45 of each other (a way along a floor
+                        -- between walls, not a climb between two ledges: on the mountain
+                        -- town's slopes, T_Mount_L_A, such diagonals went up onto crates,
+                        -- scripts/router-sim compare.lua) -- and the body's sides on the
+                        -- capsule's profile too. Cached apart: the edge's w can come from its
+                        -- other end, where it was an ordinary diagonal.
+                        if w and tight then
+                            local tk = "t" .. ekey
+                            local tw = R.ecache[tk]
+                            if tw == nil then tw = R.ecache["t" .. nk .. ">" .. best.k] end
+                            if tw == nil then
+                                local fz = best.z   -- (the start: the floor under the player)
+                                if best.k == R.startk and not R.shifted then
+                                    fz = R.start_floor or (R.pz - (M.pfoot or 82))
+                                end
+                                local ax0, ay0 = R.px + best.x * NV.STEP, R.py + best.y * NV.STEP
+                                local bx0, by0 = R.px + nx * NV.STEP, R.py + ny * NV.STEP
+                                tw = false
+                                if math.abs(zb - fz) <= NV.RISE_FREE then
+                                    -- (the floor halfway, traced from the knee: under a low
+                                    -- ceiling too)
+                                    local zm, um = NV.ground_at(R, ksl, p, (ax0 + bx0) / 2, (ay0 + by0) / 2, fz - 105)
+                                    budget = budget - um
+                                    if zm and math.abs(zm - fz) <= NV.RISE_FREE and math.abs(zm - zb) <= NV.RISE_FREE then
+                                        local sx0, sy0 = d[2] * 40 / 1.41421, -d[1] * 40 / 1.41421
+                                        local sides = 0
+                                        for _, off in ipairs({ 1, -1 }) do
+                                            R.traces = R.traces + 1
+                                            budget = budget - 1
+                                            local oks, hits = line_blocked(ksl, p,
+                                                ax0 + sx0 * off, ay0 + sy0 * off, fz + 55,
+                                                bx0 + sx0 * off, by0 + sy0 * off, zb + 55, NV_TRACE)
+                                            if oks and hits then sides = sides + 1 end
+                                        end
+                                        tw = (sides == 0) or (sides == 1 and "soft")
+                                    end
+                                end
+                                if not tw then R.ntight = (R.ntight or 0) + 1 end
+                                R.ecache[tk] = tw
+                            end
+                            if not tw then w = false elseif tw == "soft" then w = "soft" end
+                        end
                         -- never through the TARGET's own door: a door is reached in
                         -- front of it ("through Room4" to Room4 made no sense). Per
                         -- job, so not in the (shared) cache.
@@ -13794,7 +13904,7 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         end
                         if w then
                             if w == true and not diag then open4[d[1] .. "," .. d[2]] = true end
-                            cand[#cand + 1] = { nx, ny, zb, nk, w, diag }
+                            cand[#cand + 1] = { nx, ny, zb, nk, w, diag, nil, tight }
                         elseif not diag then
                             if R.eside[ekey] or R.eside[nk .. ">" .. best.k] then
                                 local sw, so, sz, used2 = NV.slide_step(R, ksl, p, best, d, nx, ny)
@@ -13874,9 +13984,10 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     -- (an open doorway costs no stop: a step a little dearer than a soft one)
                     local doorc = (isdoor and R.doors[c[5]] and R.doors[c[5]].open) and 2 or 25
                     local step = isdoor and doorc or (soft and softc or (c[6] and 1.41421 or 1))
-                    -- a slid step: only where the grid has no way (narrow passages)
+                    -- a slid step: only where the grid has no way (narrow passages); a
+                    -- diagonal passage's step likewise (c[8])
                     local slid = so and (so[1] ~= 0 or so[2] ~= 0)
-                    if slid then step = step + 1 end
+                    if slid or c[8] then step = step + 1 end
                     local ng = best.g + step + pen
                     if ng < (R.gbest[nk] or 1e9) then
                         R.gbest[nk] = ng

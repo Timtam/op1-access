@@ -98,6 +98,15 @@ turns that section into the next version and uses it as the release notes.
   That exit lies across a wooden staircase, and the walk aimed at the top of a rock beside
   the stairs, which no way reaches. It now aims at the spot in the exit that you reach by
   walking straight from where you arrive through it, here the foot of the stairs.
+- The walker reaches the purple chest in the Höhle der Echsenmenschen. The low tunnel to
+  it begins with a narrow bend at an angle, and the search took a diagonal step only where
+  both straight steps beside it were open. Now a diagonal through a narrow passage on
+  level ground counts when your character fits through it.
+- When you stand in a low tunnel, the walker's search no longer measures the floor under
+  you from inside the ceiling. Every first step looked like a ledge then, and the way out
+  of such a tunnel was “not reachable”.
+- When a search finds no way, it now tries the two other shifted grids as well, not just
+  one. Whether a narrow passage at an angle fits the grid depends on where you stand.
 
 ### Menus
 

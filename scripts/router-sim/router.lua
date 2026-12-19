@@ -81,8 +81,8 @@ function Router.search(NV, sx, sy, sz, tx, ty, tz, walls)
   return res, node, R
 end
 
--- the cells as the game logs them (s soft, S through a wall, D door, x diagonal, ~ slid),
--- and the points (w = the step's kind)
+-- the cells as the game logs them (s soft, S through a wall, D door, x diagonal, t a diagonal
+-- passage's step / ts grazing a wall there, ~ slid), and the points (w = the step's kind)
 function Router.cells(NV, R, node)
   local pts, nd, cells = {}, node, {}
   while nd do
@@ -93,7 +93,12 @@ function Router.cells(NV, R, node)
     local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
     pts[#pts].w = w
     local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
-    if par and par.x ~= nd.x and par.y ~= nd.y then t = t .. "x" end
+    if par and par.x ~= nd.x and par.y ~= nd.y then
+      t = t .. "x"
+      local tw = R.ecache["t" .. par.k .. ">" .. nd.k]
+      if tw == nil then tw = R.ecache["t" .. nd.k .. ">" .. par.k] end
+      if tw then t = t .. (tw == "soft" and "ts" or "t") end
+    end
     if (nd.ox or 0) ~= 0 or (nd.oy or 0) ~= 0 then
       t = t .. string.format("~%d", math.floor(math.abs((nd.ox or 0) + (nd.oy or 0)) + 0.5))
     end

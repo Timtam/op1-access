@@ -40,8 +40,9 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
   or `under<z>` (the first floor below z, for a spot under a cliff or a bridge).
 - The output line has the numbers of the game's `ROUTE fail` / `ROUTE ok` lines; `path`
   prints the route's cells as the game's `ROUTE cells` line does (`s` a soft step, `S` one
-  through an invisible wall, `D` a door, `x` a diagonal, `~` a slid step), then its points
-  with their floors; `verbose` the router's own log lines.
+  through an invisible wall, `D` a door, `x` a diagonal, `xt` a diagonal through a narrow
+  passage, `xts` one grazing a wall there, `~` a slid step), then its points with their
+  floors; `verbose` the router's own log lines.
 - `norise` switches the ledge rule (`NV.rise_ok`) off, `noch0fences` lets channel 0 miss
   the fence boxes: to see which rule a failure hangs on.
 - `exitbox=cx,cy,w,h[,fx,fy]` adds another exit's trigger box the route keeps out of, as
@@ -151,6 +152,10 @@ end there half the time); before that, random spots on the highest floor, roofs 
 For 2026-12-13's changes: 900 searches on three levels, none lost, every route as long.
 For 2026-12-15's (floors under beams): 1200 on five levels, none lost; the first version
 lost one in Victorskuhl (T_Forest_L_A), steep steps whose top lies over the trace's start.
+For 2026-12-19's (diagonals through narrow passages, the start's floor in low tunnels, all
+three shifted grids): 1200 on eight levels, none lost, 24 won, one longer (Steingrad, 483 ->
+1057); a first version that changed how the floor cache is reused lost one in Steingrad
+and made climbs on steep snow slopes (F_Snow_2_2) go round.
 
 ## The radar's room at a spot
 
