@@ -24,6 +24,11 @@ and cliff meshes' convex collision, every other mesh's simple collision (boxes, 
 the KSMapEditor fence boxes along terrace edges, and the blocking volumes. The file is game
 data: keep it out of the repository.
 
+Meshes whose collision is their triangles (`CollisionTraceFlag: CTF_UseComplexAsSimple`)
+are left out; the last line counts them. Their convex hulls are filled blobs the game never
+traces: the bridge in the Höhle der Echsenmenschen (D_Desert_2_1, BPI_Com_Bridge_E2) stood
+as a ridge 344 high where you walk across it. So a way over such a mesh is missing offline.
+
 ## 2. A search
 
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
@@ -125,6 +130,7 @@ south part's lower floor, which the walk had called "not reachable":
 - Only the search: no walking, no people, no doors (their collision is in the level: shut,
   unless `open=`), no battles; walls learned from bumps only as given (`wall=`). The area
   box comes from the level's own extent, not from the field objects.
+- No landscape terrain, and no meshes that collide by their triangles (section 1).
 - The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua`,
   `via.lua` and the unit tests (`tests/lua/router_test.lua` and `via_test.lua`, made-up
   levels of boxes) share; when a marker moves, it names it. The cut ends at

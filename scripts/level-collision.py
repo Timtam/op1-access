@@ -14,7 +14,9 @@ What collides in an area level (UE 4.18 cooked):
   BoxComponents, invisible fences along terrace edges.
 - Every other mesh's simple collision (boxes, convexes) from its BodySetup: the Co_*
   collision meshes (chips, slopes, stairs), trees, rocks, fences. Components switched to
-  NoCollision and meshes without collision are left out.
+  NoCollision and meshes without collision are left out. So are meshes whose BodySetup
+  says CTF_UseComplexAsSimple: the game traces their triangles, and their simple hulls
+  are filled blobs (a bridge's end pieces); the triangles aren't read yet.
 - BlockingVolumes: invisible walls, filled water and off-map areas, bridge decks. Channel 0
   (the router's floor and wall traces) doesn't see them, the capsule's own profile does.
 
@@ -226,6 +228,7 @@ def main():
 
     # meshes: their BodySetup's simple collision
     geo = {}
+    ncomplex = [0]   # (meshes left out: complex as simple)
 
     def mesh_elements(path):
         if path in geo:
@@ -237,6 +240,14 @@ def main():
                 continue
             pr = p.props(i)
             if no_collision(pr.get("DefaultInstance")):
+                continue
+            # (complex as simple: the game queries the mesh's triangles, not these hulls --
+            # a bridge's end pieces, filled, stood as a ridge up to 344 high where a walk
+            # in the game crossed the bridge flat, the Höhle der Echsenmenschen,
+            # D_Desert_2_1. Left out: a way over such a mesh is missing offline, but no
+            # walls stand where the game has none.)
+            if pr.get("CollisionTraceFlag") == "CTF_UseComplexAsSimple":
+                ncomplex[0] += 1
                 continue
             ag = pr.get("AggGeom", {}) or {}
             for ce in ag.get("ConvexElems", []):
@@ -320,7 +331,8 @@ def main():
         for flags, b, pl in solids:
             f.write("{%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,{%s}},\n" % (flags, *b, ",".join("%.5f,%.5f,%.5f,%.2f" % q for q in pl)))
         f.write("}\n")
-    print("%d solids: %d mesh elements, %d fence boxes, %d volume pieces -> %s" % (len(solids), nmesh, nbox, nvol, out))
+    print("%d solids: %d mesh elements, %d fence boxes, %d volume pieces (%d meshes complex as simple, "
+          "left out) -> %s" % (len(solids), nmesh, nbox, nvol, ncomplex[0], out))
 
 
 if __name__ == "__main__":
