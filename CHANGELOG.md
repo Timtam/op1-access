@@ -107,6 +107,9 @@ turns that section into the next version and uses it as the release notes.
   of such a tunnel was “not reachable”.
 - When a search finds no way, it now tries the two other shifted grids as well, not just
   one. Whether a narrow passage at an angle fits the grid depends on where you stand.
+- The game no longer crashes when a scene that began at a prompt such as “Öffnen” ends
+  somewhere the scene has rebuilt. The mod read the prompt's old target, which the scene
+  had already removed. Such references are now checked before they are read.
 
 ### Menus
 

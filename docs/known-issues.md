@@ -627,6 +627,23 @@ Open:
 
 ## When the radar comes back
 
+- **The prompt's target after a scene: crashed once, fixed, not tried again.** (User
+  2026-12-20, Tressa's chapter scene with Kapitän Leon, level 164: a hard crash in UE4SS
+  right as the radar came back.) The scene began at a door's "Öffnen" prompt, ran seven
+  minutes through several fades, and built the town anew. ~10 ms after the radar went live
+  the game died (UE4's minidump in `Documents\My Games\Octopath_Traveler\Crashes`, a copy
+  in `build/user-logs/crash-20261220-000414`): an access violation reading 0x1e in UE4SS's
+  GetFName (GetNamePrivate of an object at 6), five Lua calls deep under the tick hook =
+  radar pump -> M.poll_action_popup -> its target -> class_name_of. The prompt widget
+  outlives scenes; its TargetActor still pointed at the freed door, UE4SS's IsValid said
+  yes (the old index's slot held another object), and GetClass() took the class from the
+  freed memory. Now such pointers are checked by address with the shim's SEH-guarded
+  reads before UE4SS touches them (M.obj_live: not being destroyed, and the class chain
+  ends at the class "Class" within three steps): the prompt's target, the walker's door
+  check of it, the talk pick (refTalkChara), and every class_name_of. Checked in a unit
+  test (stale_object_test.lua). Other widget lists read after scenes (the minimap's icons)
+  still go through UE4SS's IsValid.
+
 - **After a battle: tried in the game (2026-11-17, Maiya caves).** In a battle the input
   is away from the character all along: 0/0 during actions, 1/0 (MODE_UI) in the
   command menus. It comes back (0/1) in the same moment the battle mode ends. The radar

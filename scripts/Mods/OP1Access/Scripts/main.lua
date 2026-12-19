@@ -832,6 +832,12 @@ end
 -- ---------------------------------------------------------------------------
 local function class_name_of(uobject)
     if not uobject then return nil end
+    -- (the object checked by address first, M.obj_live: a freed one's class pointer is
+    -- garbage, and UE4SS's GetClass():GetFName() read it natively -- the crash after a
+    -- chapter scene, 2026-12-20. No address to check: as before.)
+    local a
+    pcall(function() a = uobject:GetAddress() end)
+    if a ~= nil and M.obj_live and not M.obj_live(a) then return nil end
     local name = nil
     pcall(function()
         local cls = uobject:GetClass()
@@ -7728,6 +7734,44 @@ M.kept = function(h)
     local ok = false
     pcall(function() ok = h.o:IsValid() end)
     return ok and h.o or nil
+end
+-- AN OBJECT BY ADDRESS, BEFORE UE4SS TOUCHES IT (2026-12-20, user: a hard crash in UE4SS
+-- at the end of a chapter scene, Tressa and Kapitän Leon in level 164). A pointer read
+-- from a widget or the player -- the prompt's TargetActor, the talk pick -- can outlive its
+-- object: the scene had begun at a door's "Öffnen" prompt and built the town anew, and at
+-- its end the prompt still pointed at the freed door. UE4SS's IsValid said yes (the slot
+-- of the old object's index held another one), and GetClass():GetFName() took the class
+-- from the freed memory (6): an access violation inside UE4SS that pcall can't catch. Here
+-- the shim's SEH-guarded reads check it first: the flags (not being destroyed) and the
+-- class chain -- the object's class, that class's class, ... must end at the class "Class",
+-- whose class is itself, within three steps. Freed memory that still holds its old bytes
+-- passes, but then the class it names is a real one. No shim: true (as before).
+M.obj_live = function(a)
+    if not (shim and shim.Peek) then return true end
+    if type(a) ~= "number" or a < 0x10000 then return false end
+    local live = false
+    pcall(function()
+        local fl = shim.Peek(a + 8, "i32")
+        if fl == nil or (math.floor(fl) & 0x18000) ~= 0 then return end
+        local c = shim.Peek(a + 0x10, "ptr")
+        for _ = 1, 3 do
+            if type(c) ~= "number" or c < 0x10000 then return end
+            local cc = shim.Peek(c + 0x10, "ptr")
+            if cc == c then live = true; return end
+            c = cc
+        end
+    end)
+    return live
+end
+-- The object pointer at offset off inside o, read raw: true when it is set and holds a
+-- live object (M.obj_live), so reading it through UE4SS (o.Name) wraps no freed one.
+-- false: unset or gone; true without the shim (as before).
+M.live_ptr = function(o, off)
+    if not (shim and shim.Peek) then return true end
+    local a = M.addr_of(o)
+    if not (a and a ~= 0) then return false end
+    local p = shim.Peek(a + off, "ptr")
+    return p ~= nil and p ~= 0 and M.obj_live(p)
 end
 
 -- The level the player is in (LevelManagerBP_C.CurrentLevelID, e.g. 77 = the academy's
@@ -15363,7 +15407,8 @@ NV.door_auto_start = function()
     local cls
     pcall(function()
         local pw = M.kept(M.popup_widget_h)
-        local ta = pw and pw.TargetActor
+        -- (its target checked by address first: M.obj_live, M.poll_action_popup)
+        local ta = pw and M.live_ptr(pw, M.POPUP_TARGET) and pw.TargetActor
         if ta and ta:IsValid() then cls = class_name_of(ta) end
     end)
     if cls ~= "HouseEnterTriggerBP_C" and cls ~= "LevelTrigger_C" then
@@ -16992,6 +17037,7 @@ end
 -- Visibility 0; ShowHorizontalBox holds the key glyph (Image_Text, a circled letter
 -- like "Ⓔ") and the action text ("Öffnen"). Speak "Öffnen, E" when it appears or
 -- changes; nothing when it goes away. Property reads only, cached widget.
+M.POPUP_TARGET = 0x268   -- ActionPopupWidget_C.TargetActor (object dump)
 M.poll_action_popup = function()
     local w = M.kept(M.popup_widget_h)   -- (a handle: checked with the shim first)
     if not w then
@@ -17031,11 +17077,16 @@ M.poll_action_popup = function()
     -- whose prompt it is (TargetActor, +0x268): a person's own -- "Untersuchen" at a
     -- villager lying on the ground -- gets the name in front; next to a chest it was taken
     -- for the chest's (user 2026-11-23). The walker checks it too (NV.prompt_is_item).
+    -- The pointer is checked by address before UE4SS reads it (M.obj_live): a scene that
+    -- began at a door's prompt and built the town anew left it on the freed door, and the
+    -- class read from there took the game down (2026-12-20).
     local tcls, taddr, tname
-    pcall(function()
-        local ta = w.TargetActor
-        if ta and ta:IsValid() then tcls = class_name_of(ta); taddr = ta:GetAddress() end
-    end)
+    if M.live_ptr(w, M.POPUP_TARGET) then
+        pcall(function()
+            local ta = w.TargetActor
+            if ta and ta:IsValid() then tcls = class_name_of(ta); taddr = ta:GetAddress() end
+        end)
+    end
     if tcls == "KSFieldNPCCharacter_C" and taddr and shim and shim.NpcName then
         pcall(function() tname = shim.NpcName(taddr) end)
         if tname == "" or tname == "???" then tname = nil end
@@ -17274,11 +17325,14 @@ end
 -- and forth); a path action that shows up later for the same NPC upgrades the hint
 -- once. A pick that was gone for > 2 s is announced again. Exploring only.
 M.PATH_CUE, M.TALK_CUE = 8, 9   -- on M: the main chunk is near Lua's 200-local limit
+M.TALK_PICK = 0x9C8   -- KSPlayerCharacter_C.refTalkChara (object dump)
 M.interact_poll = function()
     local now = os.clock()
     local taddr, tobj = 0, nil
     local p = get_player_obj()
-    if p then pcall(function()
+    -- (the pick checked by address before UE4SS reads it, M.obj_live: a scene can free the
+    -- person it points at, as with the prompt's target, 2026-12-20)
+    if p and M.live_ptr(p, M.TALK_PICK) then pcall(function()
         local o = p.refTalkChara
         if o and o:IsValid() then taddr = o:GetAddress(); tobj = o end
     end) end
