@@ -5,6 +5,8 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Exploring
 
 - The arena in Victorskuhl, the theaters and the auction room sound like stone halls, not
