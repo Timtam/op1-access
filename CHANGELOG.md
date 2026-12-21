@@ -31,6 +31,14 @@ turns that section into the next version and uses it as the release notes.
   on from inside. A person also counts as reached only where no wall stands between you;
   a counter doesn't count, since the game lets you talk across one. The same goes for
   the guide (Shift + Backspace).
+- The walker finds exits that go down stairs under a wall or lie behind a front door. In
+  Yvon's birthplace the passage to the cellar was “not reachable”, and from outside, the
+  way back into the house went through the neighbour's house and over the roofs. The
+  stairs run under a wall, so the mod saw no ground there, and the house is filled with an
+  invisible block whose top it took for the place to go. Now it goes where a straight walk
+  from the exit's arrival point leads: down the stairs, or up to the front door, which it
+  opens. The entrances of Haus Morlock, of the Subterranean Study in Atlasdam and of the
+  mansion in Riverford had the same problem.
 
 ### Battles
 

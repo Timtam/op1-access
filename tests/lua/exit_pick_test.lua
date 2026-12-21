@@ -7,6 +7,8 @@
 -- And Steingrad (2026-12-17): both exits' spawns stand at another level than their boxes,
 -- and "the spawn's level first" took a floor nothing reaches (a ledge under a bridge, a
 -- wall's top).
+-- And Yvon's birthplace (2026-12-21): the cellar's passage stands on stairs going down under
+-- a wall (no floor from above), the front door's in a house filled by an invisible volume.
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\exit_pick_test.lua scripts\Mods\OP1Access\Scripts\main.lua [temp dir]
 
@@ -18,7 +20,11 @@ local fn = source:match("(NV%.exit_pick = function%(.-\nend)\n")
 assert(fn, "no NV.exit_pick in main.lua")
 local NV = {}
 local env = { NV = NV, math = math, table = table, ipairs = ipairs, type = type }
--- (the constants: NV.EXIT_BODY up to the function)
+-- (the box's helpers it uses, and the constants: NV.EXIT_BODY up to the function)
+for _, name in ipairs({ "box_local", "box_dist" }) do
+    local h = assert(source:match("(NV%." .. name .. " = function%(.-\nend)\n"), "no NV." .. name)
+    assert(load(h, "=" .. name, "t", env))()
+end
 assert(load(assert(source:match("(NV%.EXIT_BODY = .-)\nNV%.exit_pick = function"), "no NV.EXIT_BODY"), "=consts", "t", env))()
 assert(load(fn, "=exit_pick", "t", env))()
 
@@ -165,6 +171,71 @@ test("a floor no body there fires is still the last resort", function()
     local function over(x, y, hi, lo) return (550 <= hi and 550 >= lo) and 550 or false end
     local _, _, z = NV.exit_pick(0, 0, 300, 150, 50, 1, 0, 0, -400, over, 200, nil)
     assert(z == 550, "the one floor: " .. tostring(z))
+end)
+
+test("the box's very top is no place in it, only the last resort", function()
+    -- a box 0..400 high; its middle filled up to 400, beside it (x >= 100) ground at 0
+    local function filled(x, y, hi, lo)
+        if x < 100 then return (hi >= 400 and lo <= 400) and 400 or false end
+        return (0 <= hi and 0 >= lo) and 0 or false
+    end
+    local x, _, z = NV.exit_pick(0, 0, 200, 300, 50, 1, 0, 0, -400, filled, 200, nil)
+    assert(z == 0 and x >= 100, string.format("the ground beside it: (%s,%s)", tostring(x), tostring(z)))
+    local _, _, z2 = NV.exit_pick(0, 0, 200, 60, 50, 1, 0, 0, -400, filled, 200, nil)
+    assert(z2 == 400, "nothing else: its top " .. tostring(z2))
+end)
+
+-- Yvon's birthplace (D_Mount_2_2, 2026-12-21), the passage to the cellar: the box at
+-- (4850,1340,3025), 100 x 210 x 600, on a staircase that goes down from the hall (3101, x >=
+-- 5400) to 2850 under it, between two walls (the body has y 1267 to 1403); over the stairs'
+-- foot (x < 4950) the hall's wall from 3094 up: a trace from over it begins inside.
+local function cellar(x, y, hi, lo)
+    if y < 1267 or y > 1403 or (x < 4950 and hi > 3094) then return false end
+    local z = (x >= 5400) and 3101 or math.max(2850, 3101 - (5400 - x) * 0.4564)
+    return (z <= hi and z >= lo) and z or false
+end
+
+test("Yvon's cellar: the stairs the walk goes down, under a wall no trace from above passes", function()
+    local x, y, z, tried = NV.exit_pick(4850, 1340, 3025, 50, 105, 1, 0, 5500, 1340, cellar, 300, 3250)
+    assert(z and math.abs(z - 2850) < 1, "the stairs' foot: " .. tostring(z))
+    assert(x == 4850 and y == 1340 and tried == 1, string.format("(%s,%s) after %s", x, y, tried))
+end)
+
+-- ...and its front door from the street (T_Mount_L_B): the box at (125,-400,200), 64 x 160 x
+-- 400, behind the shut door (x 62 to 112, up to 400), in an invisible volume that fills the
+-- house (x >= 100, z 200 to 400 = the box's top). The spawn on the street, 201.
+local function house(x, y, hi, lo)
+    if x >= 62 then return (hi >= 400 and lo <= 400) and 400 or false end   -- (else it begins inside)
+    return (201 <= hi and 201 >= lo) and 201 or false
+end
+
+test("Yvon's front door: the spot in front of it, not the filled house's top", function()
+    local x, y, z = NV.exit_pick(125, -400, 200, 32, 80, 1, 0, -120, -400, house, 200, 300)
+    assert(z == 201, "on the street: " .. tostring(z))
+    assert(y == -400 and x > 20 and x < 62, string.format("before the door: (%s,%s)", x, y))
+end)
+
+test("the spot in front only where the box has no floor, and only near it", function()
+    -- ground at 0, the box at (500,0,100) with x 468 to 532; a fence all across at x 400 to
+    -- 440: the ground in the box is the goal, whatever the walk
+    local function fence(x, y, hi, lo)
+        if x >= 400 and x <= 440 then return false end
+        return (0 <= hi and 0 >= lo) and 0 or false
+    end
+    local x, _, z = NV.exit_pick(500, 0, 100, 32, 200, 1, 0, 0, 0, fence, 200, 50)
+    assert(x == 500 and z == 0, string.format("in the box: (%s,%s)", tostring(x), tostring(z)))
+    -- no floor from the fence on: the last spot before it (68 to 100 from the box)...
+    local function blocked(from)
+        return function(x, y, hi, lo)
+            if x >= from then return false end
+            return (0 <= hi and 0 >= lo) and 0 or false
+        end
+    end
+    x, _, z = NV.exit_pick(500, 0, 100, 32, 200, 1, 0, 0, 0, blocked(400), 200, 50)
+    assert(x and x < 400 and x >= 368 and z == 0, "in front of it: " .. tostring(x))
+    -- ...but none from farther off: the walk stops 150 short, nothing found
+    x = NV.exit_pick(500, 0, 100, 32, 200, 1, 0, 0, 0, blocked(320), 200, 50)
+    assert(x == nil, "too far: " .. tostring(x))
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

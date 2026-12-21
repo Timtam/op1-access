@@ -12306,10 +12306,24 @@ end
 -- (floor_at), at most NV.EXIT_RISE over the last one and NV.EXIT_DROP under it -- stairs and
 -- ramps go, walls, rails and drops don't. At most NV.EXIT_WALKS walks of up to
 -- NV.EXIT_WALK; none gets there: the rules above, as before.)
+-- (2026-12-21, user in Yvon's birthplace: "here he doesn't find a way", to the cellar. The
+-- passage's box stands on a staircase going down under the hall's wall: every trace from
+-- above began inside that wall -- no floor in any of the 6 places, so the goal was the actor
+-- in the wall. The walk from the spawn was only asked whether it leads to a floor already
+-- found. Now it comes first, and the floor it arrives on in the box IS the goal -- 2850,
+-- under a ceiling at 3094.
+-- And from outside, back into that house: the box lies behind the front door in an invisible
+-- volume that fills the whole house, and that volume's top, 400 = the box's very top, was
+-- the goal: the walk led through the neighbour's house and over the roofs. A body on the
+-- box's top isn't in the box: its feet have to be NV.EXIT_TOP under it. With no place in
+-- the box, the goal is where the walk from the spawn stops, at most NV.EXIT_SHORT short of
+-- the box: the spot in front of the door, which opens from there -- the walk pushes on
+-- through an exit, nav_drive.)
 -- ez: the box's half height (nil: 200 as before), sz: the spawn's height (nil: any)
 NV.EXIT_BODY = 170   -- (the capsule: 82 from the floor to its middle, M.pfoot)
+NV.EXIT_TOP, NV.EXIT_SHORT = 5, 100
 NV.EXIT_RISE, NV.EXIT_DROP = 45, 60    -- (a walk's step up / down every 40)
-NV.EXIT_WALK, NV.EXIT_WALKS = 1000, 6
+NV.EXIT_WALK, NV.EXIT_WALKS = 1000, 12
 NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     local fl = math.sqrt(fx * fx + fy * fy)
     if fl < 0.01 then return nil, nil, nil, 0 end
@@ -12325,31 +12339,43 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
     table.sort(ss, function(a, b) return math.abs(a - s0) < math.abs(b - s0) end)
     local hz = ez or 200
     local hi, lo = cz + hz + 100, cz - hz - 200
-    -- a body standing on floor z is in the box (feet not over its top, head over its bottom)
-    local function fires(z) return z <= cz + hz + 5 and z + NV.EXIT_BODY >= cz - hz end
+    -- a body standing on floor z is in the box (feet under its top, head over its bottom)
+    local function fires(z) return z <= cz + hz - NV.EXIT_TOP and z + NV.EXIT_BODY >= cz - hz end
     local fs
     if sz then
         fs = floor_at(sx, sy, sz + 160, sz - 240)
         if fs and not fires(fs) then sz = nil end   -- (no floor found there: its level, as before)
     end
-    -- the spawn's floor leads to floor z at (x, y) in a straight walk
-    local walks = 0
-    local function walk_to(x, y, z)
+    -- the floor a straight walk from the spawn's arrives on at (x, y), or nil; one that is
+    -- stopped near the box: the nearest such spot is kept (stop)
+    local walks, stop, stopd = 0, nil, nil
+    local box = { cx = cx, cy = cy, ex = ex, ey = ey, fx = fx, fy = fy }
+    local function walk_to(x, y)
         local d = math.sqrt((x - sx) ^ 2 + (y - sy) ^ 2)
-        if not fs or d > NV.EXIT_WALK or walks >= NV.EXIT_WALKS then return false end
+        if not fs or d > NV.EXIT_WALK or walks >= NV.EXIT_WALKS then return nil end
         walks = walks + 1
-        local n, w = math.max(1, math.ceil(d / 40)), fs
+        local n, w, qx, qy = math.max(1, math.ceil(d / 40)), fs, sx, sy
         for i = 1, n do
-            w = floor_at(sx + (x - sx) * i / n, sy + (y - sy) * i / n, w + NV.EXIT_RISE, w - NV.EXIT_DROP)
-            if not w then return false end
+            local nx, ny = sx + (x - sx) * i / n, sy + (y - sy) * i / n
+            local f = floor_at(nx, ny, w + NV.EXIT_RISE, w - NV.EXIT_DROP)
+            if not f then
+                local o = NV.box_dist(box, qx, qy)
+                if o <= NV.EXIT_SHORT and fires(w) and (not stopd or o < stopd) then
+                    stop, stopd = { qx, qy, w }, o
+                end
+                return nil
+            end
+            w, qx, qy = f, nx, ny
         end
-        return math.abs(w - z) < 30
+        return w
     end
     local tried, first, best, bscore, worst, wscore = 0, nil, nil, nil, nil, nil
     for _, s in ipairs(ss) do
         if tried >= 80 then break end
         tried = tried + 1
         local x, y = cx + s * ux, cy + s * uy
+        local w = walk_to(x, y)
+        if w and fires(w) then return x, y, w, tried end
         -- (first at the spawn's own level: the Secret Path's mouth is a passage under a rock
         -- whose top, 6 m up, a trace from the box's top found first; then the box's height)
         local z = sz and floor_at(x, y, sz + 160, sz - 240) or nil
@@ -12357,21 +12383,19 @@ NV.exit_pick = function(cx, cy, cz, ex, ey, fx, fy, sx, sy, floor_at, ez, sz)
         if not z then
             z = floor_at(x, y, hi, lo)
             -- over the box's top: what is under it
-            if z and z > cz + hz + 5 then z = floor_at(x, y, cz + hz, lo) or z end
+            local top = cz + hz - NV.EXIT_TOP
+            if z and z > top then z = floor_at(x, y, top, lo) or z end
         end
         if z then
             local dz = sz and math.abs(z - sz) or 0
             local score = math.abs(s - s0) + 2 * dz
             if not fires(z) then
                 if not wscore or score < wscore then worst, wscore = { x, y, z }, score end
-            else
-                if walk_to(x, y, z) then return x, y, z, tried end
-                if dz < 250 then first = first or { x, y, z }
-                elseif not bscore or score < bscore then best, bscore = { x, y, z }, score end
-            end
+            elseif dz < 250 then first = first or { x, y, z }
+            elseif not bscore or score < bscore then best, bscore = { x, y, z }, score end
         end
     end
-    best = first or best or worst
+    best = first or best or stop or worst
     if best then return best[1], best[2], best[3], tried end
     return nil, nil, nil, tried
 end

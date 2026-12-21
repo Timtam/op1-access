@@ -988,6 +988,32 @@ Open:
 
 ## Navigation
 
+- **Exits down stairs under a wall and behind front doors: offline only (2026-12-21).**
+  Yvon's birthplace (D_Mount_2_2, user: "here he doesn't find a way"): the passage to the
+  cellar, LevelTrigger_To_D_Mount_2_2_B_32, has its box (100 x 210 x 600 at
+  (4850,1340,3025)) on a staircase that goes down from the hall (3101) to 2850 under the
+  hall's wall (solid from 3094 up). Every trace from above began inside that wall, so
+  NV.exit_pick found no floor (`EXIT goal ... none, the actor after 6 tries`) and the goal
+  was the actor's own spot in the wall: "Nicht erreichbar, auch nicht durch die
+  Durchgänge". From outside ("and from here he doesn't get back to the house"), T_Mount_L_B:
+  the box of LevelTrigger_To_D_Mount_2_3 (x 93 to 157, z 0 to 400) lies behind the shut
+  front door (x 62 to 112) in a BlockingVolume that fills the house from x 100 on, z 200 to
+  400. That volume's top, 400, was the goal, and the way there (4099, 55335 traces) went
+  through the neighbour's house and over the roofs. Now the walk from the spawn comes
+  first, and the floor it arrives on in the box is the goal (2850); a floor at the box's
+  very top doesn't count (`NV.EXIT_TOP`); and with no floor in the box the goal is where
+  the walk stops, up to 100 short of the box (`NV.EXIT_SHORT`): the spot in front of the
+  door, (55,-400,201). The walk pushes on through an exit anyway: at the door the game
+  shows "Öffnen, E" (the door's trigger reaches 40 in front of it), the walker opens it,
+  and the body touches the box 7 before the volume stops it. Rebuilt collision, old goals
+  against new: 9 levels as before but for these two; and 8 more, picked because a house
+  door or a filled volume stands at an exit (6 and 59 of the 416): 4 exits without a goal
+  or with the volume's top (Haus Morlock from F_Cliff_2_1, the Studierzimmer from
+  T_Plain_L_B, both of Riverford's mansion from T_River_M_B), all found from their spawns
+  now, the rest the same. The other levels aren't rebuilt: an exit there may still have no
+  goal or a wrong one (the log's `EXIT goal` line). To check in the game: the walk from
+  Yvon's room to the cellar, and from outside back in (the door opens, then the next
+  area).
 - **Exits across stairs: offline only (2026-12-18).** In Felsfall (T_Cliff_L_A)
   "Felsfall-Unterland" was "Nicht erreichbar" (user: "in Felsfall I can't reach the lower
   town any more"). The exit's box, 64 x 600 x 400 at (-2500,-1900,-1100), stands across a
