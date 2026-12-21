@@ -125,5 +125,104 @@ test("help lines: a beast's skills, a follower's ability, no names in a sentence
     eq(M.help_has_name("Attack random foes with a polearm 5 to 10 times.", "Attack"), false, "Attack in a sentence")
 end)
 
+-- THE GAME'S OWN EXTRA ACTIONS (M.bt_doer; user 2026-12-21: "Geduld" said as Ophilia's,
+-- Cyrus's or "Angriff: Geduld" -- always Therion's -- and "Angriff: Doppelschlag" 52 times).
+-- The battle manager in fake memory: its ActionParam (the action it plays) and its turn
+-- order (BattleActionOrderBP, ActionOrder).
+local D = {}   -- the doer's code in its own table, with the memory it reads
+do
+    local function grab(pat, what)
+        local s = source:match(pat)
+        assert(s, "no " .. what .. " in main.lua")
+        return s
+    end
+    local code = table.concat({
+        grab("M%.BT_ACTIVE, M%.BT_ORDER, M%.BT_ROUND, M%.BT_NEXT = [^\n]+", "M.BT_ORDER"),
+        grab("M%.BT_PARAM, M%.BT_PARAM_ID, [^\n]+", "M.BT_PARAM"),
+        grab("M%.BT_EXTRA = %b{}", "M.BT_EXTRA"),
+        grab("M%.BT_LAST_ACT = \"[^\"]+\"", "M.BT_LAST_ACT"),
+        grab("(M%.bt_array = function%(.-\nend)\n", "M.bt_array"),
+        grab("(M%.bt_first_again = function%(.-\nend)\n", "M.bt_first_again"),
+        grab("(M%.bt_doer = function%(.-\nend)\n", "M.bt_doer"),
+    }, "\n")
+    D.mem = {}
+    D.shim = { Peek = function(a, ty) return D.mem[a] end }
+    D.M = { bt = { mgr_h = "h" }, kept = function(h) return h and "mgr" or nil end,
+        addr_of = function(o) return o == "mgr" and D.MGR or nil end,
+        game_lang = function() return "de" end,
+        gt_label = function(l) return l == "BT_ABI_NAME_144" and "Geduld" or nil end,
+        gametext = function(c, n) return D.texts[c] end,
+        bt_enemies = function() return D.enemies end, bt_party = function() return D.party end }
+    assert(load(code, "=doer", "t", { M = D.M, shim = D.shim, ipairs = ipairs, table = table }))()
+end
+local THE, CYR, OPH2, HAA2, OLB2, WOLF = 0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x2000
+D.MGR, D.ORD, D.ARR = 0x10000, 0x20000, 0x30000
+D.party = { { addr = CYR, name = "Cyrus" }, { addr = THE, name = "Therion" }, { addr = OPH2, name = "Ophilia" },
+    { addr = HAA2, name = "H'aanit" }, { addr = OLB2, name = "Olberic" } }
+D.enemies = { { addr = WOLF, name = "Ergrauter Heuler" } }
+D.texts = { [11] = "Doppelschlag", [12] = "Auge um Auge", [13] = "Anspringen", [14] = "Wunden heilen" }
+-- the round's order as the manager holds it
+local function order(list)
+    D.mem[D.MGR + D.M.BT_ORDER] = D.ORD
+    D.mem[D.ORD + D.M.BT_ROUND], D.mem[D.ORD + D.M.BT_ROUND + 8] = D.ARR, #list
+    for i, a in ipairs(list) do D.mem[D.ARR + 8 * (i - 1)] = a end
+end
+-- the action it plays: doer, AbilityID, its name's label (a text id here), an extra action?
+local function param(doer, id, name, extra)
+    D.mem[D.MGR + D.M.BT_PARAM] = doer
+    D.mem[D.MGR + D.M.BT_PARAM_ID] = id
+    D.mem[D.MGR + D.M.BT_PARAM_NAME], D.mem[D.MGR + D.M.BT_PARAM_NAME + 4] = name, 0
+    D.mem[D.MGR + D.M.BT_PARAM_ADD] = extra and 1 or 0
+end
+
+test("Geduld: the traveler put first in the round's order, not whoever acted last", function()
+    D.M.bt_la_lang = nil
+    param(OPH2, 2001, 14, false)   -- (Ophilia's Wunden heilen still in the ActionParam)
+    order({ THE, CYR, WOLF, THE, OPH2, HAA2 })
+    local who, why = D.M.bt_doer("Geduld")
+    eq(who, "Therion"); eq(why, "first in the order", "why")
+end)
+
+test("Geduld for two: both put first, the later one in front", function()
+    order({ HAA2, THE, CYR, WOLF, THE, OPH2, HAA2 })
+    eq(D.M.bt_doer("Geduld"), "H'aanit, Therion")
+    -- (one who doesn't come again later wasn't put first: the round's own start)
+    order({ THE, CYR, WOLF, THE, OPH2, HAA2 })
+    eq(D.M.bt_doer("Geduld"), "Therion")
+end)
+
+test("Geduld without a traveler first in the order: no doer (the usual rules)", function()
+    order({ WOLF, THE, CYR })
+    eq(D.M.bt_doer("Geduld"), nil)
+end)
+
+test("Doppelschlag after Therion's attack: Therion's (the action's own doer)", function()
+    param(THE, 1003, 11, true)
+    local who, why = D.M.bt_doer("Doppelschlag")
+    eq(who, "Therion"); eq(why, "extra action 1003", "why")
+end)
+
+test("a counter in an enemy's turn: the traveler who counters", function()
+    param(OLB2, 1001, 12, true)
+    eq(D.M.bt_doer("Auge um Auge"), "Olberic")
+end)
+
+test("a beast's skill, an ordinary action, a banner of something else: no doer from here", function()
+    param(HAA2, 5012, 13, true)   -- (H'aanit's beast: an extra action of hers, its own ID)
+    eq(D.M.bt_doer("Anspringen"), nil, "the beast's skill")
+    param(OPH2, 1004, 14, false)
+    eq(D.M.bt_doer("Wunden heilen"), nil, "not an extra action")
+    param(THE, 1003, 11, true)
+    eq(D.M.bt_doer("Ihr habt die Bestie gefangen!"), nil, "the banner isn't the action's")
+    D.mem[D.MGR + D.M.BT_PARAM] = 0x7777
+    eq(D.M.bt_doer("Doppelschlag"), nil, "a doer no list knows")
+end)
+
+test("no manager: no doer", function()
+    D.M.bt.mgr_h = nil
+    eq(D.M.bt_doer("Geduld"), nil)
+    D.M.bt.mgr_h = "h"
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

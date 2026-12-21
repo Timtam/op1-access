@@ -5188,6 +5188,69 @@ M.bt_turn_state = function()
     return { sup_turn = st ~= nil and st ~= 0, action = shim.Peek(ma + M.BT_ACTION, "ptr"),
         active = shim.Peek(ma + M.BT_ACTIVE, "ptr") }
 end
+-- THE GAME'S OWN EXTRA ACTIONS (user 2026-12-21: "Geduld" said as Ophilia's, Cyrus's or
+-- "Angriff: Geduld" -- it is always Therion's; the log also had "Angriff: Doppelschlag"
+-- 52 times). ActionCharacter stays the one whose turn it is; who does an action the game
+-- adds is elsewhere (BattleManagerBP, cooked bytecode):
+-- * EXTRA ACTIONS (AdditiveTurn): Auge um Auge (counter, AbilityID 1001), Zufallsangriff
+--   (1002), Doppelschlag (1003), Wiederbeleben (a support skill's revive, 1004),
+--   Reflektieren (1000, 1005). The manager plays them from its ActionParam (+0x3E0, a
+--   BattleActionParam): Enforcer (+0x0), the command (Ability, +0x18: AbilityID +0x0,
+--   DisplayName +0x8 -- the banner's label), AdditiveTurn (+0xA4). Doppelschlag after
+--   Therion's attack was taken for something his command had called (H'aanit's beast,
+--   M.bt_action_who). Only these six: a beast's skill is an extra action of H'aanit's too.
+-- * GEDULD (Patience, BT_ABI_NAME_144, a hunter's support skill: 25 % for another action
+--   at the round's end): EndTurn puts each traveler it picks first in the round's order
+--   (BattleActionOrderBP.InterceptActionOrder type 1: inserted at 0), then opens the
+--   banner -- no ActionParam, and ActionCharacter is whoever acted last.
+-- -> the name, why (for the log) -- or nil: the usual rules (M.bt_action_who).
+M.BT_PARAM, M.BT_PARAM_ID, M.BT_PARAM_NAME, M.BT_PARAM_ADD = 0x3E0, 0x3F8, 0x400, 0x484
+M.BT_EXTRA = { [1000] = true, [1001] = true, [1002] = true, [1003] = true, [1004] = true, [1005] = true }
+M.BT_LAST_ACT = "BT_ABI_NAME_144"
+-- the travelers put first in the round's order: the first one, and those after it that
+-- come again later in the round (each picked one is in it twice) -> { name, ... } or nil
+M.bt_first_again = function(round, party)
+    local out = {}
+    for i, a in ipairs(round) do
+        local nm = party[a]
+        if not nm then break end
+        if i > 1 then
+            local again = false
+            for j = i + 1, #round do
+                if round[j] == a then again = true; break end
+            end
+            if not again then break end
+        end
+        out[#out + 1] = nm
+    end
+    return out[1] and out or nil
+end
+M.bt_doer = function(s, sup)
+    local mgr = M.kept(M.bt.mgr_h)
+    local ma = mgr and M.addr_of(mgr)
+    if not (ma and s) then return nil end
+    local names, party = {}, {}
+    for _, e in ipairs(M.bt_enemies()) do names[e.addr] = e.name end
+    for _, pm in ipairs(M.bt_party()) do
+        if pm.addr then names[pm.addr], party[pm.addr] = pm.name, pm.name end
+    end
+    for _, sp in ipairs(sup or {}) do names[sp.addr] = sp.name end
+    local lg = M.game_lang and M.game_lang() or "?"
+    if M.bt_la_lang ~= lg then M.bt_la_lang, M.bt_la_text = lg, M.gt_label(M.BT_LAST_ACT) end
+    if M.bt_la_text and s == M.bt_la_text then
+        local ord = shim.Peek(ma + M.BT_ORDER, "ptr")
+        local who = (ord and ord ~= 0) and M.bt_first_again(M.bt_array(ord, M.BT_ROUND), party) or nil
+        if who then return table.concat(who, ", "), "first in the order" end
+        return nil
+    end
+    local add, id = shim.Peek(ma + M.BT_PARAM_ADD, "u8"), shim.Peek(ma + M.BT_PARAM_ID, "i32")
+    if add and add ~= 0 and id and M.BT_EXTRA[id] then
+        local e = shim.Peek(ma + M.BT_PARAM, "ptr")
+        local txt = M.gametext(shim.Peek(ma + M.BT_PARAM_NAME, "u32"), shim.Peek(ma + M.BT_PARAM_NAME + 4, "u32"))
+        if txt == s and e and names[e] then return names[e], "extra action " .. id end
+    end
+    return nil
+end
 -- The weakness tiles as said: { {name = "Stab"} or {} for a "?", locked = bool } in the
 -- game's order -> "weak to 1 unknown, Stab, Dunkelheit" (a run of "?" as a count, in
 -- place), nil for none. All of them locked: "weak to Stab, 2 unknown, all locked".
@@ -6177,6 +6240,9 @@ M.act_hook = function(ctx)
         end
         local now = os.clock()
         local who, mine = M.bt_action_who(s, a, bt.prev_act, now, sup_n, sn)
+        -- the game's own extra actions: who does them (M.bt_doer)
+        local okd, dw, dwhy = pcall(M.bt_doer, s, oks and sup or nil)
+        if okd and dw then who, mine = dw, false end
         -- (the help line counts only when it was said for the row the command came from: the
         -- top row's "Attack a single foe ..." was still the last one said when Olberic took
         -- Level Slash from his skills too fast for its own)
@@ -6195,8 +6261,8 @@ M.act_hook = function(ctx)
                 for _, sp in ipairs(oks and sup or {}) do if sp.addr == x then return sp.name end end
                 return string.format("%X", x)
             end
-            extra = string.format(" [%s, action %s, active %s%s]", a.kind, who_is(a.addr), who_is(a.active),
-                (ts and ts.sup_turn) and ", follower turn" or "")
+            extra = string.format(" [%s, action %s, active %s%s%s]", a.kind, who_is(a.addr), who_is(a.active),
+                (ts and ts.sup_turn) and ", follower turn" or "", (okd and dw) and (", " .. dwhy) or "")
         elseif a then
             extra = " [guess]"
         end

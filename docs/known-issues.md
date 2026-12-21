@@ -212,6 +212,23 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 (1c473c0) heard on the flats: "weak to Bogen, 2 unknown", then "weak to Bogen, Eis,
 1 unknown". Not yet seen or checked:
 
+- **Who does the game's extra actions: in a unit test only (2026-12-21).** The user:
+  "Geduld" (Patience, a hunter's support skill) came with Ophilia's or Cyrus' name, once
+  "Angriff: Geduld"; it is always Therion's. The log had it 13 times, each right before
+  Therion's own menu, and "Angriff: Doppelschlag" 52 times (Therion's and H'aanit's Second
+  Serving after their attack). The banner names who acts by the manager's
+  ActionCharacter (+0x8B0), and the game's extra actions don't change it
+  (BattleManagerBP): an AdditiveTurn plays from the manager's ActionParam (+0x3E0) with
+  its own Enforcer, and Patience's EndTurn puts the traveler first in the round's order
+  (InterceptActionOrder type 1) and opens the banner with no action at all. Second Serving
+  went to the rule for what a command calls (H'aanit's beast). Now `M.bt_doer`: for the
+  six extra actions (AbilityID 1000-1005: Reflect, Eye for an Eye, Incidental Attack,
+  Second Serving, Revive, the enemy's Reflect) the ActionParam's Enforcer, when the banner
+  is that action's name; for Patience (BT_ABI_NAME_144) the travelers first in the round's
+  order. The log's ACTION line says which ("extra action 1003", "first in the order"). To
+  check in a fight: "Therion: Geduld" before Therion's extra turn, "Therion: Doppelschlag";
+  H'aanit's beasts still by the beast ("Linde: Anspringen").
+
 - **Status effects from the game's own lists: in a unit test only (2026-12-17).** Tab said
   "Therion: bewusstlos, 1 Runde" for ten minutes, Cyrus' and Olberic's effects came and
   went just as late (user, session log 2026-12-17). Keys 1-9 and Tab read the effects off

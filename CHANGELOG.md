@@ -17,6 +17,16 @@ turns that section into the next version and uses it as the release notes.
   says it with the way. Only events that would really start count: the mod checks them as
   the game does, by the story's progress and the items an event asks for.
 
+### Battles
+
+- The battle names the right character for the game's extra actions. Patience
+  (“Geduld”), the hunter's support skill that gives someone another action at the end of a
+  round, came out with the name of whoever had acted last, often Ophilia after her
+  healing. Now it names the traveler who gets the action. Second Serving
+  (“Doppelschlag”) after an attack came out as “Attack: Second Serving” and now names the
+  attacker. Eye for an Eye, Incidental Attack, Reflect and a support skill's Revive are
+  named by whoever does them as well.
+
 ## [0.3.0] - 2026-12-20
 
 ### Exploring
