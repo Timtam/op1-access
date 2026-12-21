@@ -11291,7 +11291,9 @@ end
 -- 765 Actor_Def parts (scripts/level-dump.py). Their relative places made a box round the
 -- world's origin (x-186..686, z100..112), and the goal inside still counted as outside. An
 -- attached root (AttachParent, +0x100 of a SceneComponent): the engine's own world place,
--- K2_GetActorLocation, asked of a live object only (M.obj_live). -> x, y, z or nil
+-- K2_GetActorLocation, asked of a live object only (M.obj_live) and never in a fade (a
+-- UFunction on an actor being torn down faults natively: reference "never poke streamed
+-- actors during a fade"). -> x, y, z or nil
 M.SC_ATTACH_PARENT = 0x100
 M.actor_world_pos = function(a)
     local x, y, z = read_actor_pos(a)
@@ -11303,7 +11305,7 @@ M.actor_world_pos = function(a)
     local rc = shim.Peek(addr + 0x160, "ptr")
     local par = rc and rc ~= 0 and shim.Peek(rc + M.SC_ATTACH_PARENT, "ptr")
     if not par or par == 0 then return x, y, z end   -- (hangs on nothing: its own place)
-    if not M.obj_live(addr) then return nil end
+    if M.fade_now or not M.obj_live(addr) then return nil end
     local wx, wy, wz
     pcall(function()
         local l = a:K2_GetActorLocation()
@@ -11337,6 +11339,7 @@ end
 M.house_box = function(door, daddr, dx, dy)
     local box = M.house_cache[daddr]
     if box ~= nil then return box end
+    if M.fade_now then return false end   -- (asked again after it: M.actor_world_pos)
     box = false
     local lists = {}
     pcall(function() lists.def = door.Actor_Def end)

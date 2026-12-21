@@ -170,6 +170,17 @@ test("her room's parts hang on its shell: their places in the world, not the rel
     assert(b and b.n == 8, "parts " .. tostring(b and b.n))
 end)
 
+test("in a fade no room's parts are asked for: no box yet, and none kept", function()
+    local d = susanna()
+    fresh({ d })
+    M.fade_now = true
+    local ok, b = pcall(M.house_box, d, d.addr, d.x, d.y)
+    M.fade_now = nil
+    assert(ok and b == false and M.house_cache[d.addr] == nil, "a box in the fade: " .. tostring(b))
+    b = M.house_box(d, d.addr, d.x, d.y)
+    assert(b and b.src == "def" and b.n == 9, "after it: " .. tostring(b and b.n))
+end)
+
 test("Susanna's doorway: the inside is the BorderBox's forward side (the game's rule)", function()
     local d = susanna()
     fresh({ d })
