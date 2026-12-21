@@ -24,6 +24,13 @@ turns that section into the next version and uses it as the release notes.
   after E Backspace again walks in. 29 doors in the game were affected, among them
   houses in Stillschnee, Felsfall, Heiligenbrück and Steingrad. The sound of a house
   you stand in front of now fits its room as well.
+- The walker gets you to people in a house's side room. In Goldstade an old man stands
+  in the side wing of a house. After opening the door the walker led you outside along
+  the house to the wing's outer wall and said “Arrived”, with the wall between you and
+  him. Now it first walks in through the open door (“Through the door first”) and goes
+  on from inside. A person also counts as reached only where no wall stands between you;
+  a counter doesn't count, since the game lets you talk across one. The same goes for
+  the guide (Shift + Backspace).
 
 ### Battles
 

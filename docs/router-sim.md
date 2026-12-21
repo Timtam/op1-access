@@ -33,7 +33,7 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
 
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\F_Mount_1_1.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose]
-        [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...]
+        [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...] [leg=...]
 
 - Positions come from the session log: `WALLTICK ... pos=(x,y)` every 2 s, `EXIT goal`
   lines, targets' `REACH ... dz=`. A floor is a number, `top` (the highest floor there)
@@ -66,6 +66,14 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
 - `open=x,y,z` leaves out every solid around that point: a door that stood open in the game
   (the level file has it shut). The game's route through a door you just walked out of
   needs it.
+- `leg=chest|person|door|spot` traces the last leg to the target as the walk does
+  (`NV.leg_target`, `NV.goal_leg_ok`): a cell near the target only counts as the goal if
+  that leg is clear -- a chest's or a door's at knee height, a person's at head height (a
+  counter in between doesn't stop it, a wall does), a spot's (another side of a person or
+  a chest) to 20 short of it with nothing in the way. Without it every cell near the
+  target counts. The output then says how many cells' legs were refused (`last legs
+  refused: N`), and, when none was clear, which refused cell the walk goes to instead (the
+  nearest, as `nav_route_finish` does; never for a spot).
 
 Example, Stillschnee's pub (2026-12-13, "Grüblerisches Mädchen" not reachable): out of the
 pub's door the game's route went back in and diagonally out through its wall. With the door
@@ -74,6 +82,16 @@ open the search does the same on the main.lua of then, and goes along the porch 
     route.lua ... T_Snow_S.lua -1652 270 top -1776 596 101 path open=-1597,270,300
     cells from (-1652,270): 1,0 0,-1x 0,-2~22 -1,-2s -2,-1x -2,0 -2,1 -1,2x   (a70cbf1)
     cells from (-1652,270): 0,-1s 0,-2~22 -1,-2s -2,-1x -2,0 -2,1 -1,2x       (since)
+
+Example, Goldstade (T_Sea_M_B, 2026-12-21, "check the old man's position"): the old man
+stands in the side wing of an L-shaped house, beside its doorway. From the doorway, with
+the door open, the game's route went out again and around to the wing's outer wall; it
+stopped 165 from him, on the other side of the wall. With `leg=person` the goal must see
+him at head height, so the route goes in:
+
+    route.lua ... T_Sea_M_B.lua 607 821 top 550 1200 under400 path open=650,800,400
+    cells from (607,821): -1,0 -1,1 0,2x                     (5a80ccd, no leg check)
+    cells from (607,821): 1,0 1,1 1,2s   leg=person          (since)
 
 Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den exit):
 

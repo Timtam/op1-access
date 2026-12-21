@@ -4,8 +4,10 @@
 --   Router.new(src, W, opts) -> NV   (src = main.lua's text; opts.exits = exit actors,
 --     opts.events = event boxes whose event would start: { ev = M.evt_box_fires' result },
 --     opts.norise = no ledge rule, opts.log = a function for the router's log lines)
---   Router.search(NV, sx, sy, sz, tx, ty, tz, walls) -> res ("found" / "fail"), node, job
---     (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls)
+--   Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk) -> res ("found" / "fail"), node,
+--     job (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls;
+--     legchk = how the last leg is traced, NV.leg_target: true a chest, "person", "door",
+--     "spot", nil none)
 --   Router.cells(NV, R, node) -> the game's "ROUTE cells" text, the route's points
 --   Router.open(W, x, y, z) -> how many solids around that point were left out
 --   Router.floor_of(W, x, y, spec) -> a floor: a number, "top" or "under<z>"
@@ -66,13 +68,14 @@ function Router.new(src, W, opts)
   return NV
 end
 
-function Router.search(NV, sx, sy, sz, tx, ty, tz, walls)
+function Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk)
   NV.abox = nil
   NV.walls = { key = nil, list = {} }
   for _, v in ipairs(walls or {}) do   -- (on the start's floor, as the walk learned them)
     NV.wall_add(v[1], v[2], v[3], v[4], sz + 82)
   end
   local R = NV.route_job("walk", tx, ty, tz, sx, sy, sz + 82)
+  R.legchk = legchk or false   -- (the last leg's kind, NV.leg_target: true chest, "person", "door", "spot")
   local res, node, R0
   while true do
     res, node = NV.route_slice(R, 1e9, 1e9, nil)

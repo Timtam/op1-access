@@ -392,5 +392,74 @@ test("the walk asks first; pressed again (or later in this area) it goes", funct
     assert(NV.evt_gate(ev, 77, 150, 901 + NV.EVT_ASK_TIME + 1) == "ask", "too late: asks again")
 end)
 
+-- A PERSON BEHIND A WALL (user 2026-12-21, Goldstade: the old man in a house's side wing,
+-- 100 inside its outer wall, which only the capsule's profile sees). A wall along y = 0 with
+-- an opening at x 600..800; the person 150 behind it. The street cell in front of the wall
+-- was within one cell of them: "Arrived" with the wall between.
+local function walled(extra)
+    local s = {
+        box(3, -1500, 1500, -1500, 1500, -100, 0),     -- the ground
+        box(2, -1500, 600, -20, 20, 0, 400),           -- the wall, west of the opening
+        box(2, 800, 1500, -20, 20, 0, 400),            -- ...and east of it
+    }
+    for _, b in ipairs(extra or {}) do s[#s + 1] = b end
+    return World.load(s)
+end
+local function last_pt(pts) return pts[#pts] end
+
+test("a person behind a wall: not from the street cell in front of it, round through the opening", function()
+    local NV = Router.new(source, walled())
+    -- without the person's leg (as before): the cell in front of the wall
+    local res, node, R = Router.search(NV, 0, -300, 0, 0, 150, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local _, pts = Router.cells(NV, R, node)
+    assert(last_pt(pts).y < 0, "the old goal was in front of the wall")
+    -- with it (NV.leg_target: "person"): on their side, and never through the wall
+    res, node, R = Router.search(NV, 0, -300, 0, 0, 150, 0, nil, "person")
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells
+    cells, pts = Router.cells(NV, R, node)
+    assert(last_pt(pts).y > 20, "still in front of the wall: " .. cells)
+    assert(not cells:find("S"), "through the wall: " .. cells)
+    local via = false
+    for _, q in ipairs(pts) do if q.x > 560 and q.x < 840 then via = true end end
+    assert(via, "not through the opening: " .. cells)
+end)
+
+test("a person behind a counter: across it, from the front", function()
+    -- the counter (both channels, 100 high) where the wall was: the leg at head height
+    -- passes over it, as the game's pick does
+    local W = World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -300, 300, -20, 20, 0, 100),
+    })
+    local NV = Router.new(source, W)
+    local res, node, R = Router.search(NV, 0, -300, 0, 0, 150, 0, nil, "person")
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    assert(last_pt(pts).y < 0, "went round the counter: " .. cells)
+    assert((R.nleg or 0) == 0, "a leg refused at the counter")
+end)
+
+test("a step through a wall costs as much near the target too: round through the opening", function()
+    -- (a target 250 behind the wall: every cell within one of it lies behind the wall;
+    -- until 2026-12-21 a step through it within 250 of the target cost 8, and won)
+    local NV = Router.new(source, walled())
+    local res, node, R = Router.search(NV, 0, -300, 0, 0, 250, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells = Router.cells(NV, R, node)
+    assert(not cells:find("S"), "through the wall: " .. cells)
+end)
+
+test("NV.leg_target: a person's leg is \"person\", a chest's true, a door's \"door\"", function()
+    local NV = Router.new(source, walled())
+    assert(NV.leg_target({ actor = { cls = "KSFieldNPCCharacter_C" } }, "npc") == "person", "a person")
+    assert(NV.leg_target({ actor = { cls = "KSFieldNPCCharacter_C" } }, "marker") == "person", "a marked person")
+    assert(NV.leg_target({ actor = { cls = "TreasureBoxBP_C" } }, "chest") == true, "a chest")
+    assert(NV.leg_target({ actor = { cls = "HouseEnterTriggerBP_C" } }, "building") == "door", "a door")
+    assert(NV.leg_target({ actor = { cls = "KSFieldNPCCharacter_C" } }, "spot") == false, "another side")
+    assert(NV.leg_target({ actor = { cls = "LevelTrigger_C" } }, "exit") == false, "an exit")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

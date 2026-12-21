@@ -13,7 +13,9 @@
 --   the log's "NAVWALK learned a wall from (x1,y1) to (x2,y2)", repeatable),
 --   wallacross=wx,wy,vx,vy (the same from a log before 2026-12-13: "learned a wall at
 --   (wx,wy) across (vx,vy)", 200 long across that direction), open=x,y,z (the solids
---   around that point left out: a door the game had open, repeatable).
+--   around that point left out: a door the game had open, repeatable), leg=chest|person|
+--   door|spot (the target's last leg is traced as the walk does it, NV.leg_target: a chest
+--   at knee height, a person at head height, a door, another side; default none).
 -- Exit code 0 = found, 1 = not reachable.
 local function dirof(p)
   for i = #p, 1, -1 do
@@ -23,7 +25,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 8 then
-  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z]\n")
+  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [leg=chest|person|door|spot]\n")
   os.exit(2)
 end
 local f = assert(io.open(arg[1], "rb"))
@@ -44,8 +46,17 @@ local WALLS = {}
 -- open=x,y,z: every solid around that point left out (a door that stood open in the game;
 -- the level file has it shut)
 local OPEN = {}
+-- leg=chest|person|door|spot: how the walk traces the target's last leg (NV.leg_target)
+local LEGS = { chest = true, person = "person", door = "door", spot = "spot" }
+local LEG = nil
 for i = 9, #arg do
   local spec = arg[i]:match("^exitbox=(.+)$")
+  local lspec = arg[i]:match("^leg=(.+)$")
+  if lspec then
+    assert(LEGS[lspec] ~= nil, "leg=chest|person|door|spot")
+    LEG = LEGS[lspec]
+    spec = nil
+  end
   local wspec = arg[i]:match("^wall=(.+)$")
   local aspec = arg[i]:match("^wallacross=(.+)$")
   local ospec = arg[i]:match("^open=(.+)$")
@@ -101,13 +112,19 @@ local sz, tz = Router.floor_of(W, sx, sy, arg[5]), Router.floor_of(W, tx, ty, ar
 assert(sz and tz, "no floor at the start or the goal")
 
 local c0 = os.clock()
-local res, node, R = Router.search(NV, sx, sy, sz, tx, ty, tz, WALLS)
+local res, node, R = Router.search(NV, sx, sy, sz, tx, ty, tz, WALLS, LEG)
 print(string.format("(%.0f,%.0f) floor %.0f -> (%.0f,%.0f) floor %.0f: %s pops=%d ledges=%d no-room=%d capsule-floors=%d under-beams=%d traces=%d %.1fs",
   sx, sy, sz, tx, ty, tz, res == "found" and "found" or "NOT reachable", R.pops or 0, R.nledge or 0, R.nroom or 0,
   R.npawn or 0, R.nbeam or 0, W.ntraces, os.clock() - c0))
 if res == "found" and #EVENTS > 0 then
   print(node.ev and ("through " .. node.ev.label .. " (" .. (R.evt_hit or 0) .. " steps into events weighed)")
     or "around every event")
+end
+if LEG ~= nil then
+  -- (no cell with a clear last leg: the game walks to the nearest refused one, nav_route_finish)
+  print(string.format("last legs refused: %d%s", R.nleg or 0, (res ~= "found" and R.legbest)
+    and string.format("; none clear, the walk goes to cell %d,%d, %.0f from the target", R.legbest.x, R.legbest.y,
+      R.legbest_d or -1) or ""))
 end
 if res == "found" and opt.path then
   local cells, pts = Router.cells(NV, R, node)

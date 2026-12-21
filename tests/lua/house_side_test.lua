@@ -7,6 +7,9 @@
 -- went for it through the wall. The game's own rule (its IsHouseIn): inside is the
 -- BorderBox's forward side; the room is Actor_Def. Susanna's door as the level has it
 -- (T_Snow_S, scripts/level-dump.py).
+-- And the walk into a house before the route to whoever is in it (NV.walk_in_first; the user,
+-- 2026-12-21, Goldstade: "check the old man's position" -- he stands in the side wing of an
+-- L-shaped house, and from its door the route went outside and in through the wing's wall).
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\house_side_test.lua scripts\Mods\OP1Access\Scripts\main.lua [temp dir]
 
@@ -33,10 +36,17 @@ M.house_is_zone = function() return false end
 M.house_entered = function(a) return entered[a] == true end
 M.house_has_door = function() return true end
 M.obj_live = function(a) return not dead[a] end
+-- (the walker around NV.walk_in_first: what it says and the path it walks)
+local NV, said, walked = {}, {}, nil
+local clock = 1000
 local env = {
-    M = M, math = math, string = string, table = table, ipairs = ipairs, pairs = pairs,
+    M = M, NV = NV, math = math, string = string, table = table, ipairs = ipairs, pairs = pairs,
     type = type, tostring = tostring, pcall = pcall,
+    os = { clock = function() return clock end },
     log = function(s) logged[#logged + 1] = s end,
+    speak = function(s) said[#said + 1] = s end,
+    tr = function(s) return s end,
+    nav_walk_begin_path = function(pts, label) walked = { pts = pts, label = label } end,
     read_actor_pos = function(o) return o.x, o.y, o.z end,
     class_name_of = function(o) return o.cls end,
     shim = {
@@ -46,7 +56,8 @@ local env = {
 }
 for _, c in ipairs({ cut("M.HOUSE_BOX_SKIP = {", "-- The doorway plane of a door (its BorderBox)"),
                      cut("M.DOOR_OBJ = 0x450", "-- HouseEnterTriggerBP_C.IsHouseEnter (bool"),
-                     cut("M.house_door_for = function(", "-- A target's identity for the") }) do
+                     cut("M.house_door_for = function(", "-- A target's identity for the"),
+                     cut("NV.walk_in_first = function(", "-- WALKING ON AFTER A BATTLE") }) do
     assert(load(c, "=main.lua", "t", env))()
 end
 
@@ -267,7 +278,76 @@ test("no forward to read: the box's offset from the door decides, as before", fu
         def = { actor("StaticMeshActor", 300, -200, 100), actor("StaticMeshActor", 600, 200, 100) } })
     fresh({ d })
     local pl = M.house_plane(d, d.addr, d.x, d.y)
-    assert(pl and pl.side == "box" and pl.sure and pl.nx > 0.99, "side " .. tostring(pl and pl.side))
+    assert(pl and pl.sure and pl.side == "box" and pl.nx > 0.99, "side " .. tostring(pl and pl.side))
+end)
+
+-- The house in Goldstade (T_Sea_M_B, HouseEnterTriggerBP_House_Yashiki_C): its trigger at
+-- (640,800,340), yaw 0 -- inside is +x. An L: the main room behind the door (x 660..1040,
+-- y 690..1400) and a side wing on the street side of the doorway plane (x 460..640, y
+-- 1110..1400), open to the main room. The old man (NPC_TSeaM_B_N003A, HouseInFlag) at
+-- (550,1200,356), in the wing. After the walker opened the door it stood at (607,821).
+local function yashiki()
+    return door({ addr = 0x8000, name = "HouseEnterTriggerBP_House_Yashiki_C", x = 640, y = 800, z = 340,
+        def = { actor("StaticMeshActor", 460, 1110, 300), actor("StaticMeshActor", 1050, 700, 300),
+                actor("StaticMeshActor", 1050, 1400, 339), actor("StaticMeshActor", 839, 1020, 300) } })
+end
+
+test("the old man in the wing (the game says: in a house): his house's door, you at it", function()
+    local d = yashiki()
+    fresh({ d })
+    local door_, how = M.house_door_for(550, 1200, 356, 607, 821, 383, nil, nil, true)
+    assert(door_ == d and how == "atdoor", "how " .. tostring(how))
+    -- (his side of the doorway plane is the street's: only the room box and the game's word
+    -- put him in)
+    local pl = M.house_plane(d, d.addr, d.x, d.y)
+    assert((550 - pl.cx) * pl.nx < 0, "the wing lies on the street side of the plane")
+end)
+
+test("at his house's door: through the doorway first, 170 past its plane", function()
+    local d = yashiki()
+    fresh({ d })
+    NV.walked_in, said, walked = nil, {}, nil
+    clock = 1000
+    local ok = NV.walk_in_first(d, 0xA1, 607, 821, 383)
+    assert(ok == true, "no step in")
+    local g = NV.goal
+    assert(g and g.cat == "through" and g.key == 0xA1, "goal " .. tostring(g and g.cat))
+    assert(math.abs(g.x - 820.25) < 0.5 and math.abs(g.y - 800) < 0.5, string.format("to (%.0f,%.0f)", g.x, g.y))
+    local p = walked and walked.pts
+    assert(p and #p == 3 and p[1].x == 607 and math.abs(p[2].x - 650.25) < 0.5 and math.abs(p[3].x - 820.25) < 0.5,
+        "the path: you, the doorway, inside")
+    assert(said[1] == "Through the door first", "said " .. tostring(said[1]))
+    -- once per target in 30 s
+    assert(NV.walk_in_first(d, 0xA1, 607, 821, 383) == false, "a second step in")
+    clock = 1031
+    assert(NV.walk_in_first(d, 0xA1, 607, 821, 383) == true, "30 s later: again")
+end)
+
+test("stepped in: in on the plane's inner side for that target and door, for 30 s", function()
+    local d = yashiki()
+    fresh({ d })
+    NV.walked_in = nil
+    clock = 2000
+    assert(NV.walked_in_here(d, 0xA1, 820, 800) == false, "not stepped in yet")
+    NV.walk_in_first(d, 0xA1, 607, 821, 383)
+    assert(NV.walked_in_here(d, 0xA1, 820, 800) == true, "inside after the step")
+    assert(NV.walked_in_here(d, 0xA1, 607, 821) == false, "still at the door outside")
+    assert(NV.walked_in_here(d, 0xB2, 820, 800) == false, "another target")
+    local e = yashiki()
+    e.GetAddress = function() return 0x9000 end
+    assert(NV.walked_in_here(e, 0xA1, 820, 800) == false, "another door")
+    clock = 2031
+    assert(NV.walked_in_here(d, 0xA1, 820, 800) == false, "30 s later")
+end)
+
+test("already past the doorway plane: no step in", function()
+    local d = yashiki()
+    fresh({ d })
+    NV.walked_in, walked = nil, nil
+    clock = 3000
+    assert(NV.walk_in_first(d, 0xA1, 700, 800, 383) == false and walked == nil, "stepped in from inside")
+    -- (in the doorway itself, 40 past the plane at most: in)
+    assert(NV.walk_in_first(d, 0xA1, 680, 800, 383) == true, "not from the doorway")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

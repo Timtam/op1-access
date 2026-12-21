@@ -13510,11 +13510,10 @@ end
 -- people (R.goal_ppl: the search without them then follows at once and names who stands
 -- there); any other hit: not the goal.
 -- Targets whose last leg is traced (NV.goal_leg_ok): chests (hidden items and markers on
--- them too) -- you walk right up to them. Not people: a shopkeeper or a barkeep stands
--- behind a counter and is talked to across it, which the leg would take for a wall (a
--- fence before a person is learned on the first bump instead, NV.learn_wall). Not exits
--- (the map's edge lies on the leg), a story event's spot (stepped in) or another side of
--- a chest (a free spot).
+-- them too) -- you walk right up to them. People at HEAD height ("person", below): a
+-- shopkeeper or a barkeep stands behind a counter and is talked to across it, which a
+-- knee-high leg would take for a wall. Not exits (the map's edge lies on the leg), a story
+-- event's spot (stepped in) or another side of a chest (a free spot).
 -- A DOOR (a building, a house's door on the way in or out) too, as "door" (2026-11-23,
 -- Flammhuld's prison, user: "another object the walker can't reach"): the door stands on
 -- a landing 90 above the street, closed off on the street side by an invisible wall 115
@@ -13523,10 +13522,21 @@ end
 -- goal; the walk ran into the wall, learned it, and "Neue Route" every 2 s took the
 -- spot it stood on for the goal again. The leg ends 80 short of the door actor, so the
 -- door's own collision (10 from it) is never hit.
+-- A PERSON, as "person" (2026-12-21, Goldstade, user: "check the old man's position"):
+-- the old man (NPC_TSeaM_B_N003A, in the house) stands in the side wing of an L-shaped
+-- house, 100 inside its outer wall; the house's walls only the capsule's profile sees.
+-- The street cell outside that wall was within one cell, so it was the goal: "Arrived"
+-- 165 from him with the wall between, no pick, and the next side, inside the wing, was
+-- reached by a step through that wall (NV.SOFT_WALL). Now a person's leg is traced by
+-- that profile at head height (NV.PERSON_LEG_UP over the floors: walls and shelves block
+-- it, a counter stays below) to 60 short of them; their own capsule is never hit.
+NV.PERSON_LEG_UP = 150
 NV.leg_target = function(t, cat)
     if cat == "door" or cat == "building" then return "door" end
     if cat == "spot" or cat == "exit" or cat == "through" or cat == "event" then return false end
-    return (t and t.actor and class_name_of(t.actor) == "TreasureBoxBP_C") and true or false
+    local cls = t and t.actor and class_name_of(t.actor)
+    if cls == "KSFieldNPCCharacter_C" then return "person" end
+    return cls == "TreasureBoxBP_C"
 end
 -- The person (from the search's list, or a scan once per search) standing where a leg's
 -- trace hit (oh, on the line from (wx, wy, sz) to (ex, ey, ez); nf = the floor there), or nil
@@ -13565,8 +13575,13 @@ end
 -- goal ("0 cells"), the walk ran into the pew and re-routed five times. Its leg runs to 20
 -- short of the spot (nothing of its own to hit there), and is traced from 30 on; a person
 -- on it blocks like a wall -- also the one you want to talk to, beside the spot.
+-- A PERSON ("person", NV.leg_target): at head height (NV.PERSON_LEG_UP) by the capsule's
+-- profile alone -- what you can't walk through, not what hides them -- to 60 short of
+-- them. Their position is their capsule's middle: their floor 90 under it when none was
+-- measured. Another person on the leg: as for a chest.
 NV.goal_leg_ok = function(R, ksl, p, best)
     local spot = (R.legchk == "spot")
+    local person = (R.legchk == "person")
     local wx = R.px + best.x * NV.STEP + (best.ox or 0)
     local wy = R.py + best.y * NV.STEP + (best.oy or 0)
     local nf = best.z
@@ -13574,12 +13589,19 @@ NV.goal_leg_ok = function(R, ksl, p, best)
     local dx, dy = R.ox - wx, R.oy - wy
     local d = math.sqrt(dx * dx + dy * dy)
     if d <= (spot and 30 or 100) then return true end
-    local back = spot and 20 or 80
+    local back = spot and 20 or (person and 60 or 80)
     local ex, ey = R.ox - dx / d * back, R.oy - dy / d * back
     local tf = (R.ofl and math.abs(R.ofl - R.oz) < 200) and R.ofl or R.oz
-    local sz, ez = nf + 55, math.max(nf, tf) + 55
-    R.traces = R.traces + 2
-    local ok0, hit0 = line_blocked(ksl, p, wx, wy, sz, ex, ey, ez)
+    if person and tf == R.oz then tf = R.oz - 90 end
+    local up = person and NV.PERSON_LEG_UP or 55
+    local sz, ez = nf + up, math.max(nf, tf) + up
+    local ok0, hit0
+    if person then
+        R.traces = R.traces + 1
+    else
+        R.traces = R.traces + 2
+        ok0, hit0 = line_blocked(ksl, p, wx, wy, sz, ex, ey, ez)
+    end
     local okp, hitp, oh = line_blocked(ksl, p, wx, wy, sz, ex, ey, ez, NV_TRACE)
     local blocked = ok0 and hit0
     if not blocked and okp and hitp then
@@ -13599,8 +13621,8 @@ NV.goal_leg_ok = function(R, ksl, p, best)
         if not R.goallog then
             R.goallog = true
             log(string.format("ROUTE last leg blocked from cell %d,%d (floor %.0f) to the %s (floor %.0f, %.0f away): %s, searching on",
-                best.x, best.y, nf, R.legchk == "door" and "door" or (spot and "spot" or "target"), tf, d,
-                hit0 and "a wall" or "an invisible wall or a person"))
+                best.x, best.y, nf, R.legchk == "door" and "door" or (spot and "spot" or (person and "person" or "target")),
+                tf, d, person and "a wall or a person at head height" or (hit0 and "a wall" or "an invisible wall or a person")))
         end
         return false
     end
@@ -14366,15 +14388,19 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     -- a door costs a stop and an E press: open ways up to 25 cells longer
                     -- win (at +6 the router took a door to a target it also reached openly);
                     -- a step the pawn trace calls blocked ("soft") costs 8 -- 30 once a walk
-                    -- got stuck in this area (NV.walls) -- and one through the wall ("wall",
-                    -- its centre line hit) NV.SOFT_WALL; all except within 250 of the target
-                    -- (its own collision)
+                    -- got stuck in this area (NV.walls), except within 250 of the target
+                    -- (its own collision) -- and one through the wall ("wall", its centre
+                    -- line hit) NV.SOFT_WALL everywhere: the goal is a cell beside the
+                    -- target, no step needs to go through its collision. (Until 2026-12-21
+                    -- that one was cheap near the target too, and in Goldstade the walk to
+                    -- the old man in a house's side wing went in through the wing's wall, 100
+                    -- from him, rather than through the door: NV.leg_target.)
                     local soft = c[5] == "soft" or c[5] == "wall"
                     local softc = 8
-                    if soft and (bx - R.ox) ^ 2 + (by - R.oy) ^ 2 > 250 * 250 then
-                        if R.walls and #R.walls > 0 then softc = 30 end
-                        if c[5] == "wall" then softc = math.max(softc, NV.SOFT_WALL) end
+                    if soft and R.walls and #R.walls > 0 and (bx - R.ox) ^ 2 + (by - R.oy) ^ 2 > 250 * 250 then
+                        softc = 30
                     end
+                    if c[5] == "wall" then softc = math.max(softc, NV.SOFT_WALL) end
                     -- (an open doorway costs no stop: a step a little dearer than a soft one)
                     local doorc = (isdoor and R.doors[c[5]] and R.doors[c[5]].open) and 2 or 25
                     local step = isdoor and doorc or (soft and softc or (c[6] and 1.41421 or 1))
@@ -15872,6 +15898,41 @@ NV.door_leg_near = function(key, dd)
     local w = NV.door_walked_on
     return not (w and w.key == key and os.clock() - w.t < 30)
 end
+-- AT THE TARGET'S HOUSE DOOR, NOT IN YET (M.house_door_for's "atdoor": in its padded room
+-- box, not inside by the game's flag), no "Öffnen" prompt up: through the doorway first, to
+-- 170 past its plane, then on from inside (2026-12-21, Goldstade, user: "check the old man's
+-- position"). The old man stands in the side wing of an L-shaped house, on the STREET side
+-- of the doorway plane. From the door the router's cheapest way to him ran outside along
+-- the house and in through the wing's wall, which only the capsule's profile sees: a step
+-- through it costs NV.SOFT_WALL, about as much as the doorway's two grazing steps and a
+-- table inside. From inside that wall lies the other way. Once per target in 30 s; within
+-- that time you count as in on the plane's inner side (NV.walked_in_here), so the walk
+-- never heads back to the door if the game's flag hasn't come yet.
+NV.walk_in_first = function(door, key, px, py, pz)
+    local w = NV.walked_in
+    if w and w.key == key and os.clock() - w.t < 30 then return false end
+    local daddr = 0
+    pcall(function() daddr = door:GetAddress() end)
+    if daddr == 0 then return false end
+    local dx, dy = read_actor_pos(door)
+    local pl = dx and M.house_plane(door, daddr, dx, dy)
+    if not (pl and pl.sure) then return false end
+    if (px - pl.cx) * pl.nx + (py - pl.cy) * pl.ny > 40 then return false end   -- through already
+    local ix, iy = pl.cx + pl.nx * 170, pl.cy + pl.ny * 170
+    NV.walked_in = { key = key, t = os.clock(), addr = daddr, cx = pl.cx, cy = pl.cy, nx = pl.nx, ny = pl.ny }
+    log(string.format("NAVWALK into the house first: doorway (%.0f,%.0f) -> (%.0f,%.0f)", pl.cx, pl.cy, ix, iy))
+    NV.goal = { x = ix, y = iy, z = pz, cat = "through", key = key }
+    speak(tr("Through the door first"))
+    nav_walk_begin_path({ { x = px, y = py }, { x = pl.cx, y = pl.cy }, { x = ix, y = iy } }, tr("through the door"))
+    return true
+end
+NV.walked_in_here = function(door, key, px, py)
+    local w = NV.walked_in
+    if not (w and w.key == key and os.clock() - w.t < 30) then return false end
+    local daddr = 0
+    pcall(function() daddr = door:GetAddress() end)
+    return daddr == w.addr and (px - w.cx) * w.nx + (py - w.cy) * w.ny > 40
+end
 -- WALKING ON AFTER A BATTLE (2026-11-16, user: after a battle the chest wasn't found any
 -- more). A battle -- or a menu, a speech bubble, a scene -- stops the walk, and nav_drive
 -- keeps its route (NV.paused). The next Backspace for the same target walks on with it
@@ -15975,6 +16036,9 @@ local function nav_walk_start(quiet, guide)
     if t.cat ~= "building" then
         NV.goal.tin = NV.target_in_house(t)   -- (the game's word, for the door after a failed route too)
         local okd, door, how, pdoor = pcall(M.house_door_for, ox, oy, oz, px, py, pz, true, nil, NV.goal.tin)
+        -- (just stepped in through that door, NV.walk_in_first: in, past its plane, whatever
+        -- the game's flag says -- not back to the door)
+        if okd and how == "atdoor" and door and NV.walked_in_here(door, key, px, py) then door, how = nil, "same" end
         -- you are in (or at the door of) the target's house: route straight in. If the
         -- door is still shut that fails -- then say "open the door", not "not reachable"
         samehouse = okd and (how == "same" or how == "atdoor")
@@ -16021,6 +16085,12 @@ local function nav_walk_start(quiet, guide)
                 nav_route_begin("walk", dx, dy, gz)
                 return
             end
+        end
+        -- at the target's house door, not in yet: through the doorway first
+        if okd and door and how == "atdoor" and not M.popup_said then
+            local okw, stepped = pcall(NV.walk_in_first, door, key, px, py, pz)
+            if not okw then log("NAVWALK walk in error: " .. tostring(stepped)) end
+            if okw and stepped then return end
         end
     end
     -- the router already failed for this target from about here: say so right away
@@ -16093,6 +16163,9 @@ NV.guide_arrived = function(p, px, py, pz)
     if goal.cat == "exit" or goal.cat == "door" then return (M.popup_said and gd < 450) and true or false, true end
     if goal.cat == "event" then return gd < 45 and floor_ok, false end
     if goal.cat == "spot" then return gd < 35 and floor_ok, false end
+    -- (the step through a doorway, NV.walk_in_first: past it, as for the walk; then the
+    -- guide goes on to the target, nav_tick)
+    if goal.cat == "through" then return gd < 70 and floor_ok, true end
     return gd < 170 and floor_ok and NV.goal_level(p, px, py, pz) ~= false, false
 end
 -- the distance from (px, py) to the leg a -> b
@@ -16119,6 +16192,8 @@ NV.guide_tick = function()   -- nav_tick, while exploring
     if arrived then
         log("GUIDE arrived")
         NV.guide_stop((not silent) and tr("Arrived") or nil)
+        -- through a doorway first: the guide plans on to the target from inside (nav_tick)
+        if NV.goal and NV.goal.cat == "through" then NV.resume_guide = true end
         return
     end
     -- through a passage of a plan (NV.via): the jump is the arrival, the next leg follows
@@ -16144,7 +16219,7 @@ NV.guide_tick = function()   -- nav_tick, while exploring
         -- exit's transition): the ping stays there until NV.guide_arrived says so
         local goal = NV.goal
         if goal and (goal.stepin or goal.cat == "event" or goal.cat == "spot"
-            or goal.cat == "door" or goal.cat == "exit") then
+            or goal.cat == "door" or goal.cat == "exit" or goal.cat == "through") then
             g.wp = #pts
         else
             log("GUIDE arrived")
@@ -16719,6 +16794,10 @@ nav_tick = function()   -- ~10 Hz from the pump: routing slices + walk supervisi
     if NV.resume_walk and not nav_walking and not NV.route and not NV.door_auto then
         NV.resume_walk = nil
         pcall(nav_walk_start, true)   -- after a doorway / an opened door: on to the target
+    end
+    if NV.resume_guide and not NV.guide and not nav_walking and not NV.route then
+        NV.resume_guide = nil
+        pcall(nav_walk_start, true, true)   -- the guide, past a doorway: on to the target
     end
     -- after "Arrived" at a person: another short step until the game picks them as the
     -- one to talk to (M.talk_pick = player.refTalkChara), at most 3

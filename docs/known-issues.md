@@ -373,6 +373,36 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **A person behind a house's wall (the old man in Goldstade) — fixed 2026-12-21, checked
+  on the level's rebuilt collision, not yet walked in the game.** The user (Goldstade,
+  T_Sea_M_B, "check the old man's position"): the old man (NPC_TSeaM_B_N003A, placed at
+  (550,1200,356), HouseInFlag on) stands in the side wing of the house of
+  HouseEnterTriggerBP_House_Yashiki_C. It is an L: the main room behind the door at
+  (640,800) (inside is +x),
+  and a wing on the STREET side of the doorway plane, open to the main room; its walls are
+  blocking volumes, which only the capsule's profile sees. His position and "in einem
+  Gebäude" were right. The walker went to the door and opened it, then from the doorway
+  routed outside along the house to the wing's outer wall (`ROUTE cells from (607,821):
+  -1,0 -1,1 0,2x`). A cell within one cell of a person was the goal with nothing traced to
+  them, so "Angekommen" came 165 from him with the wall between and no pick ("Hier nicht in
+  Reichweite, versuche eine andere Seite"). The next side, inside the wing, was reached by
+  a step through that wall (`0,1S`): within 250 of the target such a step cost 8. Now:
+  - a person's last leg is traced (`NV.leg_target` "person") at head height: 150 over the
+    floors, by the capsule's profile, to 60 short of them. Walls and shelves block it, a
+    counter doesn't;
+  - a step through a wall costs `NV.SOFT_WALL` near the target too;
+  - at the target's house door, not in yet, the walk (and the guide) first steps through
+    the doorway to 170 past its plane (`NV.walk_in_first`), then routes on from inside.
+  Offline (scripts/router-sim, new `leg=person`): the game's route came out cell for cell.
+  With the door open (`open=650,800,400`), from (607,821) it is now `1,0 1,1 1,2s`
+  (inside), and from the step's end (820,800) `1,1xt 1,2s 1,3 0,3 -1,3`. From the doorway
+  itself (648,811) it still went round outside (`-1,1xts -1,2 -1,3S`): hence the step in.
+  To all 38 people placed in this level the routes are the same but three, none lost;
+  compare.lua's 900 random searches on three towns: no change. To check in the game:
+  Backspace on him -- "... ist in einem Gebäude. Route zur Tür", the door opens, "Erst
+  durch die Tür", then a route inside to him; the log says `NAVWALK into the house first`,
+  and Enter talks to him.
+
 - **Houses whose inside was taken for the street — fixed 2026-12-21, checked offline, not
   yet walked in the game.** The user (Stillschnee, T_Snow_S, "ich komme nicht ins Haus"):
   the walk to the story's goal "Zu Susannas Haus gehen" (the marker EventTriggerBP_C_1 at
