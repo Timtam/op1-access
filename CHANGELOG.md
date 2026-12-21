@@ -39,6 +39,9 @@ turns that section into the next version and uses it as the release notes.
   from the exit's arrival point leads: down the stairs, or up to the front door, which it
   opens. The entrances of Haus Morlock, of the Subterranean Study in Atlasdam and of the
   mansion in Riverford had the same problem.
+- “Not reachable” is checked again on another floor and after a story scene. When the
+  story gets you out of a pit in Yvon's birthplace, the list still called everything in
+  the hall above “not reachable”, as it had been from the pit.
 
 ### Battles
 

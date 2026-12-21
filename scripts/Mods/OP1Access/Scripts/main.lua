@@ -11127,7 +11127,7 @@ local function nav_build_list()
                 end
             end
         end
-        NV.list_done(px, py)
+        NV.list_done(px, py, pz)
         return
     end
     local list = M.find_all(c.cls, 600)
@@ -11170,7 +11170,7 @@ local function nav_build_list()
             end
         end
     end
-    NV.list_done(px, py)
+    NV.list_done(px, py, pz)
 end
 -- A chest's state (user request 2026-11-14: opened or not), from TreasureBoxBP_C's own
 -- fields in the object dump: IsOpenFlag (bool, +0x3F8) -- set at load from the save
@@ -11214,10 +11214,10 @@ M.chest_purple = function(t)
 end
 -- Nearest first, but targets known to be unreachable from here (a failed walk or the
 -- background check) last; then queue the list for the background check.
-NV.list_done = function(px, py)
+NV.list_done = function(px, py, pz)
     for _, t in ipairs(NV.list) do
         local key = NV.tkey(t)
-        local nr = key and NV.is_noroute(key, px, py) and NV.noroute[key]
+        local nr = key and NV.is_noroute(key, px, py, pz) and NV.noroute[key]
         -- (a way through the level's passages found from here: reachable)
         t.unreach = (nr and not nr.door and type(nr.via) ~= "number") and true or false
     end
@@ -11660,13 +11660,20 @@ NV.tkey = function(t)
 end
 -- Failed routes, remembered per target with where you stood and the area: the list then
 -- says "not reachable", and walking there again from about the same spot doesn't make
--- you wait for the same 3-second failure. Moving 600+ away (or another area) forgets it.
+-- you wait for the same 3-second failure. Moving 600+ away (or another area) forgets it --
+-- and another floor (2026-12-21, Yvon's birthplace: the story pulls you out of a pit on a
+-- rope, into the hall 900 above it and 270 beside, and the list there went on calling
+-- everything "not reachable", as it was from the pit). A scene with a fade in it drops them
+-- all: M.nav_forget.
 NV.noroute = {}
-NV.is_noroute = function(key, px, py)
-    local r = key and NV.noroute[key]
-    if not r then return false end
-    if r.area ~= M.map_id() then return false end
+-- (r: a mark, NV.noroute's or NV.reach's: does it hold for someone standing here?)
+NV.mark_here = function(r, px, py, pz)
+    if not r or r.area ~= M.map_id() then return false end
+    if pz and r.z and math.abs(pz - r.z) >= LEVEL_THRESH then return false end
     return math.sqrt((px - r.x) ^ 2 + (py - r.y) ^ 2) < 600
+end
+NV.is_noroute = function(key, px, py, pz)
+    return NV.mark_here(key and NV.noroute[key], px, py, pz)
 end
 
 local function nav_announce(prefix)
@@ -11690,19 +11697,19 @@ local function nav_announce(prefix)
     if t.cat ~= "building" then
         local okd, door, how = pcall(M.house_door_for, ox, oy, oz or pz, px, py, pz, nil, nil, NV.target_in_house(t))
         if okd and (door or how == "atdoor") then lvl = lvl .. ", " .. tr("inside a building"); noted = true
-        elseif NV.is_noroute(key, px, py) then
+        elseif NV.is_noroute(key, px, py, pz) then
             -- (in a level with passages "not directly reachable", NV.unreach_word)
             lvl = lvl .. ", " .. (NV.noroute[key].door and tr("inside a building") or NV.unreach_word(NV.noroute[key]))
             noted = true
         end
-    elseif NV.is_noroute(key, px, py) then
+    elseif NV.is_noroute(key, px, py, pz) then
         lvl = lvl .. ", " .. NV.unreach_word(NV.noroute[key]); noted = true
     end
     local rr = key and NV.reach[key]
-    if not noted and rr and rr.ok and rr.ev and NV.bg_valid(key, px, py) then
+    if not noted and rr and rr.ok and rr.ev and NV.bg_valid(key, px, py, pz) then
         lvl = lvl .. ", " .. trf("only through %s", M.evt_word(rr.ev)); noted = true
     end
-    if not noted and rr and rr.ok and rr.viadoor and NV.bg_valid(key, px, py) then
+    if not noted and rr and rr.ok and rr.viadoor and NV.bg_valid(key, px, py, pz) then
         lvl = lvl .. ", " .. tr("behind a door")
     end
     -- Name the focused NPC from STATIC data (NV.resolve_name -> placement label via
@@ -12635,7 +12642,7 @@ local function nav_route_finish(goalnode)
                     end
                     if okd and door then dx, dy, dz = read_actor_pos(door) end
                     -- (parts: the level has passages, the list says "not directly reachable")
-                    local nr = { x = R.px, y = R.py, area = M.map_id(), door = dx and door or nil,
+                    local nr = { x = R.px, y = R.py, z = R.pz, area = M.map_id(), door = dx and door or nil,
                         parts = NV.has_passages and NV.has_passages() }
                     NV.noroute[g.key] = nr
                     if dx and math.sqrt((dx - R.px) ^ 2 + (dy - R.py) ^ 2) > NV.ATDOOR and NV.route_begin then
@@ -15143,12 +15150,12 @@ end
 -- building" via the doorway plane) and the walk ("Not reachable from here") behave as
 -- after a failed walk; the next list build puts such targets last. Targets inside a
 -- house you're not in (or outside the house you're in) are skipped: the walk leads
--- through the door. A result holds in the same area within 600 of where you stood.
+-- through the door. A result holds in the same area within 600 of where you stood, on the
+-- same floor (NV.mark_here), until a scene with a fade in it (M.nav_forget).
 NV.reach, NV.bgq, NV.bg = {}, {}, nil
-NV.bg_valid = function(key, px, py)
+NV.bg_valid = function(key, px, py, pz)
     local r = key and NV.reach[key]
-    if not r or r.area ~= M.map_id() then return nil end
-    if math.sqrt((px - r.x) ^ 2 + (py - r.y) ^ 2) >= 600 then return nil end
+    if not NV.mark_here(r, px, py, pz) then return nil end
     return r.ok
 end
 NV.bg_queue = function()     -- the current list, nearest first (nav_build_list)
@@ -15159,6 +15166,16 @@ NV.bg_queue = function()     -- the current list, nearest first (nav_build_list)
         if NV.bg and NV.tkey(t) == NV.bg.key then keep = true end
     end
     if not keep then NV.bg = nil end   -- a check for another list's target: drop it
+end
+-- A STORY SCENE WITH A FADE IN IT IS OVER, or a save was loaded (the pump, WS.scene_fade):
+-- you may stand elsewhere, a door or a gate may be open now. What the checks and the walks
+-- found before it no longer counts, and the current list is checked anew.
+M.nav_forget = function()
+    local n = 0
+    for _ in pairs(NV.noroute) do n = n + 1 end
+    NV.noroute, NV.reach, NV.bg, NV.bg_cache, NV.bg_boxed = {}, {}, nil, nil, nil
+    if NV.list_stale(true) then NV.bgq = {} else NV.bg_queue() end
+    if n > 0 then log(string.format("REACH after the scene: %d \"not reachable\" marks dropped", n)) end
 end
 NV.bg_front = function(t)    -- the focused target goes first (nav_announce)
     if not t then return end
@@ -15171,7 +15188,7 @@ NV.bg_record = function(job, ok, how, viadoor)
     -- (the way only through an event: the list says "only through a boss fight")
     local ev = ok and job.ev or nil
     if ev then how = (how or "route") .. ", through event " .. tostring(ev.label) end
-    NV.reach[job.key] = { ok = ok, x = job.px, y = job.py, area = job.area, viadoor = viadoor, ev = ev }
+    NV.reach[job.key] = { ok = ok, x = job.px, y = job.py, z = job.pz, area = job.area, viadoor = viadoor, ev = ev }
     if ok then
         NV.noroute[job.key] = nil
     else
@@ -15184,7 +15201,8 @@ NV.bg_record = function(job, ok, how, viadoor)
                 NV.target_in_house(job.t))
             if okd and d then door = d end
         end
-        NV.noroute[job.key] = { x = job.px, y = job.py, area = job.area, door = door, parts = NV.has_passages() }
+        NV.noroute[job.key] = { x = job.px, y = job.py, z = job.pz, area = job.area, door = door,
+            parts = NV.has_passages() }
     end
     log(string.format("REACH %s %s d=%.0f dz=%.0f: %s (%s, traces=%d, pops=%d, slides=%d, %.1fs)", tostring(job.cat),
         tostring(job.name or job.key), math.sqrt((job.tx - job.px) ^ 2 + (job.ty - job.py) ^ 2), job.tz - job.pz,
@@ -15228,7 +15246,7 @@ NV.bg_new = function(t, p, px, py, pz)
     if not tx then return nil end
     tz = tz or pz
     local key = NV.tkey(t)
-    if not key or NV.bg_valid(key, px, py) ~= nil or NV.is_noroute(key, px, py) then return nil end
+    if not key or NV.bg_valid(key, px, py, pz) ~= nil or NV.is_noroute(key, px, py, pz) then return nil end
     local job = { key = key, cat = t.cat, name = t.name, tx = tx, ty = ty, tz = tz,
                   px = px, py = py, pz = pz, area = M.map_id(), t = t }
     if t.cat ~= "building" then
@@ -16083,7 +16101,7 @@ local function nav_walk_start(quiet, guide)
             samehouse, atmydoor = true, true
         end
         -- or a door found earlier after the router failed (doorway-plane test)
-        if not samehouse and not (okd and door) and NV.is_noroute(key, px, py) and NV.noroute[key].door then
+        if not samehouse and not (okd and door) and NV.is_noroute(key, px, py, pz) and NV.noroute[key].door then
             local okv = false
             pcall(function() okv = NV.noroute[key].door:IsValid() end)
             if okv then okd, door = true, NV.noroute[key].door end
@@ -16120,7 +16138,7 @@ local function nav_walk_start(quiet, guide)
     -- the router already failed for this target from about here: say so right away
     -- (a second press within 4 s tries anyway). In a level with passages, before a search
     -- through them failed: that search at once (NV.via_begin)
-    if not samehouse and NV.is_noroute(key, px, py) then
+    if not samehouse and NV.is_noroute(key, px, py, pz) then
         local nr = NV.noroute[key]
         if nr.parts and nr.via ~= false and not nr.door and NV.via_begin(nil) then return end
         if not (NV.retry_key == key and os.clock() - (NV.retry_t or -10) < 4) then
@@ -19851,7 +19869,11 @@ radar_pump = function(src)
             M.load_pending = nil
             M.area_said = nil
             M.load_resay = true
+            WS.scene_fade = true
         end
+        -- a story scene with a fade in it: what the navigator found out about ways before it
+        -- goes at its end (M.nav_forget). Not a talk, which has none, nor a battle
+        if ev_play and fade_now then WS.scene_fade = true end
         world_susp = susp   -- update BEFORE the transition handling below: the
                             -- deferred learn there must see the world as RESUMED
                             -- (it used to re-queue itself forever on stale state)
@@ -19869,6 +19891,10 @@ radar_pump = function(src)
             if susp then pcall(M.fa_set_aside) end
             if M.fa_flush then M.fa_flush() end
             if not susp then pcall(M.fa_put_back) end
+            if not susp and WS.scene_fade then
+                WS.scene_fade = nil
+                pcall(M.nav_forget)
+            end
             if susp then
                 -- MUTE the whole soundscape: suspended sources otherwise keep
                 -- ringing their last state straight through scene dialogue

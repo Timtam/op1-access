@@ -988,6 +988,15 @@ Open:
 
 ## Navigation
 
+- **"Not reachable" on another floor and after a scene: in a unit test only
+  (2026-12-21).** In Yvon's birthplace the story pulls the party out of a pit (the body's
+  middle at 2284) on a rope, into the hall over it (3182), 270 to the side. The marks from
+  the pit (NV.noroute, NV.reach) held within 600 whatever the height, so in the hall the
+  list went on with "nicht (direkt) erreichbar" for the exit right there. They now hold on
+  their own floor only (`NV.mark_here`: under 250 up or down), and a story scene with a
+  fade in it, or a loaded save, drops them all and has the list checked again
+  (`M.nav_forget`, log `REACH after the scene: N "not reachable" marks dropped`). A talk
+  (no fade) and an ordinary battle keep them.
 - **Exits down stairs under a wall and behind front doors: offline only (2026-12-21).**
   Yvon's birthplace (D_Mount_2_2, user: "here he doesn't find a way"): the passage to the
   cellar, LevelTrigger_To_D_Mount_2_2_B_32, has its box (100 x 210 x 600 at
