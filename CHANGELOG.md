@@ -26,6 +26,13 @@ turns that section into the next version and uses it as the release notes.
   (“Doppelschlag”) after an attack came out as “Attack: Second Serving” and now names the
   attacker. Eye for an Eye, Incidental Attack, Reflect and a support skill's Revive are
   named by whoever does them as well.
+- A traveler an enemy sweeps off the battlefield is now said to be gone. The dragon's
+  “Swept Away” (“Weggefegt”) takes a traveler out of the fight for a few turns, but the
+  mod still read them with full HP as if nothing had happened. Now you hear who was swept
+  away (“Cyrus was swept away”) and when they are back (“Cyrus is back”). Keys 6 to 9 say
+  “swept away” right after the name, and Tab names them right after the fallen ones. The
+  same goes for travelers dragged away (“Drag Below” and the like), who come back once
+  the enemy that took them is broken or defeated.
 
 ## [0.3.0] - 2026-12-20
 

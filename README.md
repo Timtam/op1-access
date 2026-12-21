@@ -147,9 +147,9 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | Key | Action |
 |-----|--------|
 | **1 to 5** | Enemy 1 to 5: name, shield, weaknesses, status effects |
-| **6 to 9** | Party member 1 to 4: HP, SP, BP, status effects |
+| **6 to 9** | Party member 1 to 4: HP, SP, BP, status effects; “swept away” or “dragged away” right after the name while an enemy has taken them off the battlefield |
 | **0** | The turn order from the current turn on, this round and the next, each enemy with its position (the number key that reads it), so two of the same name can be told apart |
-| **Tab** | Overview: what is wrong in the party, the worst first (down, HP at a quarter or less “critical”, HP at half or less, weakening effects such as poison or blindness, SP at a quarter or less), then the enemies broken now; “No problems in the party” when all are fine |
+| **Tab** | Overview: what is wrong in the party, the worst first (down, swept or dragged off the battlefield, HP at a quarter or less “critical”, HP at half or less, weakening effects such as poison or blindness, SP at a quarter or less), then the enemies broken now; “No problems in the party” when all are fine |
 
 ### On the world map (main menu, *World Map*)
 

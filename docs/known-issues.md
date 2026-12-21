@@ -212,6 +212,21 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 (1c473c0) heard on the flats: "weak to Bogen, 2 unknown", then "weak to Bogen, Eis,
 1 unknown". Not yet seen or checked:
 
+- **Swept off the battlefield: in a unit test only (2026-12-21).** The user, against
+  H'aanit 3's dragon (Weißwald): a fighter was swept away ("Drache: Weggefegt") and comes
+  back later, but keys 6-9 and Tab didn't show it. Key 6 read "Cyrus, HP 2.634 von 2.634,
+  SP 196 von 200, BP 2" while key 0 had him in neither round. BattlePlayerBP_C:BlowAway
+  sets IsExceptField (+0x5B0) and Dead (+0x3A9), takes the traveler out of both orders and
+  leaves HP and the panel alone (the panel's IsDead goes by HP); DragIn ("Kameradenruf",
+  "Geist verflogen", "Herabzerren") the same. Now `M.bt_away`: IsExceptField, the kind
+  from CharacterDisease (+0x470, a TMap read raw: 51 BLOW_AWAY, 60 DRAG_IN, by the
+  EDISEASE_TYPE value, decoded from the enum asset), else "off the battlefield". Keys 6-9
+  say it after the name, Tab ranks it right after down, and the damage line says "Cyrus
+  wurde weggefegt" / "Cyrus ist zurück" (log "BT away: ..."; Tab's log "away 51/2"). The
+  TMap layout (flags inline at +0x10 up to 128 slots, elements 0x68 bytes, handler at +8)
+  is UE 4.18's, not yet seen in memory: if the log says "away nil/nil" while someone is
+  swept away, the map read is off.
+
 - **Who does the game's extra actions: in a unit test only (2026-12-21).** The user:
   "Geduld" (Patience, a hunter's support skill) came with Ophilia's or Cyrus' name, once
   "Angriff: Geduld"; it is always Therion's. The log had it 13 times, each right before

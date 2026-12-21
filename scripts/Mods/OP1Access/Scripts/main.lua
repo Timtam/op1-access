@@ -5602,11 +5602,71 @@ M.bt_bp = function(w)
     end
     return n
 end
+-- OFF THE FIELD (user 2026-12-21: "einer meiner kämpfer wurde gerade vom gegner weggefegt
+-- und kommt später wieder" -- Tab and keys 6-9 should say so). H'aanit 3's dragon
+-- ("Weggefegt", "Fegesturm") and Alfyn 4's boss sweep a traveler away
+-- (BattlePlayerBP_C:BlowAway); "Kameradenruf", "Geist verflogen", "Herabzerren" drag one
+-- off (DragIn). Both set the traveler's IsExceptField (+0x5B0) and Dead (+0x3A9) and take
+-- them out of both turn orders, but leave HP and the panel as they are (its IsDead goes by
+-- HP): Cyrus read "HP 2.634 von 2.634" while he was gone. The kind is the effect in
+-- CharacterDisease (+0x470, TMap<EDISEASE_TYPE, ExecDiseaseHandler>, by the type's VALUE):
+-- 51 BLOW_AWAY (back when its turns are over: UpdateDiseaseCounter; on its last turn the
+-- game puts them first in the next round), 60 DRAG_IN (back once the enemy that took them
+-- is broken or down: ExecDisease_DragIn). Neither has an icon -- a sighted player sees the
+-- traveler fly off and come back. Read raw.
+M.BT_EXCEPT, M.BT_CDISEASE, M.BT_MAP_ELEM = 0x5B0, 0x470, 0x68
+M.BT_AWAY = {
+    [51] = { N_("swept away"), N_("%s was swept away") },
+    [60] = { N_("dragged away"), N_("%s was dragged away") },
+}
+M.BT_AWAY_ORDER = { 51, 60 }
+-- the effects in a TMap<uint8, ExecDiseaseHandler> at a, read with peek(addr, kind) ->
+-- { [type] = its counter }; nil when it doesn't look like one. The map's TSparseArray:
+-- elements at (+0x0), their number (+0x8), the allocation flags inline (+0x10) up to 128
+-- (MaxBits +0x2C), else behind +0x20; an element (0x68 bytes) the key, then the handler
+-- at +0x8 (its own type at +0x20, the key; counter +0x40).
+M.bt_map_diseases = function(peek, a)
+    local data, num, maxb = peek(a, "ptr"), peek(a + 0x8, "i32"), peek(a + 0x2C, "i32")
+    if not (num and maxb) or num < 0 or num > 64 or maxb < num then return nil end
+    if num == 0 then return {} end
+    local flags = maxb > 128 and peek(a + 0x20, "ptr") or (a + 0x10)
+    if not data or data == 0 or not flags or flags == 0 then return nil end
+    local out = {}
+    for i = 0, num - 1 do
+        local word = peek(flags + 4 * (i // 32), "u32")
+        if word == nil then return nil end
+        if (word >> (i % 32)) & 1 == 1 then
+            local e = data + i * M.BT_MAP_ELEM
+            local key, ty, n = peek(e, "u8"), peek(e + 0x8 + 0x20, "u8"), peek(e + 0x8 + 0x40, "i32")
+            if key == nil or ty ~= key or n == nil then return nil end
+            out[key] = n
+        end
+    end
+    return out
+end
+-- a traveler off the field (its battle character's address) -> the words ("swept away"),
+-- the effect's type and counter (for the log); nil while on the field
+M.bt_away = function(ch, peek)
+    peek = peek or (shim and shim.Peek)
+    if not (ch and ch ~= 0 and peek) or peek(ch + M.BT_EXCEPT, "u8") ~= 1 then return nil end
+    local types = M.bt_map_diseases(peek, ch + M.BT_CDISEASE)
+    for _, ty in ipairs(M.BT_AWAY_ORDER) do
+        if types and types[ty] then return tr(M.BT_AWAY[ty][1]), ty, types[ty] end
+    end
+    return tr("off the battlefield")
+end
+-- what is said as it happens: "Cyrus was swept away"
+M.bt_away_event = function(name, ty)
+    local e = M.BT_AWAY[ty]
+    return e and trf(e[2], name) or trf("%s left the battlefield", name)
+end
 M.bt_party_text = function(pm)
     local w = pm.w
     local dead
     pcall(function() dead = w.IsDead end)
-    local s = trf("%s, HP %s of %s, SP %s of %s, BP %d", pm.name, tostring(M.wtext(w.TextHPValue)),
+    local oka, away = pcall(M.bt_away, pm.ch)
+    local who = (oka and away) and (pm.name .. ", " .. away) or pm.name
+    local s = trf("%s, HP %s of %s, SP %s of %s, BP %d", who, tostring(M.wtext(w.TextHPValue)),
         tostring(M.wtext(w.TextHPMaxValue)), tostring(M.wtext(w.TextMPValue)), tostring(M.wtext(w.TextMPMaxValue)),
         M.bt_bp(w))
     if dead then return trf("%s, down", s) end   -- (its panel keeps the last effects: M.bt_overview)
@@ -5764,7 +5824,9 @@ M.poll_battle = function()
     -- a party member knocked out (or back up): the panel's IsDead. A lethal hit shows no
     -- damage number -- Olberic at 1 HP fell to "Flach-Froggen I: Angriff" and nothing
     -- was said; he just never came up again (2026-11-15). Goes with the damage line.
-    bt.down = bt.down or {}
+    -- Swept or dragged off the field (M.bt_away) and back, the same way: "Drache: Weggefegt"
+    -- named nobody, and the traveler's return went unsaid.
+    bt.down, bt.away = bt.down or {}, bt.away or {}
     for _, pm in ipairs(M.bt_party()) do
         local dead
         pcall(function() dead = pm.w.IsDead end)
@@ -5774,6 +5836,15 @@ M.poll_battle = function()
                 M.dmg_push(dead and trf("%s is down", pm.name) or trf("%s is back up", pm.name))
             end
             bt.down[pm.name] = dead
+        end
+        local oka, aw, ty, n = pcall(M.bt_away, pm.ch)
+        if oka then
+            local now_away, old = aw ~= nil, bt.away[pm.name]
+            if old ~= nil and now_away ~= old then
+                M.dmg_push(now_away and M.bt_away_event(pm.name, ty) or trf("%s is back", pm.name))
+                log(string.format("BT away: %s %s (%s/%s)", pm.name, now_away and "gone" or "back", tostring(ty), tostring(n)))
+            end
+            bt.away[pm.name] = now_away
         end
     end
     -- an enemy defeated: its Dead flag went on (M.bt_enemies), said once with the damage
@@ -6309,26 +6380,30 @@ M.bt_key_read = function(n)
 end
 -- THE OVERVIEW (Tab, the pad's L3; user 2026-12-02: "an overview key that sums up the
 -- problems: characters with low health, little SP, status effects"). Each traveler with
--- something wrong, the worst first: down; HP at a quarter or less ("critical"), at half or
--- less; the effects that weaken (the panel's Down icons: poison, blindness, sleep, stats
+-- something wrong, the worst first: down; off the field (swept away, M.bt_away); HP at a
+-- quarter or less ("critical"), at half or less; the effects that weaken (the panel's
+-- Down icons: poison, blindness, sleep, stats
 -- down ...); SP at a quarter or less. Then the enemies broken now (the moment to boost).
 -- Nothing wrong in the party: it says so.
 M.BT_LOW, M.BT_CRIT = 0.5, 0.25
--- a traveler { name, dead, hp, hpmax, sp, spmax, debuffs = { "poisoned, 2 turns", ... } }
--- -> rank (0 down, 1 critical HP, 2 low HP, 3 weakened, 4 low SP) and the words, or nil
+-- a traveler { name, dead, away, hp, hpmax, sp, spmax, debuffs = { "poisoned, 2 turns", ... } }
+-- -> rank (0 down, 1 off the field, 2 critical HP, 3 low HP, 4 weakened, 5 low SP) and the
+-- words, or nil. Off the field (M.bt_away: "swept away") goes first in its line, with
+-- what they come back with.
 M.bt_member_problems = function(m)
     if m.dead then return 0, trf("%s is down", m.name) end
     local parts, rank = {}, nil
+    if m.away then parts[1] = m.away; rank = 1 end
     if m.hp and m.hpmax and m.hpmax > 0 and m.hp <= m.hpmax * M.BT_LOW then
         local crit = m.hp <= m.hpmax * M.BT_CRIT
         parts[#parts + 1] = trf("HP %d of %d", m.hp, m.hpmax) .. (crit and (", " .. tr("critical")) or "")
-        rank = crit and 1 or 2
+        rank = rank or (crit and 2 or 3)
     end
     for _, d in ipairs(m.debuffs or {}) do parts[#parts + 1] = d end
-    if #(m.debuffs or {}) > 0 then rank = rank or 3 end
+    if #(m.debuffs or {}) > 0 then rank = rank or 4 end
     if m.sp and m.spmax and m.spmax > 0 and m.sp <= m.spmax * M.BT_CRIT then
         parts[#parts + 1] = trf("SP %d of %d", m.sp, m.spmax)
-        rank = rank or 4
+        rank = rank or 5
     end
     if not rank then return nil end
     return rank, m.name .. ": " .. table.concat(parts, ", ")
@@ -6368,6 +6443,7 @@ M.bt_overview = function()
     for _, pm in ipairs(M.bt_party()) do
         local w, m = pm.w, { name = pm.name }
         pcall(function() m.dead = w.IsDead == true end)
+        pcall(function() m.away, m.away_ty, m.away_n = M.bt_away(pm.ch) end)
         pcall(function() m.hp, m.hpmax = M.bt_num(M.wtext(w.TextHPValue)), M.bt_num(M.wtext(w.TextHPMaxValue)) end)
         pcall(function() m.sp, m.spmax = M.bt_num(M.wtext(w.TextMPValue)), M.bt_num(M.wtext(w.TextMPMaxValue)) end)
         -- (a fallen traveler's panel keeps its last effects: UpdateStatus skips them at 0 HP)
@@ -6384,7 +6460,9 @@ M.bt_overview = function()
     local s = M.bt_overview_text(members, broken)
     local raws = {}
     for _, m in ipairs(members) do
-        if m.raw and m.raw ~= "" then raws[#raws + 1] = m.name .. " " .. m.raw end
+        local r = m.raw or ""
+        if m.away then r = string.format("away %s/%s%s", tostring(m.away_ty), tostring(m.away_n), r ~= "" and (" " .. r) or "") end
+        if r ~= "" then raws[#raws + 1] = m.name .. " " .. r end
     end
     log("BKEY overview: " .. s .. (#raws > 0 and (" [" .. table.concat(raws, "; ") .. "]") or ""))
     speak(s)
