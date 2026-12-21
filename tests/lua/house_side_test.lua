@@ -21,7 +21,7 @@ local function cut(a_pat, b_pat)
     return source:sub(a, b - 1)
 end
 
-local mem, locs, logged = {}, {}, {}
+local mem, locs, logged, dead = {}, {}, {}, {}
 local doors = {}
 local entered = {}
 local M = { house_cache = {}, plane_cache = {}, house_cache_src = nil }
@@ -32,6 +32,7 @@ end
 M.house_is_zone = function() return false end
 M.house_entered = function(a) return entered[a] == true end
 M.house_has_door = function() return true end
+M.obj_live = function(a) return not dead[a] end
 local env = {
     M = M, math = math, string = string, table = table, ipairs = ipairs, pairs = pairs,
     type = type, tostring = tostring, pcall = pcall,
@@ -62,7 +63,28 @@ local function list(items)
         for i, it in ipairs(items) do fn(i, { get = function() return it end }) end
     end }
 end
-local function actor(cls, x, y, z) return { cls = cls, x = x, y = y, z = z } end
+-- an actor at (x, y, z) in the world; rel: its root hangs on a parent component (a room's
+-- shell), and shim.ActorLoc reads that relative place, as in the game
+local next_addr = 0x100000
+local function actor(cls, x, y, z, rel)
+    next_addr = next_addr + 0x1000
+    local o = { cls = cls, addr = next_addr, wx = x, wy = y, wz = z }
+    o.GetAddress = function() return o.addr end
+    o.K2_GetActorLocation = function()
+        assert(not dead[o.addr], "a dead actor asked for its place")
+        return { X = o.wx, Y = o.wy, Z = o.wz }
+    end
+    local rc = o.addr + 0x800
+    mem[o.addr + 0x160] = rc
+    if rel then
+        mem[rc + 0x100] = 0x777000
+        o.x, o.y, o.z = rel[1], rel[2], rel[3]
+    else
+        mem[rc + 0x100] = 0
+        o.x, o.y, o.z = x, y, z
+    end
+    return o
+end
 -- a door trigger: its BorderBox 10.25 along its forward (the blueprint's), the door's mesh
 local function door(spec)
     local yaw = math.rad(spec.yaw or 0)
@@ -84,7 +106,7 @@ local function door(spec)
             return { X = -fy, Y = fx, Z = 0 }
         end,
     }
-    if spec.def then o.Actor_Def = list(spec.def) end
+    if spec.def then o.Actor_Def = list(spec.def); o.Actor_Def_items = spec.def end
     if spec.room then o.Actor_Room = list(spec.room) end
     if spec.mesh then
         mem[spec.addr + 0x450] = spec.addr + 0x10000
@@ -101,7 +123,9 @@ end
 -- Susanna's house (T_Snow_S): the trigger at (1185,-700,640), yaw 0; its door's mesh at
 -- (1195,-700,600). Actor_Room: the facade, the door, snow and fog in the street, the height
 -- fog (and more snow, farther than 2000). Actor_Def: the room's walls, floors, furniture, the
--- doormat inside, and its height fog at the world's origin.
+-- doormat inside -- all hanging on the room's shell Co_R_Snow_Susanna (at (1195,-900,550),
+-- half scale: their relative places are what shim.ActorLoc reads) -- and its height fog at
+-- the world's origin.
 local function susanna()
     return door({ addr = 0x1000, name = "HouseEnterTriggerBP_Susanna", x = 1185, y = -700, z = 640,
         mesh = { 1195, -700, 600 },
@@ -110,11 +134,16 @@ local function susanna()
                  actor("StaticMeshActor", 1295, -700, 600), actor("StaticMeshActor", 1195, -700, 600),
                  actor("BP_FogSheet_C", 906, -150, 588), actor("ExponentialHeightFog", 0, 0, -500),
                  actor("Emitter", -400, 1700, 1500) },
-        def = { actor("BPI_R_Com_Wall_A_B_C", 1345, -700, 600), actor("StaticMeshActor", 1395, -700, 600),
-                actor("StaticMeshActor", 1202, -700, 600), actor("StaticMeshActor", 1345, -1000, 600),
-                actor("StaticMeshActor", 1345, -475, 600), actor("StaticMeshActor", 1100, -260, 600),
-                actor("StaticMeshActor", 1102, -1140, 600), actor("StaticMeshActor", 1538, -328, 606),
-                actor("StaticMeshActor", 1590, -265, 600), actor("ExponentialHeightFog", 0, 0, 0) } })
+        def = { actor("BPI_R_Com_Wall_A_B_C", 1345, -700, 600, { 300, 400, 100 }),
+                actor("StaticMeshActor", 1395, -700, 600, { 400, 400, 100 }),
+                actor("StaticMeshActor", 1202, -700, 600, { 15, 400, 100 }),
+                actor("StaticMeshActor", 1345, -1000, 600, { 300, -200, 100 }),
+                actor("StaticMeshActor", 1345, -475, 600, { 300, 850, 100 }),
+                actor("StaticMeshActor", 1100, -260, 600, { -190, 1280, 100 }),
+                actor("StaticMeshActor", 1102, -1140, 600, { -186, -480, 100 }),
+                actor("StaticMeshActor", 1538, -328, 606, { 686, 1144, 112 }),
+                actor("StaticMeshActor", 1590, -265, 600, { 790, 1270, 100 }),
+                actor("ExponentialHeightFog", 0, 0, 0) } })
 end
 
 test("Susanna's room box: Actor_Def's parts, not the facade, no height fog", function()
@@ -126,6 +155,19 @@ test("Susanna's room box: Actor_Def's parts, not the facade, no height fog", fun
     assert(b.minx == 1100 and b.maxx == 1590 and b.miny == -1140 and b.maxy == -260,
         string.format("x%.0f..%.0f y%.0f..%.0f", b.minx, b.maxx, b.miny, b.maxy))
     assert(b.mx > 1185, "the room's middle lies behind the door")
+end)
+
+test("her room's parts hang on its shell: their places in the world, not the relative ones", function()
+    local d = susanna()
+    fresh({ d })
+    local b = M.house_box(d, d.addr, d.x, d.y)
+    assert(b and b.minz == 600 and b.maxz == 606, string.format("z%.0f..%.0f (relative: 100..112)", b.minz, b.maxz))
+    -- a part that is gone: left out, never asked
+    local e = susanna()
+    dead[e.Actor_Def_items[1].addr] = true
+    fresh({ e })
+    b = M.house_box(e, e.addr, e.x, e.y)
+    assert(b and b.n == 8, "parts " .. tostring(b and b.n))
 end)
 
 test("Susanna's doorway: the inside is the BorderBox's forward side (the game's rule)", function()

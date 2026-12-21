@@ -11284,6 +11284,34 @@ M.house_box_of = function(pts)
     b.n, b.mx, b.my = n, sx / n, sy / n
     return b
 end
+-- AN ACTOR'S PLACE IN THE WORLD (user 2026-12-21, Susanna's house again: "klappt immer noch
+-- nicht"). read_actor_pos (shim.ActorLoc) reads the root component's RelativeLocation --
+-- the world's only while that component hangs on nothing. A room's parts hang on its shell:
+-- Susanna's on Co_R_Snow_Susanna (at (1195,-900,550), half scale), and so 645 of the game's
+-- 765 Actor_Def parts (scripts/level-dump.py). Their relative places made a box round the
+-- world's origin (x-186..686, z100..112), and the goal inside still counted as outside. An
+-- attached root (AttachParent, +0x100 of a SceneComponent): the engine's own world place,
+-- K2_GetActorLocation, asked of a live object only (M.obj_live). -> x, y, z or nil
+M.SC_ATTACH_PARENT = 0x100
+M.actor_world_pos = function(a)
+    local x, y, z = read_actor_pos(a)
+    if not x then return nil end
+    if not (shim and shim.Peek) then return x, y, z end
+    local addr
+    pcall(function() addr = a:GetAddress() end)
+    if type(addr) ~= "number" or addr == 0 then return x, y, z end
+    local rc = shim.Peek(addr + 0x160, "ptr")
+    local par = rc and rc ~= 0 and shim.Peek(rc + M.SC_ATTACH_PARENT, "ptr")
+    if not par or par == 0 then return x, y, z end   -- (hangs on nothing: its own place)
+    if not M.obj_live(addr) then return nil end
+    local wx, wy, wz
+    pcall(function()
+        local l = a:K2_GetActorLocation()
+        wx, wy, wz = l.X, l.Y, l.Z
+    end)
+    if type(wx) == "number" and type(wy) == "number" and type(wz) == "number" then return wx, wy, wz end
+    return nil
+end
 -- the parts of a list near the door (dx, dy) -> { { x, y, z }, ... }; geo: only those that
 -- are geometry (no M.HOUSE_BOX_SKIP class, not at the world's origin)
 M.house_list_pts = function(list, dx, dy, geo)
@@ -11291,12 +11319,12 @@ M.house_list_pts = function(list, dx, dy, geo)
     pcall(function()
         list:ForEach(function(_, v)
             local a = v:get()
-            if a then
-                local ax, ay, az = read_actor_pos(a)
+            if a and not (geo and M.house_box_skip(class_name_of(a))) then
+                local ax, ay, az = M.actor_world_pos(a)
                 -- only room parts near the door: some rooms also list actors 16000 away
                 -- (academy "IvonRoom"), which made a box that swallowed the whole hall
-                if ax and math.sqrt((ax - dx) ^ 2 + (ay - dy) ^ 2) < 2000 and not (geo
-                    and ((math.abs(ax) < 1 and math.abs(ay) < 1) or M.house_box_skip(class_name_of(a)))) then
+                if ax and math.sqrt((ax - dx) ^ 2 + (ay - dy) ^ 2) < 2000
+                    and not (geo and math.abs(ax) < 1 and math.abs(ay) < 1) then
                     out[#out + 1] = { x = ax, y = ay, z = az or 0 }
                 end
             end

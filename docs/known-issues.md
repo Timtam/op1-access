@@ -394,10 +394,18 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   walk's leg to the door also keeps the goal's own event box out of "an event on the way"
   (`NV.goal.fx/fy`). Offline: Susanna's door with the level's lists
   (tests/lua/house_side_test.lua) and the route to her door on the rebuilt collision ends
-  in the porch (1100,-710) without an `S` step. To check in the game: Backspace on the goal
+  in the porch (1100,-710) without an `S` step. In the game that first fix still failed
+  (user, the same day): `room=7 def actors x-186..686 y-480..1144 z100..112` -- the room's
+  parts hang on the room's shell (Co_R_Snow_Susanna, half scale), and `shim.ActorLoc` reads
+  a root component's RelativeLocation, relative to that shell (645 of the game's 765
+  Actor_Def parts hang on something). The plane was right by then (`side=game t105`), the
+  box not, so the goal still counted as outside, and the walker pushed into the shut door
+  from the porch. Now an attached part's place comes from the engine
+  (`M.actor_world_pos`: AttachParent +0x100 set -> K2_GetActorLocation); the unit test
+  feeds the relative places as the game does. To check in the game: Backspace on the goal
   -- "... ist in einem Gebäude. Route zur Tür", at the door "Öffnen, E", E, Backspace
-  again walks in, and the scene begins; the log's `HOUSE` line says `9 def actors` and
-  `side=game`.
+  again walks in, and the scene begins; the log's `HOUSE` line says `9 def actors
+  x1100..1590 y-1140..-260 z600..606` and `side=game`.
 
 - **Events on the way — built 2026-12-21, checked on the Weißwald's rebuilt collision, not
   yet walked in the game.** The user (Der Weißwald, D_Snow_2_1): on the way to a chest
