@@ -14013,6 +14013,26 @@ NV.stepin_floor = function(R, x, y, z)
     end
     return z
 end
+-- THE MIDDLE OF A DOORWAY (2026-12-21, Yvon's room upstairs, D_Mount_2_2). Its doorway is 100
+-- wide in a wall 100 thick; the body is 84. The grid's lines, the half-shifted ones and the
+-- slides by 22 and 44 can all lie 9 to 12 off its middle, too far for the 8 to spare on each
+-- side -- and of a doorway's steps only the one across the door's plane is a door step
+-- (NV.route_slice), not the next one, out of a cell between the jambs. From 9 of 60 places
+-- in that room no search got out (scripts/router-sim). The game's house door says where the
+-- middle is: a step along its way, within 200 of it, tries the slide onto that line too --
+-- traced like any other. -> the offset across the step (qx, qy) from the cell's grid line,
+-- nil: no doorway here
+NV.door_slide = function(R, best, d, qx, qy, cx, cy)
+    for _, dd in ipairs(R.doors or {}) do
+        local rx, ry = dd.cx - cx, dd.cy - cy
+        if math.abs(rx) < 250 and math.abs(ry) < 250 and math.abs(best.z - dd.cz) < 300
+            and math.abs(d[1] * dd.nx + d[2] * dd.ny) > 0.95 and math.abs(rx * dd.nx + ry * dd.ny) <= 200 then
+            local s = rx * qx + ry * qy
+            if math.abs(s) <= NV.STEP / 2 then return s end
+        end
+    end
+    return nil
+end
 NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local used = 0
     local qx, qy = d[2], -d[1]                     -- across the step (straight steps: unit)
@@ -14034,6 +14054,8 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     end
     if bo_x ~= 0 or bo_y ~= 0 then add(0); add(bo_x * qx + bo_y * qy) end
     for _, s in ipairs(NV.SLIDES) do add(s) end
+    local ds = NV.door_slide(R, best, d, qx, qy, cx, cy)
+    if ds then add(ds) end
     -- the 3 lines of a corridor from (x1,y1) to (x2,y2) along the step: clear?
     local function corridor(x1, y1, z1, x2, y2, z2)
         for _, off in ipairs({ 0, 1, -1 }) do

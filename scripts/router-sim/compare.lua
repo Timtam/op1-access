@@ -2,12 +2,14 @@
 -- the router lose (or win) any routes? See docs/router-sim.md.
 --
 -- Usage: lua compare.lua <old main.lua> <new main.lua> <world.lua> [n] [seed] [maxd] [at=x,y[,floor]]
+--                        [door=cx,cy,nx,ny,cz[,open]]
 --   n searches (default 40), at most maxd apart (default 2500), from random seed `seed`
 --   (default 1). The spots: once the old router has found a route, its points are known
 --   places to stand, and the next searches start there (and end there half the time);
 --   until then random spots on the highest floor with room for the capsule (its profile
 --   clear from 2 to 150 over the floor) -- roofs too. at= gives a first known spot (a
---   position from a session log).
+--   position from a session log). door= a house door both may plan through, as route.lua's
+--   (repeatable; level-dump.py ... doors lists a level's).
 -- Prints each search where the two differ (found / not, or a route over 1.3 times as long)
 -- with its route.lua line, then the totals.
 local function dirof(p)
@@ -18,7 +20,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 3 then
-  io.stderr:write("usage: lua compare.lua <old main.lua> <new main.lua> <world.lua> [n] [seed] [maxd] [at=x,y[,floor]]\n")
+  io.stderr:write("usage: lua compare.lua <old main.lua> <new main.lua> <world.lua> [n] [seed] [maxd] [at=x,y[,floor]] [door=cx,cy,nx,ny,cz[,open]]\n")
   os.exit(2)
 end
 local function slurp(p)
@@ -30,7 +32,12 @@ end
 local World = dofile(dirof(arg[0]) .. "world.lua")
 local Router = dofile(dirof(arg[0]) .. "router.lua")
 local W = World.load(arg[3])
-local OLD, NEW = Router.new(slurp(arg[1]), W), Router.new(slurp(arg[2]), W)
+local DOORS = {}
+for i = 4, #arg do
+  local spec = arg[i]:match("^door=(.+)$")
+  if spec then DOORS[#DOORS + 1] = Router.door(spec) end
+end
+local OLD, NEW = Router.new(slurp(arg[1]), W, { doors = DOORS }), Router.new(slurp(arg[2]), W, { doors = DOORS })
 local n, seed, maxd = tonumber(arg[4]) or 40, tonumber(arg[5]) or 1, tonumber(arg[6]) or 2500
 math.randomseed(seed)
 local pool = {}   -- known places to stand: the points of the routes found so far

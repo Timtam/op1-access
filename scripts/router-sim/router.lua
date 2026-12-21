@@ -3,6 +3,8 @@
 -- (tests/lua/router_test.lua) share it. See docs/router-sim.md.
 --   Router.new(src, W, opts) -> NV   (src = main.lua's text; opts.exits = exit actors,
 --     opts.events = event boxes whose event would start: { ev = M.evt_box_fires' result },
+--     opts.doors = house doors as M.door_list has them: { name, x, y, z, cx, cy, cz, nx, ny,
+--     open = no door of its own },
 --     opts.norise = no ledge rule, opts.log = a function for the router's log lines)
 --   Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk) -> res ("found" / "fail"), node,
 --     job (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls;
@@ -10,6 +12,7 @@
 --     "spot", nil none)
 --   Router.cells(NV, R, node) -> the game's "ROUTE cells" text, the route's points
 --   Router.open(W, x, y, z) -> how many solids around that point were left out
+--   Router.door("cx,cy,nx,ny,cz[,open]") -> a door for opts.doors
 --   Router.floor_of(W, x, y, spec) -> a floor: a number, "top" or "under<z>"
 local Router = {}
 
@@ -25,7 +28,7 @@ function Router.new(src, W, opts)
   opts = opts or {}
   local exits, events = opts.exits or {}, opts.events or {}
   -- what the router needs from the mod around it
-  local M = { door_list = function() return {} end, tr_native = true, area_said = "sim", pfoot = 82,
+  local M = { door_list = function() return opts.doors or {} end, tr_native = true, area_said = "sim", pfoot = 82,
     level_id = function() return 1 end, handle_ok = function(h) return h ~= nil end,
     find_all = function(cls)
       if cls == "LevelTrigger_C" then return exits end
@@ -139,6 +142,16 @@ function Router.open(W, x, y, z)
     if inside then s[1] = 0; n = n + 1 end
   end
   return n
+end
+
+-- a house door from its option: the doorway's middle, its plane's normal, the height, "open"
+-- for one without a door of its own (scripts/level-dump.py ... doors lists a level's)
+function Router.door(spec)
+  local v = {}
+  for num in spec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
+  assert(#v == 5, "door=cx,cy,nx,ny,cz[,open]")
+  return { name = "door " .. spec, x = v[1], y = v[2], z = v[5], cx = v[1], cy = v[2], cz = v[5], nx = v[3],
+    ny = v[4], open = spec:find(",open", 1, true) ~= nil }
 end
 
 function Router.floor_of(W, x, y, spec)

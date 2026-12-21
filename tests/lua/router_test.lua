@@ -461,5 +461,47 @@ test("NV.leg_target: a person's leg is \"person\", a chest's true, a door's \"do
     assert(NV.leg_target({ actor = { cls = "LevelTrigger_C" } }, "exit") == false, "an exit")
 end)
 
+-- Yvon's room upstairs (D_Mount_2_2, 2026-12-21): its doorway is 100 wide in a wall 100
+-- thick, the body 84, and from some spots no line of any of the 4 grids, slid by 22 or 44 or
+-- not, passes it: they lie 9 to 12 off its middle. Its house door says where the middle is
+-- (NV.door_slide).
+test("a doorway hardly wider than the body: along its middle, by its house door", function()
+    local function room(shut)
+        return World.load({
+            box(3, -1500, 1500, -1500, 1500, -100, 0),     -- the ground
+            box(3, 0, 100, -1500, -50, 0, 400),            -- the wall, 100 thick
+            box(3, 0, 100, 50, 1500, 0, 400),
+            shut and box(3, 25, 45, -50, 50, 0, 300) or nil,   -- the door itself
+        })
+    end
+    local function doors(open)
+        return { doors = { { name = "door", x = 25, y = 0, z = 50, cx = 35, cy = 0, cz = 50, nx = 1, ny = 0, open = open } } }
+    end
+    for _, x in ipairs({ -650, -605, -585 }) do   -- (each lies otherwise to the wall)
+        local NV = Router.new(source, room())
+        assert(Router.search(NV, x, 12, 0, 700, 12, 0) ~= "found", "the grid alone misses the doorway")
+        -- open: both ways through, on its middle line
+        for _, way in ipairs({ 1, -1 }) do
+            NV = Router.new(source, room(), doors(true))
+            local res, node, R = Router.search(NV, x * way, 12, 0, 700 * way, 12, 0)
+            assert(res == "found", x .. ": no route, pops " .. tostring(R.pops))
+            local cells, pts = Router.cells(NV, R, node)
+            for i = 2, #pts do
+                local a, b = pts[i - 1], pts[i]
+                for t = 0, 1, 0.1 do
+                    local px, py = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t
+                    assert(px < 0 or px > 100 or math.abs(py) <= 12, string.format("(%.0f,%.0f): %s", px, py, cells))
+                end
+            end
+        end
+        -- shut: a door step (the walk opens it)
+        NV = Router.new(source, room(true), doors(false))
+        local res, node, R = Router.search(NV, x, 12, 0, 700, 12, 0)
+        assert(res == "found", x .. ", shut: no route, pops " .. tostring(R.pops))
+        local cells = Router.cells(NV, R, node)
+        assert(cells:find("D"), "no door step: " .. cells)
+    end
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

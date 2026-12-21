@@ -13,9 +13,12 @@
 --   the log's "NAVWALK learned a wall from (x1,y1) to (x2,y2)", repeatable),
 --   wallacross=wx,wy,vx,vy (the same from a log before 2026-12-13: "learned a wall at
 --   (wx,wy) across (vx,vy)", 200 long across that direction), open=x,y,z (the solids
---   around that point left out: a door the game had open, repeatable), leg=chest|person|
---   door|spot (the target's last leg is traced as the walk does it, NV.leg_target: a chest
---   at knee height, a person at head height, a door, another side; default none).
+--   around that point left out: a door the game had open, repeatable),
+--   door=cx,cy,nx,ny,cz[,open] (a house door the router may plan through: its doorway's
+--   middle, the plane's normal, the height, "open" for one without a door of its own;
+--   level-dump.py ... doors lists a level's; repeatable), leg=chest|person|door|spot (the target's
+--   last leg is traced as the walk does it, NV.leg_target: a chest at knee height, a person
+--   at head height, a door, another side; default none).
 -- Exit code 0 = found, 1 = not reachable.
 local function dirof(p)
   for i = #p, 1, -1 do
@@ -25,7 +28,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 8 then
-  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [leg=chest|person|door|spot]\n")
+  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [door=cx,cy,nx,ny,cz[,open]] [leg=chest|person|door|spot]\n")
   os.exit(2)
 end
 local f = assert(io.open(arg[1], "rb"))
@@ -46,6 +49,9 @@ local WALLS = {}
 -- open=x,y,z: every solid around that point left out (a door that stood open in the game;
 -- the level file has it shut)
 local OPEN = {}
+-- door=cx,cy,nx,ny,cz[,open]: a house door (HouseEnterTriggerBP_C) as M.door_list has it: a
+-- blocked step across its plane, within its width, is a door step (NV.route_slice)
+local DOORS = {}
 -- leg=chest|person|door|spot: how the walk traces the target's last leg (NV.leg_target)
 local LEGS = { chest = true, person = "person", door = "door", spot = "spot" }
 local LEG = nil
@@ -60,6 +66,7 @@ for i = 9, #arg do
   local wspec = arg[i]:match("^wall=(.+)$")
   local aspec = arg[i]:match("^wallacross=(.+)$")
   local ospec = arg[i]:match("^open=(.+)$")
+  local dspec = arg[i]:match("^door=(.+)$")
   local espec = arg[i]:match("^eventbox=(.+)$")
   if espec then
     local v = {}
@@ -69,6 +76,8 @@ for i = 9, #arg do
     ev.box = { cx = v[1], cy = v[2], cz = v[5] or 100, ex = v[3] / 2, ey = v[4] / 2, ez = 100, fx = 1, fy = 0,
       name = ev.label, ev = ev }
     EVENTS[#EVENTS + 1] = { ev = ev }
+  elseif dspec then
+    DOORS[#DOORS + 1] = dspec
   elseif ospec then
     local v = {}
     for num in ospec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
@@ -100,11 +109,12 @@ for i = 9, #arg do
 end
 local World = dofile(dirof(arg[0]) .. "world.lua")
 local Router = dofile(dirof(arg[0]) .. "router.lua")
+for i, spec in ipairs(DOORS) do DOORS[i] = Router.door(spec) end
 local W = World.load(arg[2], { ch0_fences = not opt.noch0fences })
 for _, v in ipairs(OPEN) do
   print(string.format("open (%.0f,%.0f,%.0f): %d solids left out", v[1], v[2], v[3], Router.open(W, v[1], v[2], v[3])))
 end
-local NV = Router.new(src, W, { exits = EXITS, events = EVENTS, norise = opt.norise,
+local NV = Router.new(src, W, { exits = EXITS, events = EVENTS, doors = DOORS, norise = opt.norise,
   log = function(s) if opt.verbose then print(s) end end })
 
 local sx, sy, tx, ty = tonumber(arg[3]), tonumber(arg[4]), tonumber(arg[6]), tonumber(arg[7])

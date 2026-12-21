@@ -33,7 +33,7 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
 
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\F_Mount_1_1.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose]
-        [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...] [leg=...]
+        [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...] [door=...] [leg=...]
 
 - Positions come from the session log: `WALLTICK ... pos=(x,y)` every 2 s, `EXIT goal`
   lines, targets' `REACH ... dz=`. A floor is a number, `top` (the highest floor there)
@@ -66,6 +66,16 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
 - `open=x,y,z` leaves out every solid around that point: a door that stood open in the game
   (the level file has it shut). The game's route through a door you just walked out of
   needs it.
+- `door=cx,cy,nx,ny,cz[,open]` adds a house door the route may go through, as the game's
+  search does (`M.door_list`): the doorway's middle, its plane's normal, the height, `open`
+  for one without a door of its own. Without it a shut door is a wall, and a doorway hardly
+  wider than the body is missed more often. `scripts\level-dump.py <umap> doors` lists a
+  level's doors in this form. Repeat it for more doors. Example, Yvon's room upstairs
+  (D_Mount_2_2, 2026-12-21), to the stairs to the cellar:
+
+      route.lua ... D_Mount_2_2.lua 7539 1514 3600 4850 1340 2850                              NOT reachable pops=44
+      route.lua ... D_Mount_2_2.lua 7539 1514 3600 4850 1340 2850 door=6635,1350,1,0,3650,open found pops=842
+      (9467178's main.lua, with the door: NOT reachable pops=45, see `NV.door_slide`)
 - `leg=chest|person|door|spot` traces the last leg to the target as the walk does
   (`NV.leg_target`, `NV.goal_leg_ok`): a cell near the target only counts as the goal if
   that leg is clear -- a chest's or a door's at knee height, a person's at head height (a
@@ -154,9 +164,9 @@ south part's lower floor, which the walk had called "not reachable":
 - Channel 0 (the router's floor and wall traces) sees the meshes and the fence boxes, not
   the blocking volumes; the capsule's profile (`NV_TRACE`) sees everything. A trace that
   starts inside a solid hits at 0, as in the game.
-- Only the search: no walking, no people, no doors (their collision is in the level: shut,
-  unless `open=`), no battles; walls learned from bumps only as given (`wall=`). The area
-  box comes from the level's own extent, not from the field objects.
+- Only the search: no walking, no people, no battles; doors only as given (`door=`; their
+  collision is in the level: shut, unless `open=`), and so the walls learned from bumps
+  (`wall=`). The area box comes from the level's own extent, not from the field objects.
 - No landscape terrain, and no meshes that collide by their triangles (section 1).
 - The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua`,
   `via.lua` and the unit tests (`tests/lua/router_test.lua` and `via_test.lua`, made-up
@@ -167,7 +177,7 @@ south part's lower floor, which the walk had called "not reachable":
 ## Did a router change lose a route?
 
     build\shim\lua.exe scripts\router-sim\compare.lua <old main.lua> <new main.lua>
-        <dir>\T_Snow_S.lua [n] [seed] [maxd] [at=x,y[,floor]]
+        <dir>\T_Snow_S.lua [n] [seed] [maxd] [at=x,y[,floor]] [door=...]
 
 runs both routers on the same `n` random searches (default 40, at most `maxd` apart,
 default 2500) and prints every search where they differ -- found by one only, or one route
@@ -182,6 +192,8 @@ For 2026-12-19's (diagonals through narrow passages, the start's floor in low tu
 three shifted grids): 1200 on eight levels, none lost, 24 won, one longer (Steingrad, 483 ->
 1057); a first version that changed how the floor cache is reused lost one in Steingrad
 and made climbs on steep snow slopes (F_Snow_2_2) go round.
+For 2026-12-21's (the middle of a doorway, `NV.door_slide`): 480 on six levels with their
+doors (`door=`), none lost, 23 won, all of them out of Yvon's room upstairs (D_Mount_2_2).
 
 ## The radar's room at a spot
 

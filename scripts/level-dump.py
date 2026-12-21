@@ -13,6 +13,8 @@ next to the actors (static meshes, blueprints) with their positions.
        ... classes              how many exports of each class
        ... volumes              blocking volumes: actor, then each convex in world x/y/z
        ... actors [text]        actors with class, mesh, location, yaw, scale (filtered)
+       ... passages             its exits, for scripts/router-sim/via.lua
+       ... doors                its house doors, as options for route.lua and compare.lua
 
 UE 4.18 unversioned cooked packages (as scripts/level-links.py): the summary, name map,
 imports and exports, then each export's tagged properties. Transforms: the root
@@ -317,6 +319,30 @@ def passages(pkg, level):
     print("} }")
 
 
+def doors(pkg):
+    """the level's house doors (HouseEnterTriggerBP_C) as door= options of scripts/router-sim:
+    the doorway's middle (the actor's BorderBox, 10.25 in front of it unless the level says
+    otherwise), the way in (its forward side), "open" for one without a DoorObj. Lighting
+    zones are of the same class; the mod leaves them out (M.house_is_zone), this doesn't"""
+    for i, e in enumerate(pkg.exports):
+        if pkg.cls(e) != "HouseEnterTriggerBP_C":
+            continue
+        rc = root(pkg, i)
+        if rc is None:
+            continue
+        d = pkg.props(i)
+        loc, rot, sc = transform(pkg, rc)
+        off, bb = (10.25, 0.0, 0.0), d.get("BorderBox")
+        if bb and bb[0] == "ref" and bb[1] > 0:
+            off = pkg.props(bb[1] - 1).get("RelativeLocation", off)
+        x, y = rotz(off[0] * sc[0], off[1] * sc[1], rot[1])
+        yaw = math.radians(rot[1])
+        obj = d.get("DoorObj")
+        print("door=%.0f,%.0f,%.2f,%.2f,%.0f%s  %s" % (
+            loc[0] + x, loc[1] + y, math.cos(yaw), math.sin(yaw), loc[2] + off[2] * sc[2],
+            "" if obj and obj[0] == "ref" and obj[1] != 0 else ",open", e["name"]))
+
+
 def main():
     pkg = Package(sys.argv[1])
     cmd = sys.argv[2] if len(sys.argv) > 2 else "classes"
@@ -366,8 +392,10 @@ def main():
                 print(line)
     elif cmd == "passages":
         passages(pkg, os.path.splitext(os.path.basename(sys.argv[1]))[0])
+    elif cmd == "doors":
+        doors(pkg)
     else:
-        sys.exit("commands: classes | volumes | actors [text] | passages")
+        sys.exit("commands: classes | volumes | actors [text] | passages | doors")
 
 
 if __name__ == "__main__":

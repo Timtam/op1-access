@@ -988,6 +988,17 @@ Open:
 
 ## Navigation
 
+- **Doorways hardly wider than the body: offline only (2026-12-21).** Yvon's room upstairs
+  (D_Mount_2_2) has one doorway, 100 wide in a wall 100 thick; the body is 84. The search
+  goes on a grid of 130 from where the party stands, shifted by half a step where that
+  fails, with slides by 22 and 44 to the side, and all those lines can lie 9 to 12 off the
+  doorway's middle, where only 8 are to spare on each side. The step across the door's
+  plane is a door step and passes, but the next one, out of a cell between the jambs, did
+  not: from 9 of 60 spots in the room no search got out (rebuilt collision, the level's
+  doors given). Now a step along a house door's way, within 200 of the door, also tries the
+  slide onto the doorway's middle line (`NV.door_slide`), traced like the others: 60 of 60,
+  with half the traces. Old against new on six levels with their doors: 480 random
+  searches, none lost, 23 more found, all out of that room, the others the same.
 - **"Not reachable" on another floor and after a scene: in a unit test only
   (2026-12-21).** In Yvon's birthplace the story pulls the party out of a pit (the body's
   middle at 2284) on a rope, into the hall over it (3182), 270 to the side. The marks from
