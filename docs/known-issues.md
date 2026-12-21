@@ -1031,7 +1031,11 @@ Open:
   or with the volume's top (Haus Morlock from F_Cliff_2_1, the Studierzimmer from
   T_Plain_L_B, both of Riverford's mansion from T_River_M_B), all found from their spawns
   now, the rest the same. The other levels aren't rebuilt: an exit there may still have no
-  goal or a wrong one (the log's `EXIT goal` line). To check in the game: the walk from
+  goal or a wrong one (the log's `EXIT goal` line). One exit isn't found from its own
+  spawn, before and after, F_Snow_2_2's upper one to D_Snow_2_2
+  (LevelTrigger_To_D_Snow_2_2_2): that level's snow hills are a Landscape, which the rebuilt
+  collision lacks (as for 103 of the 244 levels), so nothing is known about it in the game,
+  and the logs at hand don't show it. To check in the game: the walk from
   Yvon's room to the cellar, and from outside back in (the door opens, then the next
   area).
 - **Exits across stairs: offline only (2026-12-18).** In Felsfall (T_Cliff_L_A)
