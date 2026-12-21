@@ -313,7 +313,9 @@ game's gamepad options stays the game's.
   hidden item it waits for the game's prompt and tries another side when none comes. In
   a dungeon cut into parts that only its own passages join (Orlicks Anwesen), it plans a
   way through them (“Through 2 passages”) and walks on by itself after each one; the list
-  calls them “Passage”.
+  calls them “Passage”. It goes around the spots where a story scene or a boss fight would
+  start. When the only way leads through one, it asks first (“The way leads through a
+  boss fight. Press again to go anyway”), and the list says “only through a boss fight”.
 - **The guide** (Shift + Backspace) plans the same route but lets you walk: one sound,
   the target's own, plays at the route's next point and moves on as you reach it, so you
   can walk straight at it; the other radar sounds pause meanwhile. Far off the route

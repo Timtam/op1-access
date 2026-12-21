@@ -33,7 +33,7 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
 
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\F_Mount_1_1.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose]
-        [exitbox=...] [wall=...] [wallacross=...] [open=...]
+        [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...]
 
 - Positions come from the session log: `WALLTICK ... pos=(x,y)` every 2 s, `EXIT goal`
   lines, targets' `REACH ... dz=`. A floor is a number, `top` (the highest floor there)
@@ -51,6 +51,14 @@ as a ridge 344 high where you walk across it. So a way over such a mesh is missi
   S'warkii Trail (2026-11-25): from (-2745,2178) to the Western Trail's exit at (-1500,-5150)
   the route went through the town's box; with `exitbox=-4000,2700,100,500` it takes another
   way, 1343 from that box at its closest.
+- `eventbox=cx,cy,w,h[,cz]` adds a box whose event would start as you step in
+  (`NV.event_boxes`): the actor's spot, `w x h` twice the placement's TriggerScale X/Y, `cz`
+  the box's middle (100 unless given; 100 above and below). The route goes around it where
+  it can, else through it, and says which (`through event<n>` or `around every event`).
+  Repeat it for more events. Example, the Weißwald (2026-12-21, a chest behind the boss):
+  from chest 03 to chest 07 the whole area has no way round the story's box at the top of
+  the ramp,
+  `route.lua ... D_Snow_2_1.lua 18 -1539 under600 5140 350 under1000 eventbox=3780,910,500,200,1000`.
 - `wall=x1,y1,x2,y2` adds a wall a walk learned where it got stuck (`NV.learn_wall`), from
   the log's `NAVWALK learned a wall from (x1,y1) to (x2,y2)`; `wallacross=wx,wy,vx,vy`
   reads the older line `learned a wall at (wx,wy) across (vx,vy)` (before 2026-12-13: 200

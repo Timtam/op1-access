@@ -235,5 +235,142 @@ test("a start under a low ceiling: the floor under the player, not the ceiling",
     assert(res == "found", "no route: pops " .. tostring(R.pops) .. ", ledges " .. tostring(R.nledge))
 end)
 
+-- EVENTS ON THE WAY (user 2026-12-21, the Weißwald: walked into the boss fight on the way to
+-- a chest behind it). A box whose event would start (M.evt_box_fires' result) costs a lot
+-- to step into: the route goes around it where it can, through it only where nothing else
+-- leads on -- and then the node says which event (node.ev).
+local function event_box(cx, cy, ex, ey, label)
+    local ev = { a = 0xE0, kind = "main", label = label or "SC_MS_TEST_000100", slot = "A", type = 0 }
+    ev.box = { cx = cx, cy = cy, cz = 90, ex = ex, ey = ey, ez = 100, fx = 1, fy = 0, name = ev.label, ev = ev }
+    return { ev = ev }
+end
+-- does a leg of the route touch the box?
+local function into(pts, b)
+    for i = 2, #pts do
+        local a, c = pts[i - 1], pts[i]
+        for k = 0, 10 do
+            local x, y = a.x + (c.x - a.x) * k / 10, a.y + (c.y - a.y) * k / 10
+            if math.abs(x - b.cx) <= b.ex and math.abs(y - b.cy) <= b.ey then
+                return string.format("(%.0f,%.0f)", x, y)
+            end
+        end
+    end
+end
+local function field()
+    return World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0) })
+end
+-- a corridor |y| < 200 the whole field long: no way around anything across it
+local function corridor()
+    return World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -1500, 1500, 200, 260, 0, 400),
+        box(3, -1500, 1500, -260, -200, 0, 400),
+    })
+end
+
+test("an event on the straight way: around it, the node names no event", function()
+    local E = event_box(0, 0, 100, 300)
+    local NV = Router.new(source, field(), { events = { E } })
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    assert(node.ev == nil, "through the event: " .. cells)
+    local hit = into(pts, E.ev.box)
+    assert(not hit, "into the box at " .. tostring(hit) .. ": " .. cells)
+end)
+
+test("an event across the only way: through it, and the node says which", function()
+    local E = event_box(0, 0, 100, 300)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(node.ev == E.ev, "no event named")
+    assert((R.evt_hit or 0) > 0)
+    assert(R.whole, "no way round looked for in the whole area")
+end)
+
+-- a wall across the field (x 0..60) with two gaps: the event in the near one, the other
+-- 3000 off the straight way -- outside the first box (+9 cells) and the second (+20)
+local function two_gaps()
+    return World.load({
+        box(3, -4000, 4000, -4000, 4000, -100, 0),
+        box(3, 0, 60, -4000, -150, 0, 400),
+        box(3, 0, 60, 150, 3000, 0, 400),
+        box(3, 0, 60, 3300, 4000, 0, 400),
+    })
+end
+
+test("the way round leaves the first box: the whole area finds it (NV.evt_widen)", function()
+    local E = event_box(30, 0, 100, 150)
+    local NV = Router.new(source, two_gaps(), { events = { E } })
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    assert(node.ev == nil, "through the event: " .. cells)
+    assert(not into(pts, E.ev.box), "into the box: " .. cells)
+    assert(R.whole, "not the whole area")
+end)
+
+test("the whole area runs out (of traces or time): the way through stands (NV.evt_fallback)", function()
+    local E = event_box(0, 0, 100, 300)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    NV.whole_time = function() return -1 end   -- (out of time at once: its cells are all cached)
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(node.ev == E.ev, "the way through lost")
+    assert(not R.whole, "not the first box's job")
+    local cells = Router.cells(NV, R, node)
+    assert(cells:find("^%-?%d"), "no cells from the first job: " .. cells)
+end)
+
+test("the event itself as the target (its marker): walked into, no event named", function()
+    local E = event_box(0, 0, 100, 300)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    local res, node, R = Router.search(NV, -800, 0, 0, 0, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(node.ev == nil, "the target's own box counted")
+end)
+
+test("standing in an event's box: it doesn't count (it starts as you step IN)", function()
+    local E = event_box(-700, 0, 300, 300)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(node.ev == nil, "the box around you counted")
+end)
+
+test("no events: the same route as before (nothing dear)", function()
+    local NV = Router.new(source, corridor())
+    local res, node, R = Router.search(NV, -800, 0, 0, 800, 0, 0)
+    assert(res == "found" and node.ev == nil and (R.evt_hit or 0) == 0)
+end)
+
+test("a walk's points through an event: NV.path_event names it; into its middle: not", function()
+    local E = event_box(0, 0, 100, 300)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    local through = { { x = -800, y = 0 }, { x = 0, y = 600 }, { x = 800, y = 0 } }
+    assert(NV.path_event(through, -800, 0, 82, 0) == nil, "past its end (and its margin)")
+    through = { { x = -800, y = 0 }, { x = 800, y = 0 } }
+    assert(NV.path_event(through, -800, 0, 82, 0) == E.ev, "straight through")
+    assert(NV.path_event({ { x = -800, y = 0 }, { x = 0, y = 0 } }, -800, 0, 82, 0) == nil, "to the event itself")
+    assert(NV.path_event({ { x = -800, y = 0, z = 600 }, { x = 800, y = 0, z = 600 } }, -800, 0, 682, 600) == nil,
+        "a floor above it")
+end)
+
+test("the walk asks first; pressed again (or later in this area) it goes", function()
+    local NV = Router.new(source, corridor())
+    local ev = { a = 0xE0 }
+    NV.evt_ask, NV.evt_ok = nil, nil
+    assert(NV.evt_gate(ev, 77, 149, 100) == "ask", "first")
+    assert(NV.evt_gate(ev, 78, 149, 101) == "ask", "another target: asks for that one")
+    assert(NV.evt_gate(ev, 77, 149, 102) == "ask", "the first target's ask was replaced")
+    local how, why = NV.evt_gate(ev, 77, 149, 110)
+    assert(how == "go" and why == "pressed again", "again within the time")
+    how, why = NV.evt_gate(ev, 77, 149, 900)
+    assert(how == "go" and why == "as you said", "after a battle, much later")
+    assert(NV.evt_gate(ev, 77, 150, 901) == "ask", "another area")
+    assert(NV.evt_gate(ev, 77, 150, 901 + NV.EVT_ASK_TIME + 1) == "ask", "too late: asks again")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

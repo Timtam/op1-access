@@ -341,6 +341,26 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **Events on the way — built 2026-12-21, checked on the Weißwald's rebuilt collision, not
+  yet walked in the game.** The user (Der Weißwald, D_Snow_2_1): on the way to a chest
+  behind the boss they had walked into the boss fight. The chest (TrsrBx_Snow_D21_07 at
+  (5140,350)) lies on a plateau, and the story's box BOX_DSnw21_M_000A (at (3780,910), 500
+  x 200, SC_MS_MAR_020600, spawn flags 5404/5405) sits at the top of the ramp up to it. The
+  router now reads every EventTriggerBP_C whose event would start (`M.evt_box_fires`: the
+  spawn flags, GetTriggerEnable, then events A-E the way IsEventCheck tries them -- their
+  flags, the items of types 2/14/15; an examine box (type 1) and an empty slot don't count)
+  and makes a step into its box (+80) cost 1000. A way through one found in a smaller box
+  lets the whole area look for a way round first (`NV.evt_widen`; if that runs out of
+  traces, the way through). The walk asks before it starts (`NV.evt_gate`: Backspace again
+  within 30 s goes; after that the same target and event go without asking in this area).
+  Offline (scripts/router-sim, `eventbox=`): from the save point and from chest 03 no way
+  round in the whole area, so the walk would ask. Not followed: events that need a person
+  you lead (types 3, 9, 16, 17) count as not starting; a box the game hasn't spawned yet
+  isn't known. To check in the game: chest 07 from chest 03 -- "Der Weg führt durch ein
+  Ereignis der Hauptgeschichte. Nochmal drücken, um trotzdem zu gehen", the list "nur
+  durch ein Ereignis der Hauptgeschichte", the log `ROUTE goes around 1 events` and
+  `NAVWALK asks first`.
+
 - **The purple chest in the Höhle der Echsenmenschen — fixed 2026-12-19, checked on the
   level's rebuilt collision, not yet walked in the game.** The user (D_Desert_2_1, beside
   chest 07 at (-188,1489), floor 551): chest 10 (TrsrBx_Desert_D21_10 at (-2210,-480),

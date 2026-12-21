@@ -7,7 +7,9 @@
 --   below z, e.g. under450). Options: path (print the route's cells), norise (without the
 --   ledge rule, NV.rise_ok), noch0fences (channel 0 doesn't see the KSMapEditor fence
 --   boxes), verbose (the router's log lines), exitbox=cx,cy,w,h[,fx,fy] (another exit's
---   trigger box to keep out of, repeatable), wall=x1,y1,x2,y2 (a wall the walk learned:
+--   trigger box to keep out of, repeatable), eventbox=cx,cy,w,h[,cz] (a box whose event
+--   would start: the route goes around it if it can, else through, repeatable),
+--   wall=x1,y1,x2,y2 (a wall the walk learned:
 --   the log's "NAVWALK learned a wall from (x1,y1) to (x2,y2)", repeatable),
 --   wallacross=wx,wy,vx,vy (the same from a log before 2026-12-13: "learned a wall at
 --   (wx,wy) across (vx,vy)", 200 long across that direction), open=x,y,z (the solids
@@ -21,7 +23,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 8 then
-  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z]\n")
+  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z]\n")
   os.exit(2)
 end
 local f = assert(io.open(arg[1], "rb"))
@@ -31,6 +33,10 @@ local opt = {}
 -- exitbox=cx,cy,w,h[,fx,fy]: another exit's Trigger box to keep out of (the EXIT goal lines
 -- of the session log: "box (cx,cy) wxh"; forward vector fx,fy, default 1,0)
 local EXITS = {}
+-- eventbox=cx,cy,w,h[,cz]: a box whose event would start as you step in (the game's
+-- PlaceInfo: the actor's spot, w x h = twice TriggerScale X/Y; cz its middle's height,
+-- default 100, 100 above and below) -- NV.event_boxes
+local EVENTS = {}
 -- wall=x1,y1,x2,y2: a wall learned where a walk got stuck, from the log's "NAVWALK learned
 -- a wall from (x1,y1) to (x2,y2)" (NV.learn_wall); wallacross=wx,wy,vx,vy: an older log's
 -- "learned a wall at (wx,wy) across (vx,vy)" (200 long, across that direction)
@@ -43,7 +49,16 @@ for i = 9, #arg do
   local wspec = arg[i]:match("^wall=(.+)$")
   local aspec = arg[i]:match("^wallacross=(.+)$")
   local ospec = arg[i]:match("^open=(.+)$")
-  if ospec then
+  local espec = arg[i]:match("^eventbox=(.+)$")
+  if espec then
+    local v = {}
+    for num in espec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
+    assert(#v >= 4, "eventbox=cx,cy,w,h[,cz]")
+    local ev = { a = 0x2000 + i, kind = "event", label = "event" .. i, slot = "A", type = 0 }
+    ev.box = { cx = v[1], cy = v[2], cz = v[5] or 100, ex = v[3] / 2, ey = v[4] / 2, ez = 100, fx = 1, fy = 0,
+      name = ev.label, ev = ev }
+    EVENTS[#EVENTS + 1] = { ev = ev }
+  elseif ospec then
     local v = {}
     for num in ospec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
     assert(#v == 3, "open=x,y,z")
@@ -78,7 +93,7 @@ local W = World.load(arg[2], { ch0_fences = not opt.noch0fences })
 for _, v in ipairs(OPEN) do
   print(string.format("open (%.0f,%.0f,%.0f): %d solids left out", v[1], v[2], v[3], Router.open(W, v[1], v[2], v[3])))
 end
-local NV = Router.new(src, W, { exits = EXITS, norise = opt.norise,
+local NV = Router.new(src, W, { exits = EXITS, events = EVENTS, norise = opt.norise,
   log = function(s) if opt.verbose then print(s) end end })
 
 local sx, sy, tx, ty = tonumber(arg[3]), tonumber(arg[4]), tonumber(arg[6]), tonumber(arg[7])
@@ -90,6 +105,10 @@ local res, node, R = Router.search(NV, sx, sy, sz, tx, ty, tz, WALLS)
 print(string.format("(%.0f,%.0f) floor %.0f -> (%.0f,%.0f) floor %.0f: %s pops=%d ledges=%d no-room=%d capsule-floors=%d under-beams=%d traces=%d %.1fs",
   sx, sy, sz, tx, ty, tz, res == "found" and "found" or "NOT reachable", R.pops or 0, R.nledge or 0, R.nroom or 0,
   R.npawn or 0, R.nbeam or 0, W.ntraces, os.clock() - c0))
+if res == "found" and #EVENTS > 0 then
+  print(node.ev and ("through " .. node.ev.label .. " (" .. (R.evt_hit or 0) .. " steps into events weighed)")
+    or "around every event")
+end
 if res == "found" and opt.path then
   local cells, pts = Router.cells(NV, R, node)
   print(string.format("cells from (%.0f,%.0f): %s", R.px, R.py, cells))

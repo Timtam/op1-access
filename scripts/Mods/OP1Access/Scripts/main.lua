@@ -11473,6 +11473,9 @@ local function nav_announce(prefix)
         lvl = lvl .. ", " .. NV.unreach_word(NV.noroute[key]); noted = true
     end
     local rr = key and NV.reach[key]
+    if not noted and rr and rr.ok and rr.ev and NV.bg_valid(key, px, py) then
+        lvl = lvl .. ", " .. trf("only through %s", M.evt_word(rr.ev)); noted = true
+    end
     if not noted and rr and rr.ok and rr.viadoor and NV.bg_valid(key, px, py) then
         lvl = lvl .. ", " .. tr("behind a door")
     end
@@ -11693,6 +11696,26 @@ local function nav_walk_begin_path(pts, label)
     local g, pre = NV.goal, ""
     if g and g.vlabel then label = g.vlabel .. ", " .. label end
     if g and g.vsay then pre = g.vsay .. ". "; g.vsay = nil end
+    -- AN EVENT ON THE WAY (NV.path_event; user 2026-12-21, the Weißwald: walked into the boss
+    -- fight on the way to a chest behind it): the walk and the guide don't start, they say
+    -- so; the same target again within NV.EVT_ASK_TIME goes through, and so does every walk
+    -- to it in this area after that (a battle on the way: on without asking again)
+    local okp, pp = pcall(get_player_obj)
+    local px, py, pz
+    if okp and pp then px, py, pz = read_actor_pos(pp) end
+    local okev, ev = pcall(NV.path_event, pts, px, py, pz, pz and (pz - (M.pfoot or 82)) or nil)
+    if okev and ev then
+        local how, why = NV.evt_gate(ev, g and g.key, M.map_id(), os.clock())
+        if how == "go" then
+            log(string.format("NAVWALK through event %s (%s): %s", ev.label, ev.kind, why))
+        else
+            NV.guide_req = nil
+            log(string.format("NAVWALK asks first: the way goes through event %s (%s, event %s, type %d)", ev.label,
+                ev.kind, ev.slot, ev.type))
+            speak(pre .. trf("The way leads through %s. Press again to go anyway", M.evt_word(ev)))
+            return
+        end
+    end
     -- Shift+Backspace: the route goes to THE GUIDE instead (NV.guide_begin), no walking
     if NV.guide_req then NV.guide_begin(pts, label, pre); return end
     -- how close to come to each waypoint before turning to the next: 40 on a straight
@@ -11946,6 +11969,63 @@ NV.exit_box_on = function(boxes, ax, ay, bx, by, z)
         if math.abs((z or b.cz) + 90 - b.cz) < b.ez + 150 and NV.box_seg_hit(b, ax, ay, bx, by, e.m) then return b end
     end
     return nil
+end
+-- EVENTS ON THE WAY (M.evt_box_fires): a step into a box whose event would start costs
+-- NV.EVENT_COST, so any other way wins; only where there is none the route goes through
+-- it, and the search's node keeps the first such event (node.ev). The walk asks first
+-- (nav_walk_begin_path), the list says "only through a boss fight". Not counted: the
+-- target's own box (an event's marker: its spot is the box's middle), a box you stand in
+-- (it starts as you step IN); next to one only its own outline counts, as with exits.
+-- The list once per route (R.evtboxes).
+NV.EVENT_COST, NV.EVT_ASK_TIME = 1000, 30
+NV.event_boxes = function(R)
+    if R.evtboxes then return R.evtboxes end
+    local out, names = {}, {}
+    if M.find_all and M.evt_box_fires and not M.fade_now then
+        local fz = (R.pz or 0) - (M.pfoot or 82)
+        for _, o in ipairs(M.find_all("EventTriggerBP_C", 600) or {}) do
+            local ev = M.evt_box_fires(o)
+            local b = ev and ev.box
+            if b and not (R.ox and math.abs(R.ox - b.cx) < 30 and math.abs(R.oy - b.cy) < 30)
+                and not (NV.box_has(b, R.px, R.py, 0) and math.abs(fz + 90 - b.cz) < b.ez + 150) then
+                local m = NV.box_has(b, R.px, R.py, NV.EXIT_MARGIN) and 0 or NV.EXIT_MARGIN
+                out[#out + 1] = { b = b, m = m }
+                names[#names + 1] = string.format("%s (%s, %.0fx%.0f at %.0f,%.0f)", b.name, ev.kind, b.ex * 2,
+                    b.ey * 2, b.cx, b.cy)
+            end
+        end
+    end
+    R.evtboxes = out
+    local sig = table.concat(names, ", ")
+    if #out > 0 and sig ~= NV.evtbox_sig then log("ROUTE goes around " .. #out .. " events: " .. sig) end
+    NV.evtbox_sig = sig
+    return out
+end
+-- the first event a way's points cross, or nil (fz: the floor where a point has none)
+NV.path_event = function(pts, px, py, pz, fz)
+    if not (pts and #pts >= 2) then return nil end
+    local last = pts[#pts]
+    local boxes = NV.event_boxes({ px = px or pts[1].x, py = py or pts[1].y, pz = pz, ox = last.x, oy = last.y })
+    if not boxes[1] then return nil end
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        local hit = NV.exit_box_on(boxes, a.x, a.y, b.x, b.y, b.z or a.z or fz)
+        if hit then return hit.ev end
+    end
+    return nil
+end
+-- the walk's answer to an event on its way (gk: the target's key): "ask" -- it says so and
+-- doesn't start --, or "go" with why: the same target and event again within
+-- NV.EVT_ASK_TIME, or any walk to it in this area after that
+NV.evt_gate = function(ev, gk, area, now)
+    local ok, ask = NV.evt_ok, NV.evt_ask
+    if ok and ok.key == gk and ok.a == ev.a and ok.area == area then return "go", "as you said" end
+    if ask and ask.key == gk and ask.a == ev.a and now - ask.t < NV.EVT_ASK_TIME then
+        NV.evt_ask, NV.evt_ok = nil, { key = gk, a = ev.a, area = area }
+        return "go", "pressed again"
+    end
+    NV.evt_ask = { key = gk, a = ev.a, t = now }
+    return "ask"
 end
 -- The pick itself (no game calls): the box (center, half extents along its own X and Y,
 -- forward vector), the spawn point, and floor_at(x, y, z) -> floor z or false. Samples
@@ -12454,6 +12534,9 @@ local function nav_route_finish(goalnode)
         nav_walk_begin_path(pts, (door and tr("to the door") or tr("traced route")) .. floorword)
     else
         local desc, total = nav_describe_path(pts)
+        -- (an event on the way: NV.path_event, as the walk asks)
+        local okev, ev = pcall(NV.path_event, pts, R.px, R.py, R.pz, R.pz - (M.pfoot or 82))
+        if okev and ev then floorword = floorword .. ", " .. trf("through %s", M.evt_word(ev)) end
         speak(trf("Path: %s. Total %d%s%s.", desc, total, floorword, door and (", " .. tr("through a door")) or ""))
     end
 end
@@ -12934,6 +13017,25 @@ NV.route_widen = function(R, whole)
         log(string.format("ROUTE widen: box +%d cells after %d traces", pad, R.traces))
     end
     return W
+end
+-- THROUGH AN EVENT, FOUND IN A SMALLER BOX (2026-12-21): a step into an event's box costs
+-- NV.EVENT_COST, so the way through comes out only once every way round it ran out of
+-- cells -- in that box. A way round may leave the box, like a way round a wall (above):
+-- the whole area decides, as after "box". The way through stays at hand (W.evfall): if
+-- the whole area runs out of traces, it is the answer after all (NV.evt_fallback).
+NV.evt_widen = function(R, node)
+    if R.whole or R.evfall or not (node and node.ev) then return nil end
+    local W = NV.route_widen(R, true)
+    if not W then return nil end
+    W.evfall = { R = R, node = node }
+    log(string.format("ROUTE through event %s in the box: the whole area for a way round", tostring(node.ev.label)))
+    return W
+end
+NV.evt_fallback = function(R)
+    local F = R and R.evfall
+    if not F then return nil end
+    log(string.format("ROUTE no way round event %s (the whole area ran out): the way through", tostring(F.node.ev.label)))
+    return F.R, F.node
 end
 -- A last try on a grid shifted by half a cell (2026-11-14). The grid is anchored where
 -- you stand, and every step needs a body-wide corridor (centre +-42 at knee height), so
@@ -14032,6 +14134,18 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     -- diagonal passage's step likewise (c[8])
                     local slid = so and (so[1] ~= 0 or so[2] ~= 0)
                     if slid or c[8] then step = step + 1 end
+                    -- AN EVENT ON THE WAY: dear, any other way wins (NV.event_boxes)
+                    local evhit = nil
+                    local evb = NV.event_boxes and NV.event_boxes(R)
+                    if evb and evb[1] then
+                        if pre then
+                            evhit = NV.exit_box_on(evb, ax0, ay0, pre.x, pre.y, best.z)
+                                or NV.exit_box_on(evb, pre.x, pre.y, bx, by, best.z)
+                        else
+                            evhit = NV.exit_box_on(evb, ax0, ay0, bx, by, best.z)
+                        end
+                        if evhit then step = step + NV.EVENT_COST; R.evt_hit = (R.evt_hit or 0) + 1 end
+                    end
                     local ng = best.g + step + pen
                     if ng < (R.gbest[nk] or 1e9) then
                         R.gbest[nk] = ng
@@ -14042,7 +14156,8 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         local hx, hy = math.abs(R.gx - c[1]), math.abs(R.gy - c[2])
                         local h = math.max(hx, hy) + 0.41421 * math.min(hx, hy)
                         NV.heap_push(R.open, { x = c[1], y = c[2], z = c[3], k = nk, g = ng, f = ng + 1.2 * h,
-                            ox = slid and so[1] or nil, oy = slid and so[2] or nil, pre = so and so.pre or nil })
+                            ox = slid and so[1] or nil, oy = slid and so[2] or nil, pre = so and so.pre or nil,
+                            ev = best.ev or (evhit and evhit.ev) or nil })
                     end
                 end
             end
@@ -14258,7 +14373,26 @@ local function nav_route_step()
     R.cpu, R.ticks = (R.cpu or 0) + (os.clock() - t0), (R.ticks or 0) + 1
     local bc = NV.bg_cache   -- (its traces stay the spot's while the search runs)
     if bc and bc.g == R.gcache then bc.t = os.clock() end
-    if res == "found" then nav_route_finish(node); return end
+    if res == "found" then
+        -- through an event: first a way round in the whole area (NV.evt_widen)
+        local W = NV.evt_widen(R, node)
+        if W then
+            if W.mode == "walk" then
+                W.saidlong = os.clock()
+                speak(tr("Searching the whole area"))
+            end
+            NV.route = W
+            return
+        end
+        nav_route_finish(node)
+        return
+    end
+    if res == "fail" and R.evfall then   -- (no way round: the way through, NV.evt_fallback)
+        local R0, n0 = NV.evt_fallback(R)
+        NV.route = R0
+        nav_route_finish(n0)
+        return
+    end
     if res == "fail" then
         -- out of cells in the box, or out of traces ("cap": 7000 ran out after 788 cells
         -- on the way back to the study's chest 3): a bigger box with more traces, then
@@ -14330,11 +14464,14 @@ local function nav_route_begin(mode, ox, oy, oz)
     -- direct-line shortcut (same level only): if a BODY-WIDTH corridor (3 lines,
     -- center +-42) to the target is clear, skip the search entirely
     local walls = NV.walls_here()
-    -- (...and through no other exit's box: NV.route_exit_boxes)
+    -- (...and through no other exit's box: NV.route_exit_boxes; no event's: the search may
+    -- find a way around it, NV.event_boxes)
     local xb = NV.route_exit_boxes({ px = px, py = py, ox = ox, oy = oy })
+    local eb = NV.event_boxes({ px = px, py = py, pz = pz, ox = ox, oy = oy })
     if ksl and samelevel and NV.corridor_clear(ksl, p, px, py, pz, ox, oy)
         and not NV.person_on(people, px, py, pz, ox, oy) and not NV.walls_cross(walls, px, py, ox, oy, pz)
-        and not NV.exit_box_on(xb, px, py, ox, oy, pz - (M.pfoot or 82)) then
+        and not NV.exit_box_on(xb, px, py, ox, oy, pz - (M.pfoot or 82))
+        and not NV.exit_box_on(eb, px, py, ox, oy, pz - (M.pfoot or 82)) then
         if mode == "walk" then
             nav_walk_begin_path({ { x = px, y = py }, { x = ox, y = oy } }, tr("direct"))
         else
@@ -14731,7 +14868,10 @@ NV.bg_front = function(t)    -- the focused target goes first (nav_announce)
     table.insert(NV.bgq, 1, t)
 end
 NV.bg_record = function(job, ok, how, viadoor)
-    NV.reach[job.key] = { ok = ok, x = job.px, y = job.py, area = job.area, viadoor = viadoor }
+    -- (the way only through an event: the list says "only through a boss fight")
+    local ev = ok and job.ev or nil
+    if ev then how = (how or "route") .. ", through event " .. tostring(ev.label) end
+    NV.reach[job.key] = { ok = ok, x = job.px, y = job.py, area = job.area, viadoor = viadoor, ev = ev }
     if ok then
         NV.noroute[job.key] = nil
     else
@@ -14865,6 +15005,13 @@ NV.bg_step = function()      -- nav_tick, only while no walk or route runs
     job.R.ran = os.clock()
     local bc = NV.bg_cache
     if bc and bc.g == job.R.gcache then bc.t = job.R.ran end
+    if res == "found" then   -- through an event: first a way round in the whole area
+        local W = NV.evt_widen(job.R, why)
+        if W then job.R = W; return end
+    elseif res == "fail" and job.R.evfall then   -- no way round: the way through
+        job.R, why = NV.evt_fallback(job.R)
+        res = "found"
+    end
     if res == "fail" and (why == "box" or why == "cap") then
         -- the same tries as a walk: wider boxes, the whole area, then the half-shifted grid
         local W = NV.route_widen(job.R) or NV.route_shift(job.R, why)
@@ -14900,6 +15047,7 @@ NV.bg_step = function()      -- nav_tick, only while no walk or route runs
             return
         end
         local door = (res == "found") and NV.route_first_door(job.R, why) or nil
+        job.ev = (res == "found" and type(why) == "table") and why.ev or nil
         -- (no cell with a clear last leg, but the search got near: reachable, as the walk
         -- goes there -- nav_route_finish)
         local nearleg = res == "fail" and job.R.legbest ~= nil and job.R.legchk ~= "spot"
@@ -18568,6 +18716,120 @@ M.item_event_label = function(a)
     end
     if not ok then return nil end
     return title and trf("boss fight, side story: %s", title) or tr("boss fight")
+end
+-- EVENTS ON THE WAY (user 2026-12-21, Der Weißwald: "can we get a hint when a way leads
+-- through an event trigger for sure? A chest here lies behind the boss fight, and last time
+-- I walked into the boss fight by mistake because I wanted the chest"). The chest
+-- (TrsrBx_Snow_D21_07 at (5140,350)) lies beyond the box of the chapter's story event
+-- (BOX_DSnw21_M_000A, SC_MS_MAR_020600: 500 x 200 at (3780,910), 780 north of the save
+-- point), and the router kept out of other exits' boxes only. Whether a box starts its
+-- event as you step in, as the game decides it (EventTriggerBP, cooked bytecode): its
+-- overlap asks the native GetTriggerEnable, then IsEventCheck -- events A..E in turn, the
+-- first one EventFunctionBP.IsEventClear passes decides: IsEventFlagCheck (start flag 0 or
+-- set, end flag 0 or not set), then by ENPCEVENT_TYPE: 0/4/5/6 nothing more, 2/14 the items
+-- (IsItemDeliveryCheck: each item named in params 1/3/5/7/9 at least as often as the param
+-- after it says), 15 not those items, 3/9/16/17 someone you lead (not followed here: a
+-- delivery you make on purpose), the rest never. Type 1 waits for Enter (an object to
+-- examine), any other plays at once; an event without a label plays nothing. The level
+-- manager places a box only while its spawn flags allow, and one whose end flag came up
+-- stays until the level loads again: its time is over. The box: axis-aligned at the actor,
+-- half extents PlaceInfo.TriggerScale (LevelManagerBP.SpawnEventTrigger: SetBoxExtent).
+-- The placement table's 364 boxes: 305 of type 0 -- story events ("SC_MS_", EventList kind
+-- EVENT_MAIN), the story's barriers ("SC_STP_", 118: the game's "not this way yet" spots)
+-- and side stories ("SS_") --, 37 to examine, 10 optional bosses (6), 3 side story fights
+-- (14), 9 delivery spots (3).
+M.EVT_SLOTS = {   -- per event A..E: type, start flag, end flag, param 1, label
+    { 0xCC, 0xD0, 0xD4, 0xD8, 0x128 }, { 0x130, 0x134, 0x138, 0x140, 0x190 },
+    { 0x198, 0x19C, 0x1A0, 0x1A8, 0x1F8 }, { 0x200, 0x204, 0x208, 0x210, 0x260 },
+    { 0x268, 0x26C, 0x270, 0x278, 0x2C8 } }
+M.EVT_SPAWN_START, M.EVT_SCALE = 0x38, 0x2C
+-- (the words after "through": "The way leads through a boss fight")
+M.EVT_WORDS = { boss = N_("a boss fight"), main = N_("a main story event"), barrier = N_("a story barrier"),
+    side = N_("a side story event"), other = N_("an event") }
+M.evt_word = function(ev) return tr(M.EVT_WORDS[ev and ev.kind] or M.EVT_WORDS.other) end
+-- IsEventFlagCheck: true, false, or nil (a flag unreadable)
+M.evt_flags_ok = function(sg, start, stop)
+    if type(start) ~= "number" or type(stop) ~= "number" then return nil end
+    local function set(n)
+        local ok, v = pcall(function() return sg:GetBitFlag(n) end)
+        if ok and type(v) == "boolean" then return v end
+        return nil
+    end
+    if start ~= 0 then
+        local v = set(start)
+        if v ~= true then return v end
+    end
+    if stop ~= 0 then
+        local v = set(stop)
+        if v == nil then return nil end
+        if v then return false end
+    end
+    return true
+end
+-- IsItemDeliveryCheck on an event's params (p1: the address of its param 1): true, false,
+-- or nil (the backpack or an item unreadable)
+M.evt_items_ok = function(p1)
+    for k = 0, 4 do
+        local c, n = shim.PeekFName(p1 + k * 16)
+        if not c or c == 0 then return true end
+        local need = tonumber(M.fname_str(shim.PeekFName(p1 + k * 16 + 8))) or 0
+        if need > 0 then
+            local have = M.backpack_count(c, n)
+            if have == nil then return nil end
+            if have < need then return false end
+        end
+    end
+    return true
+end
+-- The event a box would start as you step into it, or nil (none, or unreadable):
+-- { a, box = { cx, cy, cz, ex, ey, ez, fx, fy, name, ev }, slot, type, label, kind =
+-- "boss" / "main" / "barrier" / "side" / "other" }
+M.evt_box_fires = function(o)
+    if not (shim and shim.Peek and shim.PeekFName and M.save_game) then return nil end
+    local a = 0
+    pcall(function() a = o:GetAddress() end)
+    if type(a) ~= "number" or a == 0 or (M.obj_live and not M.obj_live(a)) then return nil end
+    local P = a + M.EVT_PLACE
+    local sg = M.save_game()
+    if not sg then return nil end
+    if M.evt_flags_ok(sg, shim.Peek(P + M.EVT_SPAWN_START, "i32"), shim.Peek(P + M.EVT_SPAWN_END, "i32")) ~= true then
+        return nil
+    end
+    local en = true
+    pcall(function() if o:GetTriggerEnable() == false then en = false end end)
+    if not en then return nil end
+    for i, s in ipairs(M.EVT_SLOTS) do
+        local t = shim.Peek(P + s[1], "u8")
+        local clear = M.evt_flags_ok(sg, shim.Peek(P + s[2], "i32"), shim.Peek(P + s[3], "i32"))
+        if type(t) ~= "number" then clear = nil end
+        if clear then
+            if t == 2 or t == 14 or t == 15 then
+                clear = M.evt_items_ok(P + s[4])
+                if t == 15 and clear ~= nil then clear = not clear end
+            elseif t == 3 or t == 9 or t == 16 or t == 17 then
+                clear = nil
+            elseif not (t == 0 or t == 1 or t == 4 or t == 5 or t == 6) then
+                clear = false
+            end
+        end
+        if clear == nil then return nil end
+        if clear then
+            local label = M.fname_str(shim.PeekFName(P + s[5]))
+            if t == 1 or label == "None" then return nil end
+            local x, y, z = read_actor_pos(o)
+            local ex = shim.Peek(P + M.EVT_SCALE, "f32")
+            local ey = shim.Peek(P + M.EVT_SCALE + 4, "f32")
+            local ez = shim.Peek(P + M.EVT_SCALE + 8, "f32")
+            if not (x and type(ex) == "number" and ex > 0 and type(ey) == "number" and ey > 0) then return nil end
+            local kind = (t == 6 or t == 14) and "boss" or (label:find("^SC_MS_") and "main")
+                or (label:find("^SC_STP_") and "barrier") or (label:find("^SS_") and "side") or "other"
+            local ev = { a = a, slot = string.char(64 + i), type = t, label = label, kind = kind }
+            ev.box = { cx = x, cy = y, cz = z or 0, ex = ex, ey = ey,
+                ez = (type(ez) == "number" and ez > 0) and ez or 100, fx = 1, fy = 0, name = label, ev = ev }
+            return ev
+        end
+    end
+    return nil
 end
 M.event_markers = function(out)
     if not (shim and shim.Peek) then return out end

@@ -5,6 +5,18 @@ turns that section into the next version and uses it as the release notes.
 
 ## [Unreleased]
 
+### Exploring
+
+- The walker no longer walks you into a story scene or a boss fight on the way to
+  something else. In the Weißwald a chest lies behind the spot where the story's boss
+  fight begins, and the way to it ran straight into the fight. Now the walker goes around
+  the spots where an event would start whenever there is another way, also a long one. If
+  the only way leads through one, it says so before it starts (“The way leads through a
+  main story event. Press again to go anyway”), and Backspace again walks there. The list
+  says “only through a boss fight” and the like for such a target, and Ctrl + Backspace
+  says it with the way. Only events that would really start count: the mod checks them as
+  the game does, by the story's progress and the items an event asks for.
+
 ## [0.3.0] - 2026-12-20
 
 ### Exploring

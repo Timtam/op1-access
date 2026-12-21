@@ -2,6 +2,7 @@
 -- route.lua's search, compare.lua's batches and the router unit tests
 -- (tests/lua/router_test.lua) share it. See docs/router-sim.md.
 --   Router.new(src, W, opts) -> NV   (src = main.lua's text; opts.exits = exit actors,
+--     opts.events = event boxes whose event would start: { ev = M.evt_box_fires' result },
 --     opts.norise = no ledge rule, opts.log = a function for the router's log lines)
 --   Router.search(NV, sx, sy, sz, tx, ty, tz, walls) -> res ("found" / "fail"), node, job
 --     (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls)
@@ -20,11 +21,15 @@ end
 
 function Router.new(src, W, opts)
   opts = opts or {}
-  local exits = opts.exits or {}
+  local exits, events = opts.exits or {}, opts.events or {}
   -- what the router needs from the mod around it
   local M = { door_list = function() return {} end, tr_native = true, area_said = "sim", pfoot = 82,
     level_id = function() return 1 end, handle_ok = function(h) return h ~= nil end,
-    find_all = function(cls) return cls == "LevelTrigger_C" and exits or {} end }
+    find_all = function(cls)
+      if cls == "LevelTrigger_C" then return exits end
+      return cls == "EventTriggerBP_C" and events or {}
+    end,
+    evt_box_fires = function(o) return o.ev end }
   -- the "whole area" box comes from the field objects: the level's own extent here
   local b = W.bounds
   local objects = { { x = b[1], y = b[2] }, { x = b[3], y = b[4] } }
@@ -68,11 +73,19 @@ function Router.search(NV, sx, sy, sz, tx, ty, tz, walls)
     NV.wall_add(v[1], v[2], v[3], v[4], sz + 82)
   end
   local R = NV.route_job("walk", tx, ty, tz, sx, sy, sz + 82)
-  local res, node
+  local res, node, R0
   while true do
     res, node = NV.route_slice(R, 1e9, 1e9, nil)
-    if res == "found" then break end
-    if res == "fail" then
+    if res == "found" then
+      -- (through an event: first a way round in the whole area, as nav_route_step)
+      local Wn = NV.evt_widen(R, node)
+      if not Wn then break end
+      R = Wn
+    elseif res == "fail" and R.evfall then
+      R0, node = NV.evt_fallback(R)
+      R, res = R0, "found"
+      break
+    elseif res == "fail" then
       local Wn = (node == "box" or node == "cap") and (NV.route_widen(R) or NV.route_shift(R, node))
       if not Wn then break end
       R = Wn

@@ -1,5 +1,6 @@
 -- Unit test of the event boxes among the markers (main.lua: M.event_markers, M.boss_beaten,
--- M.backpack_count, M.side_story_title, M.item_event_label). A player's report
+-- M.backpack_count, M.side_story_title, M.item_event_label) and of the boxes whose event would
+-- start as you step in (M.evt_box_fires, the walker's events on the way). A player's report
 -- (2026-12-15, the Raureif-Grotte): "there should be a boss here, not marked by a zone at
 -- the cave's end like the other optional bosses". The Jotunn of the side story "Der
 -- schlafende Riese" starts at an event box whose EventType_A is 14 (eHAVE_ITEM): only
@@ -27,7 +28,7 @@ local env = {
     log = function(s) logged[#logged + 1] = s end,
     shim = {
         Peek = function(a, kind)
-            assert(kind == "i32" or kind == "u8" or kind == "ptr", "kind " .. tostring(kind))
+            assert(kind == "i32" or kind == "u8" or kind == "ptr" or kind == "f32", "kind " .. tostring(kind))
             return mem[a]
         end,
         PeekFName = function(a)
@@ -67,13 +68,15 @@ local function grab(name)
     assert(fn, "no " .. name .. " in main.lua")
     assert(load(fn, "=" .. name, "t", env))()
 end
-for _, c in ipairs({ "M%.EVT_PLACE, [^\n]+", "M%.EVT_HAVE_ITEM, [^\n]+", "M%.BACKPACK_LIST, [^\n]+" }) do
+for _, c in ipairs({ "M%.EVT_PLACE, [^\n]+", "M%.EVT_HAVE_ITEM, [^\n]+", "M%.BACKPACK_LIST, [^\n]+",
+                    "M%.EVT_SLOTS = %b{}", "M%.EVT_SPAWN_START, [^\n]+", "M%.EVT_WORDS = %b{}" }) do
     local line = source:match("\n(" .. c .. ")\n")
     assert(line, "no " .. c .. " in main.lua")
     assert(load(line, "=const", "t", env))()
 end
 for _, n in ipairs({ "M.boss_beaten", "M.backpack_count", "M.side_story_title",
-                     "M.item_event_label", "M.event_markers" }) do grab(n) end
+                     "M.item_event_label", "M.event_markers", "M.evt_word", "M.evt_flags_ok", "M.evt_items_ok",
+                     "M.evt_box_fires" }) do grab(n) end
 
 local failed, passed = 0, 0
 local function test(name, fn)
@@ -252,6 +255,108 @@ test("without the shim's reads no markers are made up", function()
     local out = M.event_markers({})
     env.shim.Peek = peek
     assert(#out == 0)
+end)
+
+-- EVENTS ON THE WAY (M.evt_box_fires). The Weißwald's story box: BOX_DSnw21_M_000A, event A
+-- SC_MS_MAR_020600 of type 0 without flags of its own, placed while flag 5404 is set and
+-- 5405 not, 250 x 100 x 100 half extents at (3780,910,1000).
+local function story_box(addr, o)
+    o = o or {}
+    local P = addr + 0x3A0
+    for _, sl in ipairs(M.EVT_SLOTS) do   -- (every event's type and flags 0, as in the game)
+        mem[P + sl[1]], mem[P + sl[2]], mem[P + sl[3]] = 0, 0, 0
+        fnames[P + sl[5]] = nil
+    end
+    mem[P + 0xCC] = o.ty or 0
+    mem[P + 0xD0] = o.startflag or 0
+    mem[P + 0xD4] = o.endflag or 0
+    mem[P + 0x38] = o.spawnstart or 5404
+    mem[P + 0x3C] = o.spawnend or 5405
+    mem[P + 0x2C], mem[P + 0x30], mem[P + 0x34] = 250.0, 100.0, 100.0
+    fnames[P + 0x128] = { fname(o.label or "SC_MS_MAR_020600"), 0 }
+    if o.b_label then
+        mem[P + 0x130] = o.b_ty or 0
+        fnames[P + 0x190] = { fname(o.b_label), 0 }
+    end
+    local a = { x = 3780, y = 910, z = 1000 }
+    function a:GetAddress() return addr end
+    if o.enable ~= nil then function a:GetTriggerEnable() return o.enable end end
+    return a
+end
+
+test("events on the way: the Weißwald's story box would start its event", function()
+    flags[5404], flags[5405] = true, false
+    local ev = M.evt_box_fires(story_box(0x900000))
+    assert(ev, "no event")
+    assert(ev.kind == "main" and ev.label == "SC_MS_MAR_020600" and ev.slot == "A" and ev.type == 0)
+    local b = ev.box
+    assert(b.cx == 3780 and b.cy == 910 and b.cz == 1000 and b.ex == 250 and b.ey == 100 and b.ez == 100)
+    assert(b.fx == 1 and b.fy == 0 and b.ev == ev)
+    assert(M.evt_word(ev) == "a main story event")
+end)
+
+test("events on the way: done (the spawn's end flag set) or not yet placed: none", function()
+    flags[5404], flags[5405] = true, true
+    assert(M.evt_box_fires(story_box(0x900000)) == nil, "after the fight")
+    flags[5404], flags[5405] = false, false
+    assert(M.evt_box_fires(story_box(0x900000)) == nil, "before its time")
+    flags[5404] = true
+end)
+
+test("events on the way: the event's own flags; the next event without a label plays nothing", function()
+    flags[6000], flags[6001] = true, true
+    assert(M.evt_box_fires(story_box(0x910000, { endflag = 6001 })) == nil, "A done, B empty")
+    flags[6001] = false
+    assert(M.evt_box_fires(story_box(0x910000, { endflag = 6001 })), "A not done yet")
+    flags[6002] = false
+    assert(M.evt_box_fires(story_box(0x910000, { startflag = 6002 })) == nil, "A not begun")
+    -- A not begun, B (a side story's) is: B decides
+    local ev = M.evt_box_fires(story_box(0x910000, { startflag = 6002, b_label = "SS_FO2_006803" }))
+    assert(ev and ev.slot == "B" and ev.kind == "side", "B")
+end)
+
+test("events on the way: an object to examine waits for Enter; GetTriggerEnable false: none", function()
+    flags[5405] = false
+    assert(M.evt_box_fires(story_box(0x920000, { ty = 1 })) == nil, "examine")
+    assert(M.evt_box_fires(story_box(0x920000, { enable = false })) == nil, "trigger off")
+    assert(M.evt_box_fires(story_box(0x920000, { enable = true })), "trigger on")
+end)
+
+test("events on the way: the kinds -- boss, barrier, side story, other", function()
+    local ev = M.evt_box_fires(story_box(0x930000, { ty = 6, label = "DSN23_BEH_010" }))
+    assert(ev and ev.kind == "boss" and M.evt_word(ev) == "a boss fight", "boss")
+    ev = M.evt_box_fires(story_box(0x930000, { label = "SC_STP_COM_000100" }))
+    assert(ev and ev.kind == "barrier" and M.evt_word(ev) == "a story barrier", "barrier")
+    ev = M.evt_box_fires(story_box(0x930000, { label = "Recovery" }))
+    assert(ev and ev.kind == "other" and M.evt_word(ev) == "an event", "other")
+    assert(M.evt_box_fires(story_box(0x930000, { ty = 3, label = "SC_STP_SNS_000100" })) == nil,
+        "someone you lead: not followed")
+    assert(M.evt_box_fires(story_box(0x930000, { ty = 7, label = "SC_MS_X" })) == nil, "type 7 never")
+end)
+
+test("events on the way: a side story's fight only with its item in the backpack", function()
+    local P = 0x940000 + 0x3A0
+    local o = story_box(0x940000, { ty = 14, label = "SS_SN1_0002A1" })
+    fnames[P + 0xD8] = { fname("INFO_SNO_TLA_007"), 0 }
+    fnames[P + 0xE0] = { fname("1"), 0 }
+    backpack({ { 507, 1 } })
+    local ev = M.evt_box_fires(o)
+    assert(ev and ev.kind == "boss", "with the item")
+    backpack({})
+    assert(M.evt_box_fires(o) == nil, "without")
+    mem[P + 0xCC] = 15   -- (type 15: the other way round)
+    assert(M.evt_box_fires(o), "type 15 without the item")
+    backpack({ { 507, 1 } })
+end)
+
+test("events on the way: unreadable flags or no shim: none, no error", function()
+    save_ok = false
+    assert(M.evt_box_fires(story_box(0x950000)) == nil, "no save game")
+    save_ok = true
+    local peek = env.shim.Peek
+    env.shim.Peek = nil
+    assert(M.evt_box_fires(story_box(0x950000)) == nil, "no shim")
+    env.shim.Peek = peek
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))
