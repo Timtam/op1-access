@@ -373,6 +373,32 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **Houses whose inside was taken for the street — fixed 2026-12-21, checked offline, not
+  yet walked in the game.** The user (Stillschnee, T_Snow_S, "ich komme nicht ins Haus"):
+  the walk to the story's goal "Zu Susannas Haus gehen" (the marker EventTriggerBP_C_1 at
+  (1300,-700), its box SC_MS_MAR_020800 right behind her door) ended in front of her door's
+  porch: `NAVWALK learned a wall from (1180,-709) to (1180,-509)`, four new routes,
+  "Unterbrochen". The log's `HOUSE HouseEnterTriggerBP_Susanna ... mean(719,-350)
+  plane=n(-1.00,-0.00) off=10 side=room ... target_in=false(room)`: the room box was the
+  door's Actor_Room -- but that list is what the game shows from OUTSIDE (the facade, the
+  door, snow and fog in the street; the blueprint's SetupHouseIn un-hides Actor_Def, the
+  room), and its mean in the street turned the doorway's inner side round. The goal
+  counted as outside and the router went for it through the house's wall (an `S` step:
+  pawn-only BlockingVolumes frame the door). A survey of all 285 doors of the game
+  (scripts/level-dump.py) found 29 turned so. Now `M.house_box` takes Actor_Def's parts
+  near the door (no fog, light beams, effects, sounds; Actor_Room's as before for a door
+  without such a box: most dungeon doors, and small houses listing 2-4 parts in a row),
+  and `M.house_plane` the game's own rule, IsHouseIn: inside = the BorderBox's forward
+  side. Over every level, of 478 room parts in front of 114 doors 468 now count as inside
+  (335 before), and the street right in front of a door at no door (21 before). The
+  walk's leg to the door also keeps the goal's own event box out of "an event on the way"
+  (`NV.goal.fx/fy`). Offline: Susanna's door with the level's lists
+  (tests/lua/house_side_test.lua) and the route to her door on the rebuilt collision ends
+  in the porch (1100,-710) without an `S` step. To check in the game: Backspace on the goal
+  -- "... ist in einem Gebäude. Route zur Tür", at the door "Öffnen, E", E, Backspace
+  again walks in, and the scene begins; the log's `HOUSE` line says `9 def actors` and
+  `side=game`.
+
 - **Events on the way — built 2026-12-21, checked on the Weißwald's rebuilt collision, not
   yet walked in the game.** The user (Der Weißwald, D_Snow_2_1): on the way to a chest
   behind the boss they had walked into the boss fight. The chest (TrsrBx_Snow_D21_07 at
@@ -1310,17 +1336,20 @@ Open:
   that door after the failed route ("Nicht erreichbar"). Since then false counts only for a
   door with a room box; dungeon doors get the doorway-plane fallback as before.
 - **Room detection only works for some buildings.** "Inside a building" comes from the
-  box around a door's `Actor_Room` actors (good for the Atlasdam library), and since
-  2026-11-14 the target must also be on the inner side of the doorway plane, so people
-  standing in front of the door (the Wachmann) no longer count. The academy rooms list
-  only wall pieces on one line, so for them the doorway-plane fallback is used after a
-  failed search -- which the background check now runs by itself: the headmaster says
-  "inside a building" a few seconds after the npc list opens. The padding can still
-  catch someone beside a house's side wall. Checked in-game: Russell, Mercedes (library)
-  and the headmaster (office upstairs) all reached; the Wachmann is walked to directly.
-  Since 2026-11-15 (c62c659) the inner side of a doorway comes from the room's parts
-  when they lie clearly on one side, and whether YOU are in a house comes from the
-  game's own flag (IsHouseEnter), see the walker section. Since 2c6c435 triggers that
+  box around a door's room parts (since 2026-12-21 its `Actor_Def`, the room the game
+  shows once you are in; before, `Actor_Room`, which is the facade seen from outside --
+  see the walker section), and since 2026-11-14 the target must also be on the inner side
+  of the doorway plane, so people standing in front of the door (the Wachmann) no longer
+  count. The academy rooms list only wall pieces on one line, so for them the
+  doorway-plane fallback is used after a failed search -- which the background check now
+  runs by itself: the headmaster says "inside a building" a few seconds after the npc
+  list opens. The padding can still catch someone beside a house's side wall. Checked
+  in-game: Russell, Mercedes (library) and the headmaster (office upstairs) all reached;
+  the Wachmann is walked to directly. The inner side of a doorway is the game's own
+  (IsHouseIn: the BorderBox's forward side) since 2026-12-21 -- from 2026-11-15
+  (c62c659) to then the room's parts could turn it, and turned 29 doors to the street --
+  and whether YOU are in a house comes from the game's own flag (IsHouseEnter), see the
+  walker section. Since 2c6c435 triggers that
   only switch the light (the academy's SchoolLighting_Out, _IN, _In_Library:
   ForceHouseOut, no door object) are no buildings at all, and "Leaving the building
   first" needs a door that shuts; by the study's entrance SchoolLighting_Out had sent

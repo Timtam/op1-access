@@ -357,6 +357,26 @@ test("a walk's points through an event: NV.path_event names it; into its middle:
         "a floor above it")
 end)
 
+-- (user 2026-12-21, Susanna's house: the goal's event box lies right behind her door, and
+-- the door's spot is in its margin -- the walk to the door must not ask about the goal itself)
+test("a leg to a door: the walk's own target behind it is no event on the way", function()
+    local E = event_box(300, 0, 100, 100)
+    local NV = Router.new(source, corridor(), { events = { E } })
+    local leg = { { x = -800, y = 0 }, { x = 110, y = 0 }, { x = 195, y = 0 } }
+    assert(NV.path_event(leg, -800, 0, 82, 0) == E.ev, "the door's spot is in the box's margin")
+    assert(NV.path_event(leg, -800, 0, 82, 0, 300, 0) == nil, "the target's own box")
+    assert(NV.path_event(leg, -800, 0, 82, 0, 900, 0) == E.ev, "another target: that event is on the way")
+    -- the walk's door goal carries its target (NV.goal.fx/fy): the search's job knows it
+    NV.goal = { x = 195, y = 0, z = 0, cat = "door", fx = 300, fy = 0 }
+    local res, node, R = Router.search(NV, -800, 0, 0, 195, 0, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(R.fx == 300 and R.fy == 0, "the job's final target " .. tostring(R.fx))
+    assert(node.ev == nil, "the target's own box counted")
+    assert(NV.goal_final("walk", 195, 0) == 300, "the walk's leg")
+    assert(NV.goal_final("path", 195, 0) == nil and NV.goal_final("walk", 196, 0) == nil, "not another job")
+    NV.goal = nil
+end)
+
 test("the walk asks first; pressed again (or later in this area) it goes", function()
     local NV = Router.new(source, corridor())
     local ev = { a = 0xE0 }

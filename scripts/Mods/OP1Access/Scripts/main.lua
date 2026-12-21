@@ -9296,8 +9296,8 @@ M.door_blend = function(px, py, door, inhouse)
     local pl = M.house_plane(door.o, door.a, door.x, door.y)
     if not pl then return inhouse and 0 or 1, inhouse and 1 or 0 end
     -- how far from the doorway plane; which side by the game's own flag (the plane's normal
-    -- points out at some doors: seen in Heiligenbrueck 2026-11-29, the house weighed 97 % in
-    -- front of its door)
+    -- pointed out at some doors: seen in Heiligenbrueck 2026-11-29, the house weighed 97 % in
+    -- front of its door -- the facade's parts had turned it, M.house_plane, until 2026-12-21)
     local along = math.abs((px - pl.cx) * pl.nx + (py - pl.cy) * pl.ny) * (inhouse and 1 or -1)
     local win = math.max(0, math.min(1, 0.5 + along / 240))
     local wout = 1 - win
@@ -11230,62 +11230,116 @@ end
 
 -- ===== Reachability: targets inside buildings, and targets the router failed on =====
 -- OT1 houses are built IN PLACE: the door trigger (HouseEnterTriggerBP_C, the "building"
--- category) swaps the facade (Actor_Def) for the room (Actor_Room) when you walk in. A
--- target inside a house the player is not in can't be routed to -- the closed door
--- blocks every trace: Russell and Mercedes in the Atlasdam library gave "No route
--- found" every time (user, 2026-11-13). Such a walk goes to the house's door first;
--- after E opens it, Backspace again walks inside.
--- Which house: the padded box around the door's Actor_Room actors ("room"). BorderBox
--- is NOT the house -- it is a thin plane in the doorway (+-3 deep, seen 2026-11-13)
--- whose offset from the door actor points INTO the house; with allow_plane (only after
--- the router failed) a target behind that plane, within 1500, also counts ("plane").
--- The padded box also reaches past the door: the Wachmann standing in front of the
--- library counted as inside (2026-11-14). So a target (and, for "leave the house
--- first", the player) must also be on the inner side of the doorway plane, when that
--- plane is clear (box offset >= 3 from the door actor).
+-- category) shows the room (Actor_Def) and hides the facade (Actor_Room) when you walk in
+-- (its blueprint: SetupHouseIn un-hides Actor_Def, the fade's end hides Actor_Room; going
+-- out the other way round). A target inside a house the player is not in can't be routed
+-- to -- the closed door blocks every trace: Russell and Mercedes in the Atlasdam library
+-- gave "No route found" every time (user, 2026-11-13). Such a walk goes to the house's
+-- door first; after E opens it, Backspace again walks inside.
+-- Which house: the padded box around the door's room actors ("room", M.house_box).
+-- BorderBox is NOT the house -- it is a thin plane in the doorway (+-3 deep, seen
+-- 2026-11-13) whose forward side is the inside, by the game's own rule (M.house_plane);
+-- with allow_plane (only after the router failed) a target behind that plane, within 1500,
+-- also counts ("plane"). The padded box also reaches past the door: the Wachmann standing
+-- in front of the library counted as inside (2026-11-14). So a target (and, for "leave the
+-- house first", the player) must also be on the inner side of the doorway plane.
 -- Returns door, how -- or nil. Room boxes are cached per door until the area changes.
 M.house_cache, M.plane_cache, M.house_cache_src = {}, {}, nil
--- The room box of a door: its Actor_Room actor positions (min/max and mean), or false
--- (cached per door).
-M.house_box = function(door, daddr, dx, dy)
-    local box = M.house_cache[daddr]
-    if box ~= nil then return box end
-    box = false
-    local n = 0
-    local b = { minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, minz = 1e9, maxz = -1e9, sx = 0, sy = 0 }
+-- THE ROOM IS ACTOR_DEF (user 2026-12-21, Stillschnee: "ich komme nicht ins Haus" -- the walk
+-- to Susanna's house, the story's next goal, ended at an invisible wall by her door). The
+-- box was made of Actor_Room, taken for the room -- but that is what you see from OUTSIDE:
+-- the facade, the door, snow and fog effects 1000 out in the street. Its mean lay in the
+-- street, so the doorway's inner side was turned to the street (M.house_plane, "side=room"),
+-- the goal inside counted as outside, and the router went for it through the wall. 29 of
+-- the game's 285 doors were turned so (a survey of every level, scripts/level-dump.py).
+-- Now the box is Actor_Def's parts near the door -- walls, floors, furniture: the room --
+-- without the ones that are no part of it (fog, light beams, effects, sounds, decals; the
+-- room's height fog at the world's origin, 1400 from Susanna's door); a door without such a
+-- box (most dungeon doors list no Actor_Def, many small houses only 2-4 parts in a row)
+-- keeps Actor_Room's as before. Checked on every level: of 478 parts inside 114 rooms, 468
+-- now count as inside (335 before), and the street in front of a door at none (21 before).
+M.HOUSE_BOX_SKIP = { "Fog", "Light", "PostProcess", "Emitter", "Particle", "Sound", "Volume", "Sky",
+                     "Reflection", "Decal" }
+M.house_box_skip = function(cls)
+    if type(cls) ~= "string" then return false end
+    for _, s in ipairs(M.HOUSE_BOX_SKIP) do
+        if cls:find(s, 1, true) then return true end
+    end
+    return false
+end
+-- the box of points { x, y, z } (min/max and mean), or nil when it is flat in X or Y: then
+-- it is a wall/facade plane (the academy rooms' parts all sit on one line), not the room
+M.house_box_of = function(pts)
+    local n = #pts
+    if n == 0 then return nil end
+    local b = { minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, minz = 1e9, maxz = -1e9 }
+    local sx, sy = 0, 0
+    for _, p in ipairs(pts) do
+        sx, sy = sx + p.x, sy + p.y
+        b.minx, b.maxx = math.min(b.minx, p.x), math.max(b.maxx, p.x)
+        b.miny, b.maxy = math.min(b.miny, p.y), math.max(b.maxy, p.y)
+        b.minz, b.maxz = math.min(b.minz, p.z), math.max(b.maxz, p.z)
+    end
+    if b.maxx - b.minx < 200 or b.maxy - b.miny < 200 then return nil end
+    b.n, b.mx, b.my = n, sx / n, sy / n
+    return b
+end
+-- the parts of a list near the door (dx, dy) -> { { x, y, z }, ... }; geo: only those that
+-- are geometry (no M.HOUSE_BOX_SKIP class, not at the world's origin)
+M.house_list_pts = function(list, dx, dy, geo)
+    local out = {}
     pcall(function()
-        door.Actor_Room:ForEach(function(_, v)
+        list:ForEach(function(_, v)
             local a = v:get()
             if a then
                 local ax, ay, az = read_actor_pos(a)
                 -- only room parts near the door: some rooms also list actors 16000 away
                 -- (academy "IvonRoom"), which made a box that swallowed the whole hall
-                if ax and math.sqrt((ax - dx) ^ 2 + (ay - dy) ^ 2) < 2000 then
-                    n = n + 1
-                    b.sx, b.sy = b.sx + ax, b.sy + ay
-                    b.minx, b.maxx = math.min(b.minx, ax), math.max(b.maxx, ax)
-                    b.miny, b.maxy = math.min(b.miny, ay), math.max(b.maxy, ay)
-                    b.minz, b.maxz = math.min(b.minz, az), math.max(b.maxz, az)
+                if ax and math.sqrt((ax - dx) ^ 2 + (ay - dy) ^ 2) < 2000 and not (geo
+                    and ((math.abs(ax) < 1 and math.abs(ay) < 1) or M.house_box_skip(class_name_of(a)))) then
+                    out[#out + 1] = { x = ax, y = ay, z = az or 0 }
                 end
             end
         end)
     end)
-    -- a box that is flat in X or Y is a wall/facade plane (the academy rooms' parts all
-    -- sit on one line), not the room: don't use it
-    if n > 0 and b.maxx - b.minx >= 200 and b.maxy - b.miny >= 200 then
-        b.n, b.mx, b.my = n, b.sx / n, b.sy / n
-        box = b
+    return out
+end
+-- The room box of a door (min/max, mean, n, src = the list it came from), or false
+-- (cached per door).
+M.house_box = function(door, daddr, dx, dy)
+    local box = M.house_cache[daddr]
+    if box ~= nil then return box end
+    box = false
+    local lists = {}
+    pcall(function() lists.def = door.Actor_Def end)
+    pcall(function() lists.room = door.Actor_Room end)
+    local b
+    if lists.def then
+        b = M.house_box_of(M.house_list_pts(lists.def, dx, dy, true))
+        if b then b.src = "def" end
     end
+    if not b and lists.room then
+        b = M.house_box_of(M.house_list_pts(lists.room, dx, dy, false))
+        if b then b.src = "room" end
+    end
+    if b then box = b end
     M.house_cache[daddr] = box
     return box
 end
 -- The doorway plane of a door (its BorderBox): center and the unit normal pointing INTO
--- the house. The box's thin axis is the normal, turned with the component. The side:
--- where the room's own parts are (their mean), when that is clearly off the plane; else
--- the box sitting a few units inside the door actor (library). The box alone was wrong
--- at a house in lower Felsfall: it sits 10 units OUTSIDE that door, so the street in
--- front counted as the room and the walker led out of a house you weren't in
--- (2026-11-15). pl.sure: the side is known. nil if unreadable.
+-- the house. The box's thin axis is the normal, turned with the component. The side: THE
+-- GAME'S OWN RULE. Its IsHouseIn (the blueprint, run as you leave the BorderBox) says
+-- "inside" when (you - BorderBox) . BorderBox:GetForwardVector() > 0 -- the forward side,
+-- whatever the room's parts say. At every door of the game the box sits 10 in front of the
+-- door actor along it (one: 3), so the offset gave the same side; but from 2026-11-15 the
+-- mean of the room's parts turned it when that lay 150 off the plane, and those parts were
+-- the facade's (M.house_box): 29 doors pointed into the street, Susanna's among them
+-- (2026-12-21). The "box 10 units OUTSIDE a door in lower Felsfall" that brought that in
+-- (2026-11-15) was no such thing: the level shows that room behind the forward side as
+-- well -- the walk out of it went wrong by the street's torches in the old room box and the
+-- player's own side, both gone since (the game's IsHouseEnter). Without a readable forward
+-- (never seen) the offset decides, as before. pl.sure: the side is known. nil if
+-- unreadable.
 -- THROUGH THE DOOR ITSELF (user 2026-12-02, Victorskuhl's inn: "Gasthaus ist in einem
 -- Gebäude. Route zur Tür" -- and then no way at all). A house's trigger stands 10 in front
 -- of its door and 40 over the floor, its BorderBox on the door; the inn's stands 56 in front
@@ -11329,28 +11383,24 @@ M.house_plane = function(door, daddr, dx, dy)
     local pl = M.plane_cache[daddr]
     if pl ~= nil then return pl or nil end
     pl = false
-    local box = M.house_box(door, daddr, dx, dy)
     pcall(function()
         local bb = door.BorderBox
         local c = bb:K2_GetComponentLocation()
         local e = bb:GetScaledBoxExtent()
+        local fwd = e.X < e.Y   -- (the thin axis is the box's own X: so at every door seen)
         local v
-        pcall(function() v = (e.X < e.Y) and bb:GetForwardVector() or bb:GetRightVector() end)
-        local nx, ny = 1, 0
-        if v and type(v.X) == "number" then nx, ny = v.X, v.Y
-        elseif e.X >= e.Y then nx, ny = 0, 1 end
+        pcall(function() v = fwd and bb:GetForwardVector() or bb:GetRightVector() end)
+        local nx, ny, game = 1, 0, false
+        if v and type(v.X) == "number" then nx, ny, game = v.X, v.Y, fwd
+        elseif not fwd then nx, ny = 0, 1 end
         local nl = math.sqrt(nx * nx + ny * ny)
         if nl < 0.1 then return end
         nx, ny = nx / nl, ny / nl
         local off = (c.X - dx) * nx + (c.Y - dy) * ny
-        if off < 0 then nx, ny, off = -nx, -ny, -off end
-        local side, sure = "box", off >= 3
-        if box and box.mx then
-            local m = (box.mx - c.X) * nx + (box.my - c.Y) * ny
-            if math.abs(m) >= 150 then
-                if m < 0 then nx, ny = -nx, -ny end
-                side, sure = "room", true
-            end
+        local side, sure = "game", true
+        if not game then
+            if off < 0 then nx, ny, off = -nx, -ny, -off end
+            side, sure = "box", off >= 3
         end
         local cx, cy, cz, moved = M.plane_at_door(c.X, c.Y, c.Z, nx, ny, M.door_mesh_pos(daddr))
         pl = { cx = cx, cy = cy, cz = cz, nx = nx, ny = ny, off = off, side = side, sure = sure,
@@ -11522,8 +11572,9 @@ M.house_door_for = function(tx, ty, tz, px, py, pz, dolog, allow_plane, tin)
             if dolog and dx and math.sqrt((dx - tx) ^ 2 + (dy - ty) ^ 2) < 3000 then
                 log(string.format("HOUSE %s door=(%.0f,%.0f,%.0f) room=%s plane=%s target_in=%s(%s) player_in=%s/%s entered=%s game=%s",
                     nm, dx, dy, dz or 0,
-                    box and string.format("%d actors x%.0f..%.0f y%.0f..%.0f z%.0f..%.0f mean(%.0f,%.0f)", box.n,
-                        box.minx, box.maxx, box.miny, box.maxy, box.minz, box.maxz, box.mx, box.my) or "none",
+                    box and string.format("%d %s actors x%.0f..%.0f y%.0f..%.0f z%.0f..%.0f mean(%.0f,%.0f)", box.n,
+                        tostring(box.src), box.minx, box.maxx, box.miny, box.maxy, box.minz, box.maxz, box.mx, box.my)
+                        or "none",
                     pl and string.format("n(%.2f,%.2f) off=%.0f side=%s%s t%.0f p%.0f", pl.nx, pl.ny, pl.off,
                         tostring(pl.side), pl.moved and string.format(" at its door (moved %.0f, z %.0f)",
                         pl.moved, pl.cz) or "", along(tx, ty), along(px, py)) or "none",
@@ -11847,7 +11898,8 @@ local function nav_walk_begin_path(pts, label)
     local okp, pp = pcall(get_player_obj)
     local px, py, pz
     if okp and pp then px, py, pz = read_actor_pos(pp) end
-    local okev, ev = pcall(NV.path_event, pts, px, py, pz, pz and (pz - (M.pfoot or 82)) or nil)
+    local okev, ev = pcall(NV.path_event, pts, px, py, pz, pz and (pz - (M.pfoot or 82)) or nil,
+        g and g.fx, g and g.fy)
     if okev and ev then
         local how, why = NV.evt_gate(ev, g and g.key, M.map_id(), os.clock())
         if how == "go" then
@@ -12121,16 +12173,30 @@ end
 -- target's own box (an event's marker: its spot is the box's middle), a box you stand in
 -- (it starts as you step IN); next to one only its own outline counts, as with exits.
 -- The list once per route (R.evtboxes).
+-- R.fx, R.fy: the walk's final target when this leg goes to a door first (NV.goal.fx/fy,
+-- NV.goal_final). Its own box is no event on the way either: Susanna's house (2026-12-21) --
+-- the goal's box lies right behind her door, and the door's spot is in its margin.
 NV.EVENT_COST, NV.EVT_ASK_TIME = 1000, 30
+NV.goal_final = function(mode, ox, oy)
+    local g = NV.goal
+    if mode == "walk" and g and g.fx and g.x == ox and g.y == oy then return g.fx, g.fy end
+    return nil, nil
+end
+-- the final target of the goal g, for a leg to a door on the way to it
+NV.final_of = function(g)
+    if not g then return nil, nil end
+    return g.fx or g.x, g.fy or g.y
+end
 NV.event_boxes = function(R)
     if R.evtboxes then return R.evtboxes end
     local out, names = {}, {}
+    local function own(b, x, y) return x and y and math.abs(x - b.cx) < 30 and math.abs(y - b.cy) < 30 end
     if M.find_all and M.evt_box_fires and not M.fade_now then
         local fz = (R.pz or 0) - (M.pfoot or 82)
         for _, o in ipairs(M.find_all("EventTriggerBP_C", 600) or {}) do
             local ev = M.evt_box_fires(o)
             local b = ev and ev.box
-            if b and not (R.ox and math.abs(R.ox - b.cx) < 30 and math.abs(R.oy - b.cy) < 30)
+            if b and not own(b, R.ox, R.oy) and not own(b, R.fx, R.fy)
                 and not (NV.box_has(b, R.px, R.py, 0) and math.abs(fz + 90 - b.cz) < b.ez + 150) then
                 local m = NV.box_has(b, R.px, R.py, NV.EXIT_MARGIN) and 0 or NV.EXIT_MARGIN
                 out[#out + 1] = { b = b, m = m }
@@ -12145,11 +12211,13 @@ NV.event_boxes = function(R)
     NV.evtbox_sig = sig
     return out
 end
--- the first event a way's points cross, or nil (fz: the floor where a point has none)
-NV.path_event = function(pts, px, py, pz, fz)
+-- the first event a way's points cross, or nil (fz: the floor where a point has none; fx,
+-- fy: the final target behind a door leg)
+NV.path_event = function(pts, px, py, pz, fz, fx, fy)
     if not (pts and #pts >= 2) then return nil end
     local last = pts[#pts]
-    local boxes = NV.event_boxes({ px = px or pts[1].x, py = py or pts[1].y, pz = pz, ox = last.x, oy = last.y })
+    local boxes = NV.event_boxes({ px = px or pts[1].x, py = py or pts[1].y, pz = pz, ox = last.x, oy = last.y,
+                                   fx = fx, fy = fy })
     if not boxes[1] then return nil end
     for i = 2, #pts do
         local a, b = pts[i - 1], pts[i]
@@ -12524,7 +12592,9 @@ local function nav_route_finish(goalnode)
                             and NV.via_begin(R, { x = dx, y = dy, z = dz or R.pz }) then
                             return
                         end
-                        NV.goal = { x = dx, y = dy, z = dz or R.pz, cat = "door", key = g.key }
+                        local fx, fy = NV.final_of(g)
+                        NV.goal = { x = dx, y = dy, z = dz or R.pz, cat = "door", key = g.key,
+                                    fx = fx, fy = fy }
                         speak(tr("Probably inside a building. Routing to its door"))
                         NV.route_begin("walk", dx, dy, dz or R.pz)
                         return
@@ -12608,7 +12678,9 @@ local function nav_route_finish(goalnode)
             raw = trail
             local gz = NV.door_walk_z_here(door.x, door.y, door.z, from.x, from.y)
             door.wz = gz   -- (the walk's end, below)
-            NV.goal = { x = door.x, y = door.y, z = gz, cat = "door", key = NV.goal and NV.goal.key }
+            local fx, fy = NV.final_of(NV.goal)
+            NV.goal = { x = door.x, y = door.y, z = gz, cat = "door", key = NV.goal and NV.goal.key,
+                        fx = fx, fy = fy }
         end
     end
     -- the open doorways on the way: straight through their middle (NV.through_open_doors)
@@ -12679,7 +12751,7 @@ local function nav_route_finish(goalnode)
     else
         local desc, total = nav_describe_path(pts)
         -- (an event on the way: NV.path_event, as the walk asks)
-        local okev, ev = pcall(NV.path_event, pts, R.px, R.py, R.pz, R.pz - (M.pfoot or 82))
+        local okev, ev = pcall(NV.path_event, pts, R.px, R.py, R.pz, R.pz - (M.pfoot or 82), R.fx, R.fy)
         if okev and ev then floorword = floorword .. ", " .. trf("through %s", M.evt_word(ev)) end
         speak(trf("Path: %s. Total %d%s%s.", desc, total, floorword, door and (", " .. tr("through a door")) or ""))
     end
@@ -12900,6 +12972,7 @@ NV.route_job = function(mode, ox, oy, oz, px, py, pz, pad, wbox)
         minx = math.min(0, gx) - pad, maxx = math.max(0, gx) + pad,
         miny = math.min(0, gy) - pad, maxy = math.max(0, gy) + pad,
     }
+    R.fx, R.fy = NV.goal_final(mode, ox, oy)   -- (a door leg: the target behind it, NV.event_boxes)
     if wbox then
         R.wbox = wbox
         R.minx = math.min(R.minx, math.floor((wbox.x0 - px) / NV.STEP))
@@ -14611,7 +14684,8 @@ local function nav_route_begin(mode, ox, oy, oz)
     -- (...and through no other exit's box: NV.route_exit_boxes; no event's: the search may
     -- find a way around it, NV.event_boxes)
     local xb = NV.route_exit_boxes({ px = px, py = py, ox = ox, oy = oy })
-    local eb = NV.event_boxes({ px = px, py = py, pz = pz, ox = ox, oy = oy })
+    local fx, fy = NV.goal_final(mode, ox, oy)
+    local eb = NV.event_boxes({ px = px, py = py, pz = pz, ox = ox, oy = oy, fx = fx, fy = fy })
     if ksl and samelevel and NV.corridor_clear(ksl, p, px, py, pz, ox, oy)
         and not NV.person_on(people, px, py, pz, ox, oy) and not NV.walls_cross(walls, px, py, ox, oy, pz)
         and not NV.exit_box_on(xb, px, py, ox, oy, pz - (M.pfoot or 82))
@@ -14834,7 +14908,8 @@ NV.via_step = function()   -- nav_tick
     local d = J.door
     if d then   -- (the house door put off for the passages: there after all)
         log("VIA no plan: to the house door after all")
-        NV.goal = { x = d.x, y = d.y, z = d.z, cat = "door", key = g.key }
+        local fx, fy = NV.final_of(g)
+        NV.goal = { x = d.x, y = d.y, z = d.z, cat = "door", key = g.key, fx = fx, fy = fy }
         NV.guide_req = J.guide or nil
         speak(tr("Probably inside a building. Routing to its door"))
         NV.route_begin("walk", d.x, d.y, d.z)
@@ -15880,7 +15955,7 @@ local function nav_walk_start(quiet, guide)
             local dx, dy, dz = read_actor_pos(pdoor)
             local dd = dx and math.sqrt((dx - px) ^ 2 + (dy - py) ^ 2)
             if dd and (dd > NV.ATDOOR or NV.door_leg_near(key, dd)) then
-                NV.goal = { x = dx, y = dy, z = dz or pz, cat = "door", key = key }
+                NV.goal = { x = dx, y = dy, z = dz or pz, cat = "door", key = key, fx = ox, fy = oy }
                 speak(trf("Leaving the building first. Routing to its door, %d", math.floor(dd + 0.5)))
                 nav_route_begin("walk", dx, dy, dz or pz)
                 return
@@ -15908,7 +15983,8 @@ local function nav_walk_start(quiet, guide)
                 -- standing at the shut door of the house you are in: a failed route to
                 -- this door means "open that one first"
                 local gz = NV.door_walk_z_here(dx, dy, dz or pz, px, py, p)
-                NV.goal = { x = dx, y = dy, z = gz, cat = "door", key = key, samehouse = atmydoor or nil }
+                NV.goal = { x = dx, y = dy, z = gz, cat = "door", key = key, samehouse = atmydoor or nil,
+                            fx = ox, fy = oy }   -- (the target behind it: NV.event_boxes)
                 local who = t.name and t.name:match("^[^,]+") or M.cat_word(t.cat)
                 speak(trf("%s is inside a building. Routing to its door, %d", who, math.floor(dd + 0.5)))
                 nav_route_begin("walk", dx, dy, gz)

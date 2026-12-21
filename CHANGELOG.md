@@ -16,6 +16,14 @@ turns that section into the next version and uses it as the release notes.
   says “only through a boss fight” and the like for such a target, and Ctrl + Backspace
   says it with the way. Only events that would really start count: the mod checks them as
   the game does, by the story's progress and the items an event asks for.
+- The walker finds the way into houses whose inside it had taken for the street. In
+  Stillschnee the walk to Susanna's house, the story's next goal, ended at an invisible
+  wall by her door: the mod looked for the inside on the wrong side of the door and
+  routed straight through the wall. It now goes by the rule the game itself uses for
+  “inside a house”, so it says the goal is in a building, leads you to the door, and
+  after E Backspace again walks in. 29 doors in the game were affected, among them
+  houses in Stillschnee, Felsfall, Heiligenbrück and Steingrad. The sound of a house
+  you stand in front of now fits its room as well.
 
 ### Battles
 
