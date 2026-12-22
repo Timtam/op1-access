@@ -227,7 +227,7 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   is UE 4.18's, not yet seen in memory: if the log says "away nil/nil" while someone is
   swept away, the map read is off.
 
-- **Who does the game's extra actions: in a unit test only (2026-12-21).** The user:
+- **Who does the game's extra actions: right in the game's logs (2026-12-22).** The user:
   "Geduld" (Patience, a hunter's support skill) came with Ophilia's or Cyrus' name, once
   "Angriff: Geduld"; it is always Therion's. The log had it 13 times, each right before
   Therion's own menu, and "Angriff: Doppelschlag" 52 times (Therion's and H'aanit's Second
@@ -240,9 +240,14 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   six extra actions (AbilityID 1000-1005: Reflect, Eye for an Eye, Incidental Attack,
   Second Serving, Revive, the enemy's Reflect) the ActionParam's Enforcer, when the banner
   is that action's name; for Patience (BT_ABI_NAME_144) the travelers first in the round's
-  order. The log's ACTION line says which ("extra action 1003", "first in the order"). To
-  check in a fight: "Therion: Geduld" before Therion's extra turn, "Therion: Doppelschlag";
-  H'aanit's beasts still by the beast ("Linde: Anspringen").
+  order. The log's ACTION line says which ("extra action 1003", "first in the order").
+  On 2026-12-22 the user believed Patience was still wrong; the logs of the three sessions
+  since the change don't show it: 49 battles, "Therion: Geduld" 40 times, each time his own
+  menu within a second, and nobody had a turn more than the banners explain. In the save
+  only Therion has it equipped (EquipSupportSkill, AbilityID 336). Second Serving came 92
+  times as Therion's or H'aanit's, Eye for an Eye 5 times as Primrose's. Not seen yet: two
+  travelers with Patience in one round, H'aanit's beasts since the change (still by the
+  beast, "Linde: Anspringen").
 
 - **Status effects from the game's own lists: in a unit test only (2026-12-17).** Tab said
   "Therion: bewusstlos, 1 Runde" for ten minutes, Cyrus' and Olberic's effects came and
