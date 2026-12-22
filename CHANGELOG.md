@@ -63,6 +63,18 @@ turns that section into the next version and uses it as the release notes.
   areas, the ray was wrong on one side in eight, the new way on one in two hundred.
 - The thud for walking into a wall no longer sounds when you tap an arrow key quickly in
   the open, and it comes up to a tenth of a second sooner when you do hit a wall.
+- The radar's reverb knows snow, woods and houses. Snow swallows sound, so between snow
+  hills it is now quiet and dry; before, the mod took them for walls of rock. In a wood
+  every sound rings on softly from all around, for a good second as in a real one, and the
+  nearest trees answer. The game's big trees can't be felt by the mod's rays, so a wood
+  used to sound like an empty meadow; now it knows where each tree stands. Sand, earth and
+  grass count as well.
+- Towns sound like what stands there. The houses can't be felt by the rays either: what
+  the mod took for walls were the game's invisible barriers along ledges and terraces, up
+  to 84 of 100 rays in some towns, so an open square sounded closed in. Now the houses
+  themselves count, as high as their walls go. Squares sound open, lanes between houses
+  narrow, and an alley between two houses is found and rings by itself. A fence, a rope or
+  a hedge no longer hides what stands behind it.
 
 ### Battles
 

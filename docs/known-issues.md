@@ -994,6 +994,46 @@ Open:
 
 ## Navigation
 
+- **Snow, woods and houses in the reverb: measured offline, not heard yet (2026-12-22).**
+  User: "what about the reverb? Snow swallows it, and snow hills would surely change it a
+  lot -- can we model that? And the trees in woods, the surroundings in general?" On 34
+  rebuilt levels it came out what the ring of rays had been hearing outdoors: snow hills as
+  hard rock, no big tree of any wood and no house of any town (both are drawn without a
+  collision), but the level editor's invisible boxes along terrace edges, where 60 to 84 of
+  100 rays ended in the towns. Outdoors it now goes by:
+  - the ground's material: the footsteps' (`FootStep_Snow` ...) for meshes, and for a
+    terrain, which has none, what it is drawn with (`MlsMI_Snow_Grd_Snow_01`; the shim's
+    `TraceHit`). Snow swallows 60, 90 and 95 % of the lows, mids and highs (10 cm of fresh
+    snow, measured: 45 at 125 Hz, 75 at 250, 90 at 500, 95 from 1000);
+  - what stands behind a fence, a hedge or an invisible box (`M.trace_past`), and the tops
+    of low hills;
+  - the houses by the box they are drawn in (`M.houses_read`, `M.house_wall`), less 30 for
+    the roofs' overhang, their walls up to three quarters of the height (347 models);
+  - the trees by their places in the foliage (`M.trees_read`, `M.wood_at`): 1.5 s in the
+    mids among bare trunks, 0.9 among snowy firs, as loud as the direct sound from 14 m on
+    at the most. Real woods: T30 1.3 to 1.7 s, over 80 % of a sound within 50 ms.
+
+  The middle of 60 places each, before and now: decay in the mids (s), the distance from
+  which you hear more reverb than sound (m):
+
+      southern wilds of Nordkamp (F_Snow_3_1)   0.40  13    ->  0.31  26   (snow 52 % of the rays)
+      the snow field F_Snow_1_1                 0.52   8    ->  0.32  19
+      a wood (F_Forest_1_1)                     0.23  39    ->  0.99  21
+      S'warkii (T_Forest_S)                     0.26  34    ->  1.28  13   (81 % the wood's)
+      Nordkamp (T_Snow_M_A)                     0.46   8    ->  0.42  13
+      Steingrad's heights (T_Mount_L_B)         0.55   7    ->  0.40  24
+      the desert town T_Desert_S_A              0.59   4    ->  0.22  39
+      a back lane in Riverford (T_River_M_B)    0.62   7    ->  0.87   3
+      the coast (F_Sea_1_2)                     0.27  40    ->  0.24  40
+
+  It costs 20 to 50 traces a ring instead of 21, at most about 80 (under 1 ms every 0.1 s).
+  To see in a log: `OCCL objects: ... terrain true`, `HOUSES n of m meshes`, `TREES n of m
+  foliage components`, `FLOOR snow (MlsMI_...)`, and in the `ECHO` lines H for a house, N
+  snow, D sand, G grass, E earth, T a tree, and `x% from the wood`; no `HOUSES failed` or
+  `TREES failed`. To hear: whether a wood rings too long (`rt` in `M.TREE_KINDS`,
+  `M.WOOD_NEAR`), a lane too much (`M.HOUSE_EAVES`). Not in it: hills and mountains drawn far
+  behind, market stalls, ships, water, people; a house is a plain box, so a porch or an
+  L-shape is filled (in 8 to 18 of 100 rays nothing drawn stood where the box is).
 - **What counts as a wall: by the user's log and offline, not tried in the game yet
   (2026-12-22).** User: "a wall sounded in front of me, but I could walk on; and when I
   walked back, the wall's sound was gone". The log (F_Snow_3_1, 17:30, (210,-3488)): a wall

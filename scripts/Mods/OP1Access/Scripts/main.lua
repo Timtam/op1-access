@@ -7999,7 +7999,8 @@ M.fa_flush = function() M.fa_cache = {} end
 -- starts and put back at its end if no fade came and the level is the same; every kept
 -- object's handle is still checked at each use (M.find_all). People and chests are
 -- searched again: a scene can move people, and a reward can be a new chest.
-M.FA_STATIC = { LevelTrigger_C = true, HouseEnterTriggerBP_C = true, ShopTriggerBP_C = true }
+M.FA_STATIC = { LevelTrigger_C = true, HouseEnterTriggerBP_C = true, ShopTriggerBP_C = true,
+    FoliageInstancedStaticMeshComponent = true, houses = true }
 M.fa_set_aside = function()
     local keep, key = {}, M.level_id() or M.area_said
     for cls in pairs(M.FA_STATIC) do
@@ -9475,7 +9476,7 @@ M.ENV_AREA = {
 M.ENV_WET = 0.6
 -- the tail's four speakers by the walls: base (every speaker's share), lean (how much the
 -- walls' closeness adds), the closeness's distance (c = 1 / (1 + d / it))
-M.ENV_WALLS = { base = 0.05, lean = 1.5, dist = 200 }
+M.ENV_WALLS = { base = 0.05, lean = 1.5, dist = 200, wood = 0.3 }   -- (wood: on top of base in a wood, M.trees)
 M.env = { t = -1 }
 -- the room for a level (M.env_level_info's table or nil) -> name, { rt, rth, pre, size, cut, wet }
 M.env_room_for = function(lv, inhouse)
@@ -9703,6 +9704,7 @@ M.OCC_OPEN = 21000
 M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
     stone = { g = 0.5,  fc = 800 },
     wall  = { g = 0.55, fc = 1100 },   -- material unknown
+    house = { g = 0.55, fc = 1100 },   -- (a building's walls: M.houses)
     wood  = { g = 0.6,  fc = 1500 },
     light = { g = 0.85, fc = 5000 },   -- plants, fences, ropes
     -- (2026-11-29, the materials refined) glass lets more through but dulls it; a curtain or
@@ -9711,11 +9713,18 @@ M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
     cloth = { g = 0.85, fc = 4000 },
     metal = { g = 0.45, fc = 700 },
     books = { g = 0.55, fc = 1200 },
+    -- (2026-12-22) a hill or a heap of loose ground: as dense as rock
+    snow  = { g = 0.5,  fc = 800 },
+    sand  = { g = 0.5,  fc = 800 },
+    soil  = { g = 0.5,  fc = 800 },
+    grass = { g = 0.5,  fc = 800 },
 }
 M.OCC_MORE  = { g = 0.65, fc = 0.6 }   -- two walls or more: these on top
 M.OCC_FLOOR = { g = 0.3,  fc = 400 }   -- never below: the target stays audible
 -- mesh (then actor) name parts, lower case -> material; the first match wins
 M.OCC_WORDS = {
+    { "mbdmd_", "house" }, { "co_bpi_bd_", "house" }, { "church", "house" }, { "palace_a_", "house" }, { "objmd_hall", "house" },
+    { "snowman", "snow" }, { "reef", "stone" },   -- (reefs: the bare rocks of coasts and caves)
     { "collision", "light" }, { "fence", "light" }, { "hedge", "light" }, { "grass", "light" },
     { "tree", "light" }, { "bush", "light" }, { "branch", "light" }, { "ivy", "light" },
     { "leaf", "light" }, { "plant", "light" }, { "flower", "light" },
@@ -9766,17 +9775,50 @@ M.occ_log = function(s)
     O.logn = O.logn + 1
     if O.logn <= 4 then log(s) end   -- (at most 4 lines a second)
 end
--- the material of what a ray hit (names of its mesh and actor, cached per name)
-M.occ_material = function(mc, mn, ac, an)
+-- WHAT ITS NAME DOESN'T SAY, THE GAME'S FOOTSTEPS DO (2026-12-22, user: "snow swallows the
+-- reverb, and the snow hills would surely change it a lot -- can we model that?"). By name
+-- alone a hill of snow was a hard wall, a rocky boulder and a wooden deck unknown, a wooden
+-- pillar stone. The ground a mesh carries (its footstep material, M.ground_mat) is:
+-- - loose ground (snow, sand, soil, grass): what lies on it. A face that looks up (its
+--   normal's z SOFT_UP or more: a slope, a hill) is covered with it; a steep one is the
+--   bare rock under it, as the cliffs are drawn in every region, the snow only an edge on
+--   top. Heaps of it (the ground covers, the snow banks) are it all through;
+-- - hard ground (stone, rock, wood): what the thing is made of, where the name says nothing
+--   or guesses between stone and wood (stone bridges, wooden pillars). Not a house: its
+--   walls are no floor.
+M.SOFT_GROUND = { snow = true, sand = true, soil = true, grass = true }
+M.SOFT_UP = 0.5
+-- the name's material, the mesh's name, its ground (or nil), does the face look up -> material
+M.occ_surface = function(m, mesh, g, up)
+    if not g or m == "light" then return m end
+    local l = (mesh or ""):lower()
+    if M.SOFT_GROUND[g] then
+        if up or l:find("groundcover", 1, true) or l:find("snow_grd", 1, true) then return g end
+        return m == "wall" and "stone" or m
+    end
+    if (m == "wall" or m == "wood" or m == "stone") and not l:find("^mbdmd_") then
+        if g == "wood" then return "wood" elseif g == "stone" or g == "rock" then return "stone" end
+    end
+    return m
+end
+-- the material of what a ray hit: by the names of its mesh and actor, its ground (pc, pn: the
+-- physical material's name) and how its face looks up (nz); cached. A terrain is what it is
+-- drawn with, at any slope: earth and snow, no wall under it.
+M.occ_material = function(mc, mn, ac, an, pc, pn, nz)
     if not (mc or ac) then return "wall" end
+    local g, land = M.ground_mat(pc, pn)
+    if land then return g == "rock" and "stone" or g end
+    local up = type(nz) == "number" and nz >= M.SOFT_UP
     local key = tostring(mc) .. ":" .. tostring(mn) .. "|" .. tostring(ac) .. ":" .. tostring(an)
+        .. "|" .. (g or "") .. (up and "^" or "")
     local m = M.occ_mats[key]
     if m then return m end
     local mesh = mc and M.fname_str(mc, mn) or ""
     local actor = ac and M.fname_str(ac, an) or ""
-    m = M.occ_classify(mesh, actor)
+    m = M.occ_surface(M.occ_classify(mesh, actor), mesh, g, up)
     M.occ_mats[key] = m
-    log(string.format("OCCL material %s (mesh %s, actor %s)", m, mesh, actor))
+    log(string.format("OCCL material %s (mesh %s, actor %s%s)", m, mesh, actor,
+        g and string.format(", ground %s%s", g, up and ", a slope" or "") or ""))
     return m
 end
 -- WHAT A RAY HIT, set up once: the shim's object array (the old way) and the engine's own
@@ -9786,20 +9828,22 @@ M.hit_setup = function()
     if M.occ_objs ~= nil then return M.occ_objs end
     M.occ_objs = false
     if not (shim and shim.ObjArraySetup and shim.TraceHit) then return false end
-    local smc, gs, bhr, gcb = 0, 0, 0, 0
+    local smc, gs, bhr, gcb, land = 0, 0, 0, 0, 0
     pcall(function() smc = StaticFindObject("/Script/Engine.StaticMeshComponent"):GetAddress() end)
     pcall(function() gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetAddress() end)
     pcall(function() bhr = StaticFindObject("/Script/Engine.GameplayStatics:BreakHitResult"):GetAddress() end)
     pcall(function() gcb = StaticFindObject("/Script/Engine.KismetSystemLibrary:GetComponentBounds"):GetAddress() end)
-    local arr, viab, vgcb
+    -- (a terrain says what it is drawn with, not its physical material: M.ground_mat)
+    pcall(function() land = StaticFindObject("/Script/Landscape.LandscapeHeightfieldCollisionComponent"):GetAddress() end)
+    local arr, viab, vgcb, vland
     if smc ~= 0 then
-        local ok, a, b, c = pcall(shim.ObjArraySetup, smc, gs, bhr, gcb)
-        if ok then arr, viab, vgcb = a, b, c end
+        local ok, a, b, c, d = pcall(shim.ObjArraySetup, smc, gs, bhr, gcb, land)
+        if ok then arr, viab, vgcb, vland = a, b, c, d end
     end
     M.occ_objs = (arr or viab) and true or false
     M.bounds_ok = vgcb == true   -- (the walls' drawn heights: TraceHit's bounds)
-    log(string.format("OCCL objects: array %s, BreakHitResult %s, GetComponentBounds %s",
-        arr and string.format("0x%X", arr) or "not found", tostring(viab), tostring(vgcb)))
+    log(string.format("OCCL objects: array %s, BreakHitResult %s, GetComponentBounds %s, terrain %s",
+        arr and string.format("0x%X", arr) or "not found", tostring(viab), tostring(vgcb), tostring(vland)))
     return M.occ_objs
 end
 M.hit_dbg_n = 0
@@ -9815,6 +9859,240 @@ M.trace_hit = function(sx, sy, sz, ex, ey, ez, bounds)
             r[11] and M.fname_str(r[11], r[12]) or "-"))
     end
     return table.unpack(r, 1, r.n)
+end
+-- PAST THIN THINGS (2026-12-22). A fence, a rope, a hedge, a tree, a banner stops a ray, but
+-- hardly a sound: under the open sky the ring took them for the walls around you. In a snow
+-- field a quarter of its rays ended at a waist-high fence, in towns up to half at the level
+-- editor's invisible boxes along terrace edges, which nobody sees -- and what stands behind
+-- them, a house, a cliff or nothing, didn't count. Such a ray now goes on behind it, THIN_STEP
+-- further (still inside it: twice that, up to THIN_LEAP), THIN_MAX times at most (then it is
+-- a thicket, with nothing hard in sight).
+-- Indoors they stay: a house's invisible boxes stand where its walls are.
+-- And no trace meets a house: M.house_wall adds them.
+-- trace as M.trace_hit -> its values as a table, the distance from the start, and the first
+-- thin thing you can see on the way { d, mat, nx, ny } or nil
+M.THIN = { light = true, cloth = true }
+M.THIN_MAX, M.THIN_STEP, M.THIN_LEAP = 8, 40, 160
+M.trace_past = function(trace, sx, sy, sz, ex, ey, ez, bounds)
+    local r, thin = M.trace_thin(trace, sx, sy, sz, ex, ey, ez, bounds)
+    local h = M.house_wall(r, sx, sy, sz, ex, ey, ez)
+    if h then
+        if thin and thin.d > h[3] then thin = nil end
+        return h, thin
+    end
+    return r, thin
+end
+M.trace_thin = function(trace, sx, sy, sz, ex, ey, ez, bounds)
+    local len = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2 + (ez - sz) ^ 2)
+    local gone, thin, step = 0, nil, M.THIN_STEP
+    for n = 0, M.THIN_MAX do
+        local f = gone / math.max(len, 1)
+        local r = table.pack(trace(sx + (ex - sx) * f, sy + (ey - sy) * f, sz + (ez - sz) * f, ex, ey, ez, bounds))
+        local d = r[3]
+        if not (r[1] and r[2] and type(d) == "number") then return r, thin end
+        if n == 0 and d <= M.ECHO_INSIDE then return r, nil end   -- (it starts inside something: the caller's case)
+        r[3] = gone + d
+        local mat = M.occ_material(r[4], r[5], r[6], r[7], r[11], r[12], r[10])
+        if not M.THIN[mat] then return r, thin end
+        if not thin and not M.fence_box(r[4], r[5], r[6], r[7]) then
+            thin = { d = r[3], mat = mat, nx = r[8], ny = r[9] }
+        end
+        step = d <= M.ECHO_INSIDE and math.min(2 * step, M.THIN_LEAP) or M.THIN_STEP
+        gone = r[3] + step
+        if gone >= len then break end
+    end
+    return { true, false, len, n = 3 }, thin
+end
+-- THE HOUSES (2026-12-22). No ray of the radar ever met a house in a town: the buildings of
+-- nearly all town levels are drawn without any collision of their own. What stops you are
+-- blocking volumes along their walls, which only the player's profile sees, together with the
+-- water, the map's edges and all else that is closed off. So the towns' reverb came from the
+-- invisible boxes above (60 to 84 % of the ring's rays ended at one), and an alley between
+-- two houses was none. But each building's mesh knows its place and size: a box, whose faces
+-- lie 15 to 35 before those volumes. The level's are read once (M.houses_read), a ray that
+-- crosses one before anything else hits its wall there (M.house_wall).
+-- the names of the buildings' meshes (houses, in older levels "Co_BPI_BD_..."; churches,
+-- palaces, a hall in the snow), not of what is put on them ("MbdMD_River_add_Window_room") nor of a
+-- church's room inside; and how big they are at least (along the longer side, the shorter, up)
+M.HOUSE_NAMES = { "^mbdmd_", "^co_bpi_bd_", "^objmd_church", "^objmd_hall", "^obpmd_palace_a_", "^objmd_desert_palace$" }
+M.HOUSE_WIDE, M.HOUSE_DEEP, M.HOUSE_HIGH = 300, 150, 250
+M.house_name = function(name)
+    local l = name:lower()
+    if l:find("_add_", 1, true) or l:find("church_a_room", 1, true) then return false end
+    for _, w in ipairs(M.HOUSE_NAMES) do if l:find(w) then return true end end
+    return false
+end
+-- three floats at an address, or nil
+M.peek_vec = function(at)
+    local x, y, z = shim.Peek(at, "f32"), shim.Peek(at + 4, "f32"), shim.Peek(at + 8, "f32")
+    if x and y and z and math.abs(x) < 1e6 and math.abs(y) < 1e6 and math.abs(z) < 1e6 then return x, y, z end
+end
+-- a component's place by its address, through what it is attached to: x, y, z, yaw (degrees),
+-- the scales; or nil. Offsets from the object dump (UE 4.18): RelativeLocation +0x15C,
+-- RelativeRotation +0x168 (pitch, yaw, roll: no component here is tilted), RelativeScale3D
+-- +0x174, AttachParent +0x100.
+M.comp_world = function(a)
+    local x, y, z, yaw, wx, wy, wz = 0, 0, 0, 0, 1, 1, 1
+    for _ = 1, 8 do
+        local lx, ly, lz = M.peek_vec(a + 0x15C)
+        local _, ry = M.peek_vec(a + 0x168)
+        local cx, cy, cz = M.peek_vec(a + 0x174)
+        if not (lx and ry and cx) then return nil end
+        local c, s = math.cos(math.rad(ry)), math.sin(math.rad(ry))
+        x, y, z = x * cx, y * cy, z * cz
+        x, y, z = lx + x * c - y * s, ly + x * s + y * c, lz + z
+        yaw, wx, wy, wz = yaw + ry, wx * cx, wy * cy, wz * cz
+        local par = shim.Peek(a + 0x100, "ptr")
+        if not par or par < 0x10000 then return x, y, z, yaw, wx, wy, wz end
+        a = par
+    end
+end
+-- the name of the level a component belongs to (component -> actor -> level -> world: an
+-- object's outer +0x20, its name +0x18). A battle's map ("B_...") can be there as well.
+M.comp_level = function(a)
+    for _ = 1, 3 do
+        a = a and a >= 0x10000 and shim.Peek(a + 0x20, "ptr")
+        if not a then return "?" end
+    end
+    local c, n = shim.PeekFName(a + 0x18)
+    return c and M.fname_str(c, n) or "?"
+end
+-- a mesh's bounds by its address (ExtendedBounds +0x100): the middle x, y, z, half the size
+M.mesh_box = function(mesh)
+    local x, y, z = M.peek_vec(mesh + 0x100)
+    local hx, hy, hz = M.peek_vec(mesh + 0x10C)
+    if x and hx then return x, y, z, hx, hy, hz end
+end
+-- the building a component draws, or nil: { x, y (the box's middle), z0, z1, ux, uy (its own
+-- x axis), hx, hy (half its size along and across it), mc, mn (the mesh's FName) }.
+-- meshes: what is known of the meshes by address (false: no building). Not one that is
+-- hidden (the component's bVisible +0x1BC bit 0x10, bHiddenInGame 0x20, its actor's bHidden
+-- +0x84 bit 1), nor a battle map's.
+M.house_of = function(a, meshes)
+    local P = shim.Peek
+    local mesh = P(a + 0x6C8, "ptr")
+    if not mesh or mesh < 0x10000 then return nil end
+    local m = meshes[mesh]
+    if m == nil then
+        m = false
+        local c, n = shim.PeekFName(mesh + 0x18)
+        if c and M.house_name(M.fname_str(c, n)) then
+            local x, y, z, hx, hy, hz = M.mesh_box(mesh)
+            if x then m = { c = c, n = n, x = x, y = y, z = z, hx = hx, hy = hy, hz = hz } end
+        end
+        meshes[mesh] = m
+    end
+    if not m then return nil end
+    local seen, owner = P(a + 0x1BC, "u8"), P(a + 0x20, "ptr")
+    if not seen or seen & 0x10 == 0 or seen & 0x20 ~= 0 then return nil end
+    if owner and (P(owner + 0x84, "u8") or 0) & 1 ~= 0 then return nil end
+    local x, y, z, yaw, sx, sy, sz = M.comp_world(a)
+    if not x or M.comp_level(a):find("^B_") then return nil end
+    local c, s = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    local ox, oy = m.x * sx, m.y * sy
+    local h = { x = x + ox * c - oy * s, y = y + ox * s + oy * c, z0 = z + m.z * sz - math.abs(m.hz * sz),
+        z1 = z + m.z * sz + math.abs(m.hz * sz), ux = c, uy = s, hx = math.abs(m.hx * sx), hy = math.abs(m.hy * sy),
+        mc = m.c, mn = m.n }
+    if 2 * math.max(h.hx, h.hy) < M.HOUSE_WIDE or 2 * math.min(h.hx, h.hy) < M.HOUSE_DEEP or h.z1 - h.z0 < M.HOUSE_HIGH then
+        return nil
+    end
+    return h
+end
+-- the level's buildings. Kept with the other lists (M.fa_cache: dropped when the map may have
+-- changed), by themselves: a level has a thousand meshes and more, no handle of them is
+-- kept. A level that is still loading may show none yet: looked at three times.
+M.houses_read = function()
+    if not (shim and shim.Peek and shim.PeekFName and FindAllOf) then return {} end
+    local key, now = M.level_id() or M.area_said, os.clock()
+    local c = M.fa_cache.houses
+    if c and c.key == key and (#c.list > 0 or c.tries >= 3 or now - c.t < 20) then return c.list end
+    local list, meshes, n = {}, {}, 0
+    local ok, err = pcall(function()
+        for _, o in pairs(FindAllOf("StaticMeshComponent") or {}) do
+            n = n + 1
+            list[#list + 1] = M.house_of(o:GetAddress(), meshes)
+        end
+    end)
+    M.fa_cache.houses = { key = key, t = now, hs = {}, list = list, tries = (c and c.key == key and c.tries or 0) + 1 }
+    log(string.format("HOUSES %d of %d meshes in %.1f ms (level %s)%s", #list, n, (os.clock() - now) * 1000, tostring(key),
+        ok and "" or ": " .. tostring(err)))
+    return list
+end
+-- those a ray of the ring from (x, y) can reach, for all rays until you have moved on:
+-- M.houses.near
+M.houses = { near = {} }
+M.houses_step = function(x, y)
+    local H = M.houses
+    local list = M.houses_read()
+    if H.src == list and (x - H.x) ^ 2 + (y - H.y) ^ 2 < 300 * 300 then return end
+    local near = {}
+    for _, h in ipairs(list) do
+        local r = M.ECHO_RANGE + 300 + h.hx + h.hy
+        if (h.x - x) ^ 2 + (h.y - y) ^ 2 < r * r then near[#near + 1] = h end
+    end
+    H.src, H.x, H.y, H.near = list, x, y, near
+end
+-- where a ray from (x, y) along (dx, dy) goes into a building's box and comes out of it (its
+-- distances; the first negative: it starts inside) and the normal of the face it goes in by;
+-- nil: past it. The box less HOUSE_OVER all round: the roofs hang over, the drawn walls stand
+-- 30 to 50 behind the box's faces (the middle of 950 rays against the models' triangles,
+-- in 8 towns).
+M.HOUSE_OVER = 30
+M.house_cross = function(h, x, y, dx, dy)
+    local rx, ry = x - h.x, y - h.y
+    local pu, pv = rx * h.ux + ry * h.uy, ry * h.ux - rx * h.uy   -- (along the box's own axes)
+    local du, dv = dx * h.ux + dy * h.uy, dy * h.ux - dx * h.uy
+    local t0, t1, nu, nv = -1e9, 1e9, 0, 0
+    for k = 1, 2 do
+        local p, d, half = k == 1 and pu or pv, k == 1 and du or dv, (k == 1 and h.hx or h.hy) - M.HOUSE_OVER
+        if math.abs(d) < 1e-6 then
+            if math.abs(p) > half then return nil end
+        else
+            local a, b = (-half - p) / d, (half - p) / d
+            if a > b then a, b = b, a end
+            if a > t0 then t0, nu, nv = a, k == 1 and (d > 0 and -1 or 1) or 0, k == 2 and (d > 0 and -1 or 1) or 0 end
+            if b < t1 then t1 = b end
+        end
+    end
+    if t0 > t1 or t1 <= 0 then return nil end
+    return t0, t1, nu * h.ux - nv * h.uy, nu * h.uy + nv * h.ux
+end
+-- the wall of a house before what a ray hit (r: its values as M.trace_hit's, a table), as
+-- such values, or nil: none. Not where the ray only grazes a corner (HOUSE_GRAZE), nor where
+-- what it hit is the wall itself (up to HOUSE_WALL inside the box: a door, the foundation).
+-- A ray that starts inside a box -- you under its eaves, on its steps, in its gateway --
+-- meets the house where the volume along its wall stops you (M.trace_body), if one does.
+-- HOUSE_EAVES: the walls end below the roof's ridge, which is the box's top: at 0.6 of its
+-- height under the eaves, at 0.9 in a gable (347 models measured), what is above throws the
+-- sound to the sky.
+M.HOUSE_GRAZE, M.HOUSE_WALL, M.HOUSE_EAVES = 60, 150, 0.75
+M.house_wall = function(r, sx, sy, sz, ex, ey, ez)
+    local near = M.houses.near
+    if #near == 0 then return nil end
+    local lx, ly = ex - sx, ey - sy
+    local flat = math.sqrt(lx * lx + ly * ly)
+    if flat < 1 or math.abs(ez - sz) > flat then return nil end   -- (a ray down)
+    local far = r[1] and r[2] and type(r[3]) == "number" and r[3] or flat
+    local best, bh, bx, by
+    local function top(h) return h.z0 + M.HOUSE_EAVES * (h.z1 - h.z0) end
+    for _, h in ipairs(near) do
+        if sz > h.z0 and sz < top(h) then
+            local t0, t1, nx, ny = M.house_cross(h, sx, sy, lx / flat, ly / flat)
+            if t0 and t0 > 0 then
+                if t0 < (best or far - M.HOUSE_WALL) and math.min(t1, flat) - t0 >= M.HOUSE_GRAZE then
+                    best, bh, bx, by = t0, h, nx, ny
+                end
+            elseif t0 and t1 > M.HOUSE_GRAZE then
+                local to = math.min(t1, best or far)
+                local ok, hit, d = M.trace_body(sx, sy, sz, sx + lx / flat * to, sy + ly / flat * to, sz)
+                if ok and hit and type(d) == "number" and d > M.ECHO_INSIDE and d < (best or far) then
+                    best, bh, bx, by = d, h, nil, nil
+                end
+            end
+        end
+    end
+    if not best then return nil end
+    return { true, true, best, bh.mc, bh.mn, nil, nil, bx, by, 0, nil, nil, bh.z0, top(bh), bh.hx, bh.hy, n = 16 }
 end
 -- one ray: ok, hit, distance [, mesh cmp, num, actor cmp, num ...] (with info: TraceHit)
 M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
@@ -9833,7 +10111,7 @@ M.occ_trace = function(px, py, pz, o)
     local ex, ey = o.x - ux * M.OCC_SHORT, o.y - uy * M.OCC_SHORT
     local oz = o.z or pz
     local hz = math.max(pz, oz) + M.OCC_HIGH
-    local okh, hith, dh, mc, mn, ac, an = M.occ_ray(sx, sy, hz, ex, ey, hz, true)
+    local okh, hith, dh, mc, mn, ac, an, _, _, nz, pc, pn = M.occ_ray(sx, sy, hz, ex, ey, hz, true)
     if not (okh and hith) then return 0 end
     local okl, hitl, dl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
     if not (okl and hitl) then return 0 end
@@ -9843,7 +10121,7 @@ M.occ_trace = function(px, py, pz, o)
         local dlh = dl * span / math.sqrt(span * span + rise * rise)   -- (the low hit, along the ground)
         if math.abs(dlh - dh) > M.OCC_SAME then return 0 end           -- (two things, no wall)
     end
-    local mat = M.occ_material(mc, mn, ac, an)
+    local mat = M.occ_material(mc, mn, ac, an, pc, pn, nz)
     local walls = 1
     local okb, hitb, db = M.occ_ray(ex, ey, hz, sx, sy, hz, false)
     if okb and hitb then
@@ -10055,15 +10333,22 @@ M.ECHO_LEVEL = 0.3
 -- Not in a house: its walls in the level end below the high ring (in game 2026-11-29 a house
 -- in Heiligenbrueck measured 130 m2 with it, 28 without -- the street's walls behind).
 M.ECHO_HIGH, M.ECHO_HIGH_PER, M.ECHO_PAST = 250, 4, 150
+M.ECHO_LOW_TOP = 240   -- (the top over your floor of a hill the high ring passes over: between your ears and it)
 M.ECHO_MAT = {   -- reflection, lowpass (Hz)
     stone = { r = 0.9,  fc = 12000 },
     wall  = { r = 0.8,  fc = 9000 },
+    house = { r = 0.8,  fc = 9000 },
     wood  = { r = 0.65, fc = 6000 },
     light = { r = 0.3,  fc = 3000 },
     glass = { r = 0.85, fc = 14000 },   -- (a window: bright)
     cloth = { r = 0.2,  fc = 2500 },    -- (a curtain, a banner: hardly, dull)
     metal = { r = 0.9,  fc = 14000 },
     books = { r = 0.35, fc = 3500 },    -- (a full shelf scatters and swallows)
+    -- (2026-12-22) hills and heaps of loose ground: snow swallows nearly all of it
+    snow  = { r = 0.2,  fc = 1500 },
+    sand  = { r = 0.4,  fc = 4000 },
+    grass = { r = 0.35, fc = 3500 },
+    soil  = { r = 0.45, fc = 4000 },
 }
 -- the echoes' strength, a factor on ECHO_LEVEL: strong (user 2026-11-30; of the T key's
 -- levels -- off 0, quiet 0.5, normal 1.0, strong 1.8 -- this one stayed, the key went)
@@ -10079,18 +10364,52 @@ M.echo_tap = function(d, cosi, mat, strength)
     local fc = m.fc * (1 - math.min(0.6, d / 5000))   -- (the air dulls far echoes)
     return delay, gain, fc
 end
-M.MAT_LETTER = { stone = "s", wall = "x", wood = "w", light = "l", glass = "g", cloth = "c", metal = "m", books = "b" }   -- (the ECHO log)
+-- how much of the reverb comes from a wall d off: the near ones more, and by what it gives back
+-- (a snow hill hardly rings: 2026-12-22)
+M.wall_close = function(d, mat)
+    local a = M.ROOM_ALPHA[mat] or M.ROOM_ALPHA.wall
+    return (1 - a[2]) / (1 + d / M.ENV_WALLS.dist)
+end
+M.MAT_LETTER = { stone = "s", wall = "x", house = "H", wood = "w", light = "l", glass = "g", cloth = "c", metal = "m", books = "b",
+    snow = "N", sand = "D", grass = "G", soil = "E" }   -- (the ECHO log; a tree: T)
 -- THE FLOOR under you: the game's footstep material of what a ray straight down hits
 -- (PhysicalMaterial FootStep_*, set on the levels' ground meshes), and how far down.
 M.FLOOR_MATS = { FootStep_Stone = "stone", FootStep_Stone_Soft = "stone", FootStep_Rock = "rock",
     FootStep_Rock2 = "rock", FootStep_Wood = "wood", FootStep_Carpet = "carpet", FootStep_Grass = "grass",
     FootStep_Soil = "soil", FootStep_Sand = "sand", FootStep_Snow = "snow" }
+-- WHAT GROUND a hit is made of (2026-12-22), by the name the shim's TraceHit gives: a mesh's
+-- physical material, the footstep one, or -- the terrains, the hills and meadows of the
+-- landscape, carry none -- what the terrain is drawn with ("MlsMI_Snow_Grd_Snow_01",
+-- "MmeMI_Forest_Grd_Rock_D_Forest": what follows "_Grd_" or "_Terrain_"). The physical
+-- materials of the game are the footsteps' and the default one, so any other name is a
+-- terrain's. -> the ground (or nil), a terrain?
+M.GROUND_WORDS = { "snow", "sand", "grass", "rock", "stone", "soil" }
+M.ground_of = function(name)
+    if M.FLOOR_MATS[name] then return M.FLOOR_MATS[name], false end
+    local l = name:lower()
+    local rest = l:match("_grd_(.*)$") or l:match("_terrain_(.*)$")
+    for _, w in ipairs(M.GROUND_WORDS) do
+        if rest and rest:find(w, 1, true) then return w, true end
+    end
+    return nil, false
+end
+M.ground_names = {}   -- (the same by FName, cached)
+M.ground_mat = function(pc, pn)
+    if not pc then return nil, false end
+    local key = tostring(pc) .. ":" .. tostring(pn)
+    local g = M.ground_names[key]
+    if not g then
+        g = { M.ground_of(M.fname_str(pc, pn) or "") }
+        M.ground_names[key] = g
+    end
+    return g[1], g[2]
+end
 M.floor_step = function(px, py, pz)
     local E = M.echo
     local ok, hit, dist, _, _, _, _, _, _, _, pc, pn = M.trace_hit(px, py, pz, px, py, pz - 600)
     if not (ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE) then return end
     local name = pc and M.fname_str(pc, pn) or nil
-    local mat = name and M.FLOOR_MATS[name] or nil
+    local mat = M.ground_mat(pc, pn)
     E.floor_d = dist
     if mat then M.floor_mix_add(E, mat) end
     if mat ~= E.floor or (name ~= E.floor_name) then
@@ -10129,7 +10448,10 @@ M.wall_top = function(mc, mn, top, hx, hy, floor_z)
     local okn = M.top_names[key]
     if okn == nil then
         local l = (M.fname_str(mc, mn) or ""):lower()
-        okn = not (l:find("ksmapeditor", 1, true) or l:find("ground", 1, true) or l:find("cliff", 1, true)) and true or false
+        -- (a "groundcover" is one heap of snow or leaves, not the ground)
+        -- (and a "MbdMD_Co_T_Cliff_..." a house of the Cliftlands)
+        okn = l:find("^mbdmd_") ~= nil or not (l:find("ksmapeditor", 1, true) or l:find("cliff", 1, true)
+            or (l:find("ground", 1, true) and not l:find("groundcover", 1, true)))
         M.top_names[key] = okn
     end
     if not okn then return false end
@@ -10156,8 +10478,7 @@ M.floor_sample = function(E, px, py, pz)
     local ok, hit, dist, _, _, _, _, _, _, _, pc, pn = M.trace_hit(x, y, pz + 60, x, y, pz - 600)
     if not (ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE) then return end
     if math.abs((pz + 60 - dist) - (pz - (E.floor_d or 82))) > 160 then return end   -- (a terrace, a pit)
-    local name = pc and M.fname_str(pc, pn) or nil
-    local mat = name and M.FLOOR_MATS[name] or nil
+    local mat = M.ground_mat(pc, pn)
     if mat then M.floor_mix_add(E, mat) end
 end
 -- the floor's absorption by band from the mix, its weight (nil: fewer than 3 samples)
@@ -10195,17 +10516,19 @@ end
 -- its height over floor_z (or false). Enclosed (house, cave, hall) the invisible walls count
 -- as well, and the house's room box.
 M.echo_high_ray = function(sx, sy, ex, ey, z, enclosed, bx, floor_z)
-    local ok, hit, dist, mc, mn, ac, an, top, hx, hy
+    local ok, hit, dist, mc, mn, ac, an, nz, pc, pn, top, hx, hy
     if shim.TraceHit then
-        local r = table.pack(M.trace_hit(sx, sy, z, ex, ey, z, floor_z ~= nil))
+        local r
+        if enclosed then r = table.pack(M.trace_hit(sx, sy, z, ex, ey, z, floor_z ~= nil))
+        else r = M.trace_past(M.trace_hit, sx, sy, z, ex, ey, z, floor_z ~= nil) end
         ok, hit, dist, mc, mn, ac, an = r[1], r[2], r[3], r[4], r[5], r[6], r[7]
-        top, hx, hy = r[14], r[15], r[16]
+        nz, pc, pn, top, hx, hy = r[10], r[11], r[12], r[14], r[15], r[16]
     else
         ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
     end
     local d, mat, t
     if ok and hit and type(dist) == "number" and dist > M.ECHO_INSIDE then
-        d, mat = dist + M.ECHO_START, M.occ_material(mc, mn, ac, an)
+        d, mat = dist + M.ECHO_START, M.occ_material(mc, mn, ac, an, pc, pn, nz)
         t = M.wall_top(mc, mn, top, hx, hy, floor_z)
     end
     if enclosed then
@@ -10216,6 +10539,154 @@ M.echo_high_ray = function(sx, sy, ex, ey, z, enclosed, bx, floor_z)
     end
     if bx and (not d or d > bx) then d, mat, t = bx, "wall", false end
     return d or false, mat, t or false
+end
+-- THE TREES (2026-12-22, user: "and what about trees in forests?"). The big trees of the
+-- forest fields have no collision at all: no ray ever met one, and a wood rang like an open
+-- meadow. The level's foliage knows where each stands -- its FoliageInstancedStaticMesh-
+-- Components keep every tree's place and size (PerInstanceSMData, 71 levels have 15 or more)
+-- --, read once per level:
+-- - THE WOOD they make rings. Trunks and crowns throw every sound about, again and again: a
+--   real wood keeps 1.3 to 1.7 s of it in the mids (T30: Koli's pines, also under 60 cm of
+--   snow; Forum Acusticum 2025, a 20 x 20 m plot; Sakai 1998, 40 m off), quiet and from all
+--   round, louder against the direct sound the farther that comes from. How loud: a sound
+--   goes l = 1 / (trees per m2 x their width) before it meets a tree; in a layer of trees
+--   some WOOD_LAYER high the scattered sound is as loud as the direct one at
+--   sqrt(WOOD_LAYER x l), the wood's critical distance (M.room_outdoor adds it to the
+--   walls'). The trees round you count by e^(-r / WOOD_R); WOOD_FEW: one or two make none.
+--   Never nearer than WOOD_NEAR: the game's trees stand as close as real ones, but their
+--   crowns are 7 m wide, and in a real wood over 80 % of a sound is there within its first
+--   50 ms (D50, Forum Acusticum 2025), which 10 m off means a critical distance of 14 m.
+-- - EACH NEAR ONE ANSWERS (M.tree_tap): a trunk is a narrow round thing, its echo weaker the
+--   farther off, sqrt(radius / (radius + d)) of a flat wall's.
+-- The kinds, by the mesh's name: "bare" (ObjMD_Tree_Forest_*, _Tree_D: tall trunks, the
+-- crown high up), "laden" (the same with snow on their crowns: ObjMD_Tree_Forest_A_Snow_*),
+-- "snowy" (ObjMD_Tree_Snow_*: cones of snow down to the ground, which swallow more than they
+-- throw back), "leafy" (all others). share: how much of its drawn width throws sound back;
+-- rt: the wood's decay by band (s); r, rad, fc: a single one's echo.
+M.TREE_KINDS = {
+    bare  = { share = 1.0, rt = { 0.7, 1.5, 0.85 }, r = 0.9, rad = 30,  fc = 8000 },
+    laden = { share = 0.7, rt = { 0.6, 1.3, 0.6 },  r = 0.9, rad = 30,  fc = 8000 },
+    leafy = { share = 0.8, rt = { 0.6, 1.2, 0.65 }, r = 0.6, rad = 30,  fc = 5000 },
+    snowy = { share = 0.5, rt = { 0.5, 0.9, 0.4 },  r = 0.2, rad = 150, fc = 1500 },
+}
+M.TREE_MIN_H, M.TREE_NEAR, M.TREE_MAX = 200, 2000, 20000
+M.WOOD_R, M.WOOD_FEW, M.WOOD_LAYER, M.WOOD_NEAR, M.WOOD_SIZE = 1500, 0.004, 10, 14, 1.8
+-- a foliage mesh's name -> the kind of tree, or nil: none
+M.tree_kind = function(name)
+    local l = name:lower()
+    if not l:find("_tree_", 1, true) then return nil end
+    if l:find("_tree_snow", 1, true) then return "snowy" end
+    if l:find("_tree_forest", 1, true) or l:find("_tree_d$") or l:find("_tree_d_", 1, true) then
+        return l:find("_snow", 1, true) and "laden" or "bare"
+    end
+    return "leafy"
+end
+-- the trees of one foliage component, by its address, into list: { x, y, z (the foot), top,
+-- w (the drawn width), kind }. Offsets from the object dump (UE 4.18): StaticMesh +0x6C8,
+-- PerInstanceSMData +0x720 (80 bytes each: a matrix, its rows the axes x the size, the place
+-- in the last). -> how many, the mesh's name, the level's
+M.foliage_trees = function(a, list)
+    local P = shim.Peek
+    local mesh = P(a + 0x6C8, "ptr")
+    if not mesh or mesh < 0x10000 then return 0 end
+    local c, n = shim.PeekFName(mesh + 0x18)
+    local name = c and M.fname_str(c, n) or ""
+    local kind = M.tree_kind(name)
+    if not kind then return 0 end
+    local where = M.comp_level(a)
+    local ox, oy, oz, yaw, sx, sy, sz = M.comp_world(a)
+    local _, _, mid, hx, hy, hz = M.mesh_box(mesh)
+    local data, num = P(a + 0x720, "ptr"), P(a + 0x728, "i32")
+    if where:find("^B_") or not (ox and mid and data and num and data >= 0x10000 and num > 0 and num < M.TREE_MAX) then
+        return 0, name, where
+    end
+    local cs, sn, vec = math.cos(math.rad(yaw)), math.sin(math.rad(yaw)), M.peek_vec
+    local got = 0
+    for i = 0, num - 1 do
+        local m = data + i * 0x50
+        local x, y, z = vec(m + 0x30)
+        local ax, ay, az = vec(m)            -- (the matrix's rows: the x axis, the z axis)
+        local cx, cy, cz = vec(m + 0x20)
+        if x and ax and cx then
+            local wide = math.sqrt(ax * ax + ay * ay + az * az) * math.abs(sx)
+            local high = math.sqrt(cx * cx + cy * cy + cz * cz) * math.abs(sz)
+            local w, h = 2 * math.max(hx, hy) * wide, (mid + hz) * high
+            if h >= M.TREE_MIN_H and h < 1e4 and w > 0 and w < 1e4 then
+                got = got + 1
+                x, y, z = x * sx, y * sy, oz + z * sz
+                list[#list + 1] = { x = ox + x * cs - y * sn, y = oy + x * sn + y * cs, z = z, top = z + h, w = w, kind = kind }
+            end
+        end
+    end
+    return got, name, where
+end
+M.trees = { src = nil, list = {} }
+-- the level's trees, read anew when its foliage was searched again (M.find_all)
+M.trees_read = function()
+    local T = M.trees
+    if not (shim and shim.Peek and shim.PeekFName) then return T.list end
+    local all = M.find_all("FoliageInstancedStaticMeshComponent", #T.list > 0 and 600 or 30)
+    if all == T.src then return T.list end
+    local t0, list, by, at = os.clock(), {}, {}, {}
+    for _, o in ipairs(all) do
+        local a
+        pcall(function() a = o:GetAddress() end)
+        local ok, n, name, where = pcall(M.foliage_trees, a or 0, list)
+        if ok and n > 0 then by[name], at[where] = (by[name] or 0) + n, true end
+        if #list > M.TREE_MAX then break end
+    end
+    T.src, T.list = all, list
+    local names, places = {}, {}
+    for k, n in pairs(by) do names[#names + 1] = k .. " " .. n end
+    for k in pairs(at) do places[#places + 1] = k end
+    table.sort(names)
+    log(string.format("TREES %d of %d foliage components in %.1f ms: %s (%s)", #list, #all, (os.clock() - t0) * 1000,
+        #names > 0 and table.concat(names, ", ") or "none", table.concat(places, " ")))
+    return list
+end
+-- THE WOOD at (x, y), your ears at z, from the level's trees: { rc (its critical distance,
+-- m), l (the free way, m), rt (by band), pre (ms), size, n (trees within TREE_NEAR) } or nil;
+-- and the trees within TREE_NEAR. Only what stands at the height of your ears.
+M.wood_at = function(list, x, y, z)
+    local sum, rt, near, nd = 0, { 0, 0, 0 }, {}, nil
+    local far = 4 * M.WOOD_R
+    for _, t in ipairs(list) do
+        local dx, dy = t.x - x, t.y - y
+        if math.abs(dx) < far and math.abs(dy) < far and z > t.z - 100 and z < t.top + 100 then
+            local d = math.sqrt(dx * dx + dy * dy)
+            local k = M.TREE_KINDS[t.kind]
+            local b = k.share * t.w * math.exp(-d / M.WOOD_R)
+            sum = sum + b
+            for j = 1, 3 do rt[j] = rt[j] + b * k.rt[j] end
+            if d < M.TREE_NEAR then
+                near[#near + 1] = t
+                if not nd or d < nd then nd = d end
+            end
+        end
+    end
+    if sum <= 0 then return nil, near end
+    local b = 100 * sum / (2 * math.pi * M.WOOD_R * M.WOOD_R) - M.WOOD_FEW   -- (blocked per m)
+    if b <= 0 then return nil, near end
+    for j = 1, 3 do rt[j] = rt[j] / sum end
+    return { rc = math.max(M.WOOD_NEAR, math.sqrt(M.WOOD_LAYER / b)), l = 1 / b, rt = rt, n = #near, size = M.WOOD_SIZE,
+             pre = M.room_clamp(2 * (nd or M.TREE_NEAR) / 34.3, 5, 60) }, near
+end
+-- one tree, d off: delay (ms), gain, lowpass (Hz), as M.echo_tap
+M.tree_tap = function(d, kind, strength)
+    local k = M.TREE_KINDS[kind] or M.TREE_KINDS.leafy
+    local r = k.r * math.sqrt(k.rad / (k.rad + d))
+    return 2 * d / 34.3, M.ECHO_LEVEL * r * 150 / (150 + 2 * d) * (strength or 1), k.fc * (1 - math.min(0.6, d / 5000))
+end
+-- the nearest of the trees `near` in each of the ring's n directions -> { [i] = { d, kind } }
+M.trees_by = function(near, x, y, n)
+    local by = {}
+    for _, t in ipairs(near) do
+        local dx, dy = t.x - x, t.y - y
+        local d = math.max(20, math.sqrt(dx * dx + dy * dy) - 30)   -- (to its bark)
+        local i = math.floor(math.atan(dy, dx) / (2 * math.pi / n) + 0.5) % n + 1
+        if not by[i] or d < by[i].d then by[i] = { d = d, kind = t.kind } end
+    end
+    return by
 end
 -- the ring: n directions in the world's plane, the first straight up the screen (+X),
 -- then clockwise toward the right (+Y)
@@ -10246,7 +10717,7 @@ M.echo_step = function(now, p, px, py, pz)
     local z = pz + M.ECHO_HEAD
     local ctx = M.room_ctx(M.env.lv, M.env.inhouse)
     local enclosed = ctx ~= "out"
-    local csum, parts = 0, {}
+    local csum, parts, answers = 0, {}, {}
     local side = { 0, 0, 0, 0 }   -- closeness ahead, right, behind, left (and their weights)
     local sidew = { 0, 0, 0, 0 }
     -- (how far each way is free, from here: M.portal_find looks for openings on these; the
@@ -10260,6 +10731,23 @@ M.echo_step = function(now, p, px, py, pz)
     local hkey = ctx .. ":" .. tostring(M.env.lv and M.env.lv.id)
     if E.high_key ~= hkey then
         E.high_key, E.high, E.highmat, E.toplo, E.tophi, E.floormix = hkey, {}, {}, {}, {}, {}
+        E.near = nil
+    end
+    -- the trees round you, under the open sky: the wood they make every fifth ring, the
+    -- nearest one each way every ring
+    local treeby = {}
+    if enclosed then
+        E.wood, E.near, M.houses.near, M.houses.src = nil, nil, {}, nil
+    else
+        local okh, errh = pcall(M.houses_step, px, py)
+        if not okh and not M.house_err then M.house_err = true; log("HOUSES failed: " .. tostring(errh)) end
+        if E.nring % 5 == 1 or not E.near then
+            E.wood, E.near = nil, {}
+            local okt, w, near = pcall(function() return M.wood_at(M.trees_read(), px, py, z) end)
+            if okt then E.wood, E.near = w, near
+            elseif not M.tree_err then M.tree_err = true; log("TREES failed: " .. tostring(w)) end
+        end
+        treeby = M.trees_by(E.near, px, py, #E.dirs)
     end
     local hfirst = (E.nring * M.ECHO_HIGH_PER) % #E.dirs
     local floor_z = pz - (E.floor_d or 82)   -- (your floor: the walls' heights count from it)
@@ -10268,10 +10756,12 @@ M.echo_step = function(now, p, px, py, pz)
         local sx, sy = px + dx * M.ECHO_START, py + dy * M.ECHO_START
         local ex, ey = px + dx * M.ECHO_RANGE, py + dy * M.ECHO_RANGE
         local rr = (i - 1 - hfirst) % #E.dirs < M.ECHO_HIGH_PER   -- (this ring's four: high ring, heights)
-        local ok, hit, dist, mc, mn, ac, an, nx, ny, btop, bhx, bhy
+        local ok, hit, dist, mc, mn, ac, an, nx, ny, nz, pc, pn, btop, bhx, bhy, thin
         if shim.TraceHit then
-            local r = table.pack(M.trace_hit(sx, sy, z, ex, ey, z, rr))
-            ok, hit, dist, mc, mn, ac, an, nx, ny = r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]
+            local r
+            if enclosed then r = table.pack(M.trace_hit(sx, sy, z, ex, ey, z, rr))
+            else r, thin = M.trace_past(M.trace_hit, sx, sy, z, ex, ey, z, rr) end   -- (past fences and plants)
+            ok, hit, dist, mc, mn, ac, an, nx, ny, nz, pc, pn = table.unpack(r, 1, 12)
             btop, bhx, bhy = r[14], r[15], r[16]
         else
             ok, hit, dist = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, M.OCC_CH)
@@ -10286,7 +10776,7 @@ M.echo_step = function(now, p, px, py, pz)
             -- (the ray is level: the dot with the 3D normal; a slope answers weaker, up)
             cosi = 0.7
             if type(nx) == "number" and type(ny) == "number" then cosi = math.min(1, math.abs(dx * nx + dy * ny)) end
-            mat = M.occ_material(mc, mn, ac, an)
+            mat = M.occ_material(mc, mn, ac, an, pc, pn, nz)
             -- (in a house the level editor's invisible collision boxes stand where its walls
             -- are -- outdoors they fence a cliff's edge, nothing that echoes: user 2026-11-30, a
             -- room in Klippenland whose right wall was such a box answered 30 %, dull)
@@ -10310,12 +10800,30 @@ M.echo_step = function(now, p, px, py, pz)
         if rr then E.toplo[i] = d and top or false end
         E.cosi = E.cosi or {}
         E.cosi[i] = d and cosi or 0
+        local at, said = nil, nil   -- (how far off what answers from this way is; for the log)
         if d then
             E.free[i], E.bound[i], E.hitmat[i] = d, d, mat
             delay, gain, fc = M.echo_tap(d, cosi, mat, s)
-            c = 1 / (1 + d / M.ENV_WALLS.dist)
+            c = M.wall_close(d, mat)
             csum = csum + c
-            parts[#parts + 1] = string.format("%d:%.0f%s", i - 1, d, M.MAT_LETTER[mat] or "?")
+            at, said = d, string.format("%.0f%s", d, M.MAT_LETTER[mat] or "?")
+        end
+        -- (what stands before it answers instead where it is louder: the fence or the hedge the
+        -- ray went past, the nearest tree this way)
+        local function before(off, letter, dl, g, f)
+            said = string.format("%.0f%s", off, letter) .. (said and "/" .. said or "")
+            if g > gain then delay, gain, fc, at = dl, g, f, off end
+        end
+        local tree = treeby[i]
+        if tree and not (d and d < tree.d) then before(tree.d, "T", M.tree_tap(tree.d, tree.kind, s)) end
+        if thin then
+            local off, cs = thin.d + M.ECHO_START, 0.7
+            if type(thin.nx) == "number" and type(thin.ny) == "number" then cs = math.min(1, math.abs(dx * thin.nx + dy * thin.ny)) end
+            before(off, M.MAT_LETTER[thin.mat] or "?", M.echo_tap(off, cs, thin.mat, s))
+        end
+        if at then
+            answers[#answers + 1] = at
+            parts[#parts + 1] = string.format("%d:%s", i - 1, said)
         end
         side[1], sidew[1] = side[1] + c * math.max(0, dx), sidew[1] + math.max(0, dx)
         side[2], sidew[2] = side[2] + c * math.max(0, dy), sidew[2] + math.max(0, dy)
@@ -10336,6 +10844,9 @@ M.echo_step = function(now, p, px, py, pz)
             E.shape[i], E.shapemat[i], E.shapetop[i] = h, E.highmat[i], E.tophi[i] or false
         else
             E.shape[i], E.shapemat[i], E.shapetop[i] = d, E.hitmat[i], E.toplo[i] or false
+            -- (a hill, a ledge whose drawn height isn't known: with nothing at all this way at
+            -- the high ring's height, under the open sky, it ends below that)
+            if h == false and not enclosed and d < M.ECHO_RANGE and not E.shapetop[i] then E.shapetop[i] = M.ECHO_LOW_TOP end
         end
     end
     E.ear = (E.floor_d or 82) + M.ECHO_HEAD   -- (your ears over the floor)
@@ -10353,13 +10864,13 @@ M.echo_step = function(now, p, px, py, pz)
         -- (the tail almost only from where the walls are, indoors and out: M.ENV_WALLS. With
         -- the R key's other levels a hall's tail came from all around, base 0.35, and an open
         -- street's from its walls, 0.1 + 0.25 x the trapped share.)
-        local base, lean = M.ENV_WALLS.base, M.ENV_WALLS.lean
-        -- (how far the walls around stand, the median of the ring's walls: a sound's share of
+        -- (a wood's rings from all round you: by its share of the reverb)
+        local share = M.room_now and M.room_now.wood or 0
+        local base, lean = M.ENV_WALLS.base + M.ENV_WALLS.wood * math.floor(share * 10 + 0.5) / 10, M.ENV_WALLS.lean
+        -- (how far off what answers stands, the median round the ring: a sound's share of
         -- the echoes is d / (d + 2 x it) -- near things' echoes weaker, RadarLaw.h echo_share)
-        local ws = {}
-        for i = 1, #E.dirs do if E.free[i] < M.ECHO_RANGE then ws[#ws + 1] = E.free[i] end end
-        table.sort(ws)
-        local eref = #ws > 0 and math.floor(ws[(#ws + 1) // 2] / 25 + 0.5) * 25 or 300
+        table.sort(answers)
+        local eref = #answers > 0 and math.floor(answers[(#answers + 1) // 2] / 25 + 0.5) * 25 or 300
         local key = string.format("%.2f %.2f %.2f %.2f %.2f %d %.2f", side[1], side[2], side[3], side[4], base, eref, lean)
         if key ~= E.wallskey then
             E.wallskey = key
@@ -10379,7 +10890,9 @@ M.echo_step = function(now, p, px, py, pz)
             rm and string.format(" | room %s: %.0f m2, %.1f m wide%s%s -> %.2f/%.2f/%.2f s%s | floor %s%s", rm.ctx,
                 rm.area or 0, rm.width or 0, rm.H and string.format(", %.0f m high", rm.H) or "",
                 rm.Hm and string.format(" (walls %.1f m, %d)", rm.Hm, rm.Hn or 0) or "",
-                rm.rtL, rm.rtM, rm.rtH, rm.rc and string.format(", critical distance %.1f m", rm.rc) or "",
+                rm.rtL, rm.rtM, rm.rtH, (rm.rc and string.format(", critical distance %.1f m", rm.rc) or "")
+                    .. (E.wood and string.format(", %.0f%% from the wood (%d trees within 20 m, one every %.0f m)",
+                        100 * (rm.wood or 0), E.wood.n, E.wood.l) or ""),
                 M.floor_mix_str(E),
                 E.flutter and string.format(" | flutter %.1f m across (%d/%d)", E.flutter.W / 100, E.flutter.i - 1, E.flutter.j - 1) or "") or ""))
     end
@@ -10529,10 +11042,10 @@ end
 -- normal: 1 face on, ~0 along it), and that normal (x, y; nil unknown). trace as M.trace_hit.
 M.space_ray = function(px, py, z, t, trace)
     local dx, dy = math.cos(t), math.sin(t)
-    local ok, hit, d, mc, mn, ac, an, nx, ny = trace(px + dx * 10, py + dy * 10, z,
+    local ok, hit, d, mc, mn, ac, an, nx, ny, nz, pc, pn = trace(px + dx * 10, py + dy * 10, z,
         px + dx * M.SPACE_RANGE, py + dy * M.SPACE_RANGE, z)
     if not (ok and hit and type(d) == "number" and d > M.ECHO_INSIDE) then return M.SPACE_RANGE, false, 0 end
-    local hard = (M.ECHO_MAT[M.occ_material(mc, mn, ac, an)] or M.ECHO_MAT.wall).r >= 0.6
+    local hard = (M.ECHO_MAT[M.occ_material(mc, mn, ac, an, pc, pn, nz)] or M.ECHO_MAT.wall).r >= 0.6
     if not (type(nx) == "number" and type(ny) == "number") then return d + 10, hard, 0.7 end
     local nl = math.sqrt(nx * nx + ny * ny)
     if nl < 0.2 then return d + 10, hard, 0.7 end   -- (a floor or a roof: no wall's face)
@@ -10547,7 +11060,7 @@ M.space_probe = function(px, py, z, ax, ay, fr, trace)
     local L = math.sqrt(ax * ax + ay * ay)
     if L < 20 then return "block" end
     local dx, dy = ax / L, ay / L
-    local ok, hit, d, mc, mn, ac, an, nx, ny = trace(px + dx * 10, py + dy * 10, z,
+    local ok, hit, d, mc, mn, ac, an, nx, ny, nz, pc, pn = trace(px + dx * 10, py + dy * 10, z,
         px + dx * (L + M.SPACE_PAST), py + dy * (L + M.SPACE_PAST), z)
     if not ok then return "block" end
     if not (hit and type(d) == "number") then return "gap" end
@@ -10557,7 +11070,7 @@ M.space_probe = function(px, py, z, ax, ay, fr, trace)
     local nl = (type(nx) == "number" and type(ny) == "number") and math.sqrt(nx * nx + ny * ny) or 0
     local same = nl >= 0.2 and (nx * fr.nx + ny * fr.ny) / nl >= 0.9
     if same and math.abs(o) <= 60 then
-        return ((M.ECHO_MAT[M.occ_material(mc, mn, ac, an)] or M.ECHO_MAT.wall).r >= 0.6) and "on" or "block"
+        return ((M.ECHO_MAT[M.occ_material(mc, mn, ac, an, pc, pn, nz)] or M.ECHO_MAT.wall).r >= 0.6) and "on" or "block"
     end
     if o < -25 then return "gap" end
     if o <= 25 and nl >= 0.2 and not same then return "gap" end   -- (the opening's side, turned across)
@@ -10634,7 +11147,7 @@ M.space_measure = function(qx, qy, z, floor_z, mo, ctx, floor_mat, trace)
         mats[i], tops[i], cosi[i], hard[i] = nil, false, 0, false
         if ok and hit and type(d) == "number" and d > M.ECHO_INSIDE then
             f = d + 10
-            mats[i] = M.occ_material(mc, mn, ac, an)
+            mats[i] = M.occ_material(mc, mn, ac, an, r[11], r[12], r[10])
             hard[i] = (M.ECHO_MAT[mats[i]] or M.ECHO_MAT.wall).r >= 0.6
             cosi[i] = (type(nx) == "number" and type(ny) == "number") and math.min(1, math.abs(dx * nx + dy * ny)) or 0.7
             tops[i] = M.wall_top(mc, mn, r[14], r[15], r[16], floor_z)
@@ -10654,7 +11167,7 @@ M.space_measure = function(qx, qy, z, floor_z, mo, ctx, floor_mat, trace)
         a = M.room_enclosed(sh, { floor = floor_mat, cave = ctx == "cave", hall = ctx == "hall",
             manor = ctx == "manor", interior = ctx == "interior" })
     else
-        a = M.room_outdoor(sh, { floor = floor_mat })
+        a = M.room_outdoor(sh, { floor = floor_mat, floor_alpha = M.ROOM_ALPHA[floor_mat or ""] })   -- (the ground as under you)
     end
     -- the flutter: the narrowest pair of facing hard walls, as the ring around you (M.echo_flutter)
     local best
@@ -10751,9 +11264,17 @@ M.space_job_finish = function(job, E, px, py, pz, ctx, max, trace)
     end
     return keep
 end
+-- the spaces' rays: under the open sky past fences and plants, as the ring's (M.trace_past)
+M.space_trace = function(ctx, trace)
+    if ctx ~= "out" then return trace end
+    return function(...)
+        local r = M.trace_past(trace, ...)
+        return table.unpack(r, 1, r.n)
+    end
+end
 -- the whole scan at once (scripts/router-sim/ring.lua) -> the spaces, nearest first, at most `max`
 M.space_scan = function(E, px, py, pz, ctx, max)
-    local function trace(...) return M.trace_hit(...) end
+    local trace = M.space_trace(ctx, function(...) return M.trace_hit(...) end)
     local job = M.space_job(px, py, pz, trace)
     for _, fr in ipairs(job.fronts) do M.space_job_front(job, fr, px, py, pz, trace) end
     return M.space_job_finish(job, E, px, py, pz, ctx, max, trace)
@@ -10807,7 +11328,7 @@ M.space_step = function(E, now, px, py, pz, ctx)
         S.t, S.job, found = now, nil, {}
     else
         local used, t0 = 0, os.clock()
-        local function trace(...) used = used + 1; return M.trace_hit(...) end
+        local trace = M.space_trace(ctx, function(...) used = used + 1; return M.trace_hit(...) end)
         if not S.job then
             if now - S.t < M.SPACE_EVERY then return end
             S.t = now
@@ -10913,6 +11434,7 @@ M.ROOM_ALPHA = {   -- effective absorption: lows (~125-250 Hz), mids (~500-1000)
     stone  = { 0.04, 0.05, 0.07 },   -- masonry: cathedrals, town walls
     rock   = { 0.08, 0.10, 0.13 },   -- rough rock: caves
     wall   = { 0.06, 0.08, 0.10 },   -- unknown
+    house  = { 0.06, 0.08, 0.10 },
     wood   = { 0.15, 0.11, 0.09 },
     light  = { 0.30, 0.50, 0.60 },   -- plants, fences
     glass  = { 0.18, 0.06, 0.04 },   -- windows: the panes give way to the lows
@@ -10923,7 +11445,7 @@ M.ROOM_ALPHA = {   -- effective absorption: lows (~125-250 Hz), mids (~500-1000)
     grass  = { 0.20, 0.45, 0.60 },
     soil   = { 0.15, 0.35, 0.50 },
     sand   = { 0.15, 0.40, 0.50 },
-    snow   = { 0.45, 0.75, 0.90 },
+    snow   = { 0.60, 0.90, 0.95 },   -- (10 cm of fresh snow: 0.45, 0.75, 0.90, 0.95 at 125, 250, 500, 1000 Hz)
     open   = { 1.0, 1.0, 1.0 },
 }
 -- per m2 of floor: a house's furniture, a hall's pews and people, a cave's rubble
@@ -11071,7 +11593,9 @@ M.room_shape = function(free, mats, range, enclosed, tops, ear)
         if fi < math.min(range, 2000) then
             if t then tsum, tn = tsum + t / 100, tn + 1 end
             local up = (t and ear) and math.max(0, t - ear) / 100 or 3
-            trap = trap + math.sin(math.atan(up, math.max(math.min(fi, range) / 100, 0.3)))
+            -- (and of that only what the wall gives back: a snow hill keeps 90 %, 2026-12-22)
+            local a = M.ROOM_ALPHA[mats[i] or "wall"] or M.ROOM_ALPHA.wall
+            trap = trap + math.min(1, (1 - a[2]) / 0.9) * math.sin(math.atan(up, math.max(math.min(fi, range) / 100, 0.3)))
         end
     end
     sh.top_mean = tn > 0 and tsum / tn or nil   -- (m: how high the walls around stand)
@@ -11134,7 +11658,10 @@ M.room_enclosed = function(sh, ctx)
              enclosed = true, H = H, Hest = Hest, area = A, width = sh.width, ceil_mat = M.room_mat(ceil, ctx.cave) }
 end
 -- outdoors: the walls you stand between, by how much sky they hide (closed_eff), and the
--- ground: grass and soil swallow what paving gives back (each band x (1 - alpha / 2))
+-- ground: grass and soil swallow what paving gives back (each band x (1 - alpha / 2)). And
+-- the wood you stand in (ctx.wood, M.wood_at): the two reverbs' energies add up (each 1 /
+-- its critical distance squared; the wood's from a forest floor, 0.8 of paving's, less over
+-- snow), the decay, size and delay by their shares (wood = the wood's)
 M.room_outdoor = function(sh, ctx)
     local cl = M.room_clamp
     local f, d = sh.closed_eff or sh.closed, sh.meanhit
@@ -11144,15 +11671,23 @@ M.room_outdoor = function(sh, ctx)
     local fa = ctx.floor_alpha
     local function ground(b) return fa and (1 - 0.5 * fa[b]) or 1 end
     for b = 1, 3 do rt[b] = (0.2 + 1.8 * f * f * sh.refl[b] * g * ground(b)) * air[b] end
-    local rtM, size = cl(rt[2], 0.15, 3), cl(2 * d / 16, 0.3, 2.0)
+    local rtM, size, pre = cl(rt[2], 0.15, 3), cl(2 * d / 16, 0.3, 2.0), cl(d / 0.343, 5, 80)
     -- (the critical distance as for a closed room (Sabine) assumes the sound spreads evenly
     -- through it; under the sky what goes upward is gone at once, only the trapped share
     -- (sh.trap) rings on between the walls: its level x trap, the distance / sqrt(trap))
     local rc = M.room_rc(math.max(sh.area, 4) * (sh.top_mean or 4), rtM)
-    rc = M.room_clamp(rc / math.sqrt(math.max(sh.trap or 1, 0.02)), M.ROOM_RC_MIN, M.ROOM_RC_MAX)
+    rc = cl(rc / math.sqrt(math.max(sh.trap or 1, 0.02)), M.ROOM_RC_MIN, M.ROOM_RC_MAX)
+    local w, share = ctx.wood, 0
+    if w then
+        local walls, trees = 1 / (rc * rc), math.min(1, ground(2) / 0.8) / (w.rc * w.rc)
+        share = trees / (walls + trees)
+        for b = 1, 3 do rt[b] = rt[b] + (w.rt[b] - rt[b]) * share end
+        rtM, size, pre = cl(rt[2], 0.15, 3), size + (w.size - size) * share, pre + (w.pre - pre) * share
+        rc = math.max(M.ROOM_RC_MIN, 1 / math.sqrt(walls + trees))
+    end
     local wet = M.room_phys() and M.room_wet(rtM, size, rc) or cl(0.3 + 1.0 * f * sh.refl[2] * ground(2), 0.3, 1.3)
     return { rtL = cl(rt[1], 0.15, 3), rtM = rtM, rtH = cl(rt[3], 0.1, 2.5),
-             pre = cl(d / 0.343, 5, 80), size = size, cut = 12000, wet = wet, rc = rc, enclosed = false,
+             pre = pre, size = size, cut = 12000, wet = wet, rc = rc, enclosed = false, wood = share,
              area = sh.area, width = sh.width, closed = sh.closed, closed_eff = sh.closed_eff, trap = sh.trap }
 end
 -- the walls' measured height (m): the upper quarter of the tops round you (pews and tables
@@ -11190,7 +11725,7 @@ M.room_update = function(E, ctx)
     local fa = M.floor_alpha(E)
     local a = enclosed and M.room_enclosed(sh, { floor = E.floor, cave = ctx == "cave", hall = ctx == "hall",
             manor = ctx == "manor", interior = ctx == "interior", Hm = Hm, floor_alpha = fa })
-        or M.room_outdoor(sh, { floor = E.floor, floor_alpha = fa })
+        or M.room_outdoor(sh, { floor = E.floor, floor_alpha = fa, wood = E.wood })
     a.Hm, a.Hn = Hm, Hn
     local key = ctx .. ":" .. tostring(lv and lv.id)
     local R = M.room_now
@@ -11201,7 +11736,7 @@ M.room_update = function(E, ctx)
         M.room_now = R
     else
         local k = 0.1
-        for _, f in ipairs({ "rtL", "rtM", "rtH", "pre", "wet", "H", "area", "width", "rc" }) do
+        for _, f in ipairs({ "rtL", "rtM", "rtH", "pre", "wet", "H", "area", "width", "rc", "wood" }) do
             if type(a[f]) == "number" and type(R[f]) == "number" then R[f] = R[f] + (a[f] - R[f]) * k
             else R[f] = a[f] end
         end

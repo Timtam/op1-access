@@ -1577,6 +1577,7 @@ int l_sweep_stats(lua_State* L) {
 // -> the mesh's NamePrivate @0x18. Only reads, all SEH-guarded; nothing is called.
 static uintptr_t g_oa = 0;          // the FUObjectArray
 static uintptr_t g_smc_class = 0;   // UClass StaticMeshComponent
+static uintptr_t g_land_class = 0;  // UClass LandscapeHeightfieldCollisionComponent
 
 static bool oa_item_is(uintptr_t objs, int32_t num, uintptr_t obj) {
     bool ok = false;
@@ -1653,6 +1654,27 @@ static bool comp_mesh_fname(uintptr_t comp, uint64_t* out) {
     return ok;
 }
 
+// THE TERRAIN (2026-12-22, user: snow swallows the reverb, and the snow hills with it). A
+// hit Landscape has no mesh and says DefaultPhysicalMaterial, whatever lies on it, in all
+// 103 levels that have one; what it is drawn with tells: LandscapeProxy.LandscapeMaterial
+// @0x3A8 (MlsMI_Snow_Grd_Snow_01, MlsMI_Desert_Grd_Sand_06, MmeMI_Forest_Grd_Grass_01 ...).
+// TraceHit gives that name in the physical material's place.
+static bool land_mat_fname(uintptr_t comp, uintptr_t actor, uint64_t* out) {
+    bool ok = false;
+    __try {
+        uintptr_t cls = (g_land_class && actor > 0x10000 && comp > 0x10000) ? *reinterpret_cast<uintptr_t*>(comp + 0x10) : 0;
+        for (int d = 0; cls > 0x10000 && d < 32; ++d) {
+            if (cls == g_land_class) {
+                const uintptr_t mat = *reinterpret_cast<uintptr_t*>(actor + 0x3A8);
+                if (mat > 0x10000) { *out = *reinterpret_cast<uint64_t*>(mat + 0x18); ok = true; }
+                break;
+            }
+            cls = *reinterpret_cast<uintptr_t*>(cls + 0x30);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    return ok;
+}
+
 static void push_fname(lua_State* L, bool ok, uint64_t f) {
     const uint32_t cmp = static_cast<uint32_t>(f & 0xFFFFFFFFu), num = static_cast<uint32_t>(f >> 32);
     if (ok && cmp > 0 && cmp < 0x400000) {
@@ -1684,20 +1706,25 @@ alignas(16) static unsigned char g_bhr_buf[0x120];
 // @0x20), through the same CDO and ProcessEvent as the traces.
 static void* g_fn_gcb = nullptr;    // KismetSystemLibrary:GetComponentBounds
 alignas(16) static unsigned char g_gcb_buf[0x40];
-// ObjArraySetup(smcClass [, gameplayStaticsCDO, fnBreakHitResult, fnGetComponentBounds])
+// ObjArraySetup(smcClass [, gameplayStaticsCDO, fnBreakHitResult, fnGetComponentBounds,
+// landscapeHeightfieldCollisionComponentClass]) -> array | nil, BreakHitResult?,
+// GetComponentBounds?, the terrain's class?
 int l_objarray_setup(lua_State* L) {
     const uintptr_t smc = static_cast<uintptr_t>(arg_int(L, 1));
     const uintptr_t gs  = static_cast<uintptr_t>(arg_int(L, 2, 0));
     const uintptr_t bhr = static_cast<uintptr_t>(arg_int(L, 3, 0));
     const uintptr_t gcb = static_cast<uintptr_t>(arg_int(L, 4, 0));
+    const uintptr_t land = static_cast<uintptr_t>(arg_int(L, 5, 0));
     if (!g_oa && g_tr_ksl && smc > 0x10000) g_oa = oa_scan(reinterpret_cast<uintptr_t>(g_tr_ksl), smc);
     if (smc > 0x10000) g_smc_class = smc;
     if (gs > 0x10000 && bhr > 0x10000) { g_gs_cdo = reinterpret_cast<void*>(gs); g_fn_bhr = reinterpret_cast<void*>(bhr); }
     if (gcb > 0x10000) g_fn_gcb = reinterpret_cast<void*>(gcb);
+    if (land > 0x10000) g_land_class = land;
     if (g_oa) lua_pushinteger(L, static_cast<lua_Integer>(g_oa)); else lua_pushnil(L);
     lua_pushboolean(L, (g_gs_cdo && g_fn_bhr) ? 1 : 0);
     lua_pushboolean(L, g_fn_gcb ? 1 : 0);
-    return 3;
+    lua_pushboolean(L, g_land_class ? 1 : 0);
+    return 4;
 }
 
 // a component's drawn bounds: z from-to, the half extents in x and y (false: unknown)
@@ -1739,8 +1766,8 @@ static char g_hit_dbg[256] = "";
 // TraceHit(ctx, sx, sy, sz, ex, ey, ez, chan [, bounds]) -> ok, hit, distance, meshCmp,
 // meshNum, actorCmp, actorNum, nx, ny, nz, physCmp, physNum [, bottomZ, topZ, halfX,
 // halfY]: Trace on a channel, plus what it hit -- the static mesh's FName, the actor's and
-// the physical material's ("FootStep_Stone" on the ground; nil when unknown) -- and the
-// surface's normal there (OutHit.ImpactNormal @0x30). With bounds: the hit component's
+// the physical material's ("FootStep_Stone" on the ground; nil when unknown; on a terrain
+// the material it is drawn with: land_mat_fname) -- and the surface's normal there (OutHit.ImpactNormal @0x30). With bounds: the hit component's
 // drawn bounds as well (z from-to, half extents; nil when unknown).
 int l_trace_hit(lua_State* L) {
     const uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
@@ -1794,7 +1821,7 @@ int l_trace_hit(lua_State* L) {
     uint64_t mf = 0, af = 0, pf = 0;
     const bool okM = comp && comp_mesh_fname(comp, &mf);
     const bool okA = actor && obj_fname(actor, &af);
-    const bool okP = phys && obj_fname(phys, &pf);
+    const bool okP = land_mat_fname(comp, actor, &pf) || (phys && obj_fname(phys, &pf));
     push_fname(L, okM, mf);
     push_fname(L, okA, af);
     for (int i = 0; i < 3; i++) lua_pushnumber(L, nrm[i]);

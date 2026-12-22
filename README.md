@@ -252,7 +252,11 @@ game's gamepad options stays the game's.
   walls and pillars stand. The mansions you explore as dungeons (such as Haus Morlock)
   sound like furnished rooms, not like caves; the arena in Victorskuhl, the theaters and
   the auction room like stone halls. Outdoors the house fronts count by their height: a street
-  between tall houses rings, one between garden walls hardly. The floor counts as far as
+  between tall houses rings, one between garden walls hardly. Snow swallows nearly all of
+  it: between snow hills it is quiet and dry, where rock would ring. Sand, earth and grass
+  lie in between. In a wood every sound rings on softly from all around, for a good second
+  as in a real one. The game's invisible barriers don't count under the open sky, and a
+  fence or a hedge doesn't hide what stands behind it. The floor counts as far as
   it reaches, measured all round you: a carpet runner down a stone nave by its share.
   Curtains, banners, upholstery and full bookshelves swallow sound. How much of a sound
   is reverb depends on its distance, as in a real room: the reverb is equally loud all
@@ -273,7 +277,8 @@ game's gamepad options stays the game's.
   their reflections. Every radar sound echoes off the walls near you at head height, each
   echo from its wall's direction: a wall right beside you answers a few thousandths of a
   second after the sound, a far one later and softer, stone clearly, wood less, hedges
-  hardly; low things like fences and tables don't. The floor answers too, from below
+  and snow hills hardly; low things like fences and tables don't. In a wood the nearest
+  trees answer. The floor answers too, from below
   (stone clearly, grass, carpet and snow hardly), and in a house or a cave the ceiling
   from above, later the higher the room. Between two parallel walls -- a corridor, a
   narrow alley -- the echoes run to and fro, ever weaker: a flutter whose rhythm is the

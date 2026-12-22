@@ -86,14 +86,19 @@ local function setup(opts)
     opts = opts or {}
     local said, binds, reverb, occl, logs, echoes, tilts, paths = {}, {}, {}, {}, {}, {}, {}, {}
     -- (binds: a key the block would bind -- none any more)
-    local rooms, walls, falloffs, spaces = {}, {}, {}, {}
+    local rooms, walls, falloffs, spaces, searches = {}, {}, {}, {}, {}
     local clock = 100
     local traces = 0
     local rows = opts.rows or {}
     local shim = {
         DtFind = function(dt, kc, kn) return rows[NAMES[kc]] and (0x100000 * kc) or nil end,
-        PeekFName = function(a) local r = opts.rowof and opts.rowof(a); if r then return fname(r.name) end end,
+        PeekFName = function(a)
+            if opts.names and opts.names[a] then return fname(opts.names[a]) end   -- (memory(), below)
+            local r = opts.rowof and opts.rowof(a)
+            if r then return fname(r.name) end
+        end,
         Peek = function(a, kind)
+            if opts.mem and opts.mem[a] ~= nil then return opts.mem[a] end
             -- the LevelTable rows: kind @0x10, area @0x11, torch @0x84, reverb @0x85
             for id, r in pairs(rows) do
                 local base = 0x100000 * IDX[id]
@@ -163,13 +168,18 @@ local function setup(opts)
         Key = { R = 0x52, T = 0x54 },
         ModifierKey = { SHIFT = 0x10 },
         StaticFindObject = function() return { GetAddress = function() return 0x51BC6CA600 end } end,
+        FindAllOf = function(cls) searches[cls] = (searches[cls] or 0) + 1; return opts.actors and opts.actors[cls] end,
         os = setmetatable({ clock = function() return clock end }, { __index = os }),
     }, { __index = _G })
     local doors = opts.doors or {}
     local M = {
         level_id = function() return opts.level end,
         area_said = "Area",
-        find_all = function(cls) return cls == "HouseEnterTriggerBP_C" and doors or {} end,
+        fa_cache = {},
+        find_all = function(cls)
+            return cls == "HouseEnterTriggerBP_C" and doors
+                or cls == "FoliageInstancedStaticMeshComponent" and opts.foliage or {}
+        end,
         -- (kept objects: every door here stays alive)
         handle = function(o)
             local a = 0
@@ -191,7 +201,7 @@ local function setup(opts)
     return {
         M = M, said = said, binds = binds, reverb = reverb, occl = occl, logs = logs,
         echoes = echoes, tilts = tilts, paths = paths, rooms = rooms, walls = walls, falloffs = falloffs, spaces = spaces,
-        set_clock = function(t) clock = t end, opts = opts,
+        set_clock = function(t) clock = t end, opts = opts, searches = searches,
         traces = function() return traces end,
     }
 end
@@ -318,7 +328,9 @@ test("materials by name", function()
         { "KSMapEditorBP_T_Mount_L_A_T_Cliff_0", nil, "stone" },
         { "BPI_Pillar_A_S", nil, "stone" },
         { "Co_Com_F_Chip_J", nil, "stone" },
-        { "MbdMD_Mount_add_Window_room", nil, "wall" },
+        { "MbdMD_Mount_add_Window_room", nil, "house" },
+        { "ObjMD_Rock_Reef_A", nil, "stone" },
+        { "ObjMD_Snowman_A", nil, "snow" },
         { "", "KSMapEditorBP_T_Mount_L_A_T_Collision", "light" },
         { "SM_Unknown", "Wooden_Hut_3", "wood" },
         { "", "", "wall" },
@@ -860,7 +872,7 @@ test("materials refined: curtains, banners, upholstery, bookshelves, pews, arche
         { "ObjMD_Bookshelf_A", nil, "books" },
         { "ObpMD_Co_Bench_A_4_1", nil, "wood" },
         { "ObjMD_Daiseido_Arch", nil, "stone" },
-        { "MbdMD_Plain_add_Window_1F_A", nil, "wall" },   -- (a wall with a window: no pane)
+        { "MbdMD_Plain_add_Window_1F_A", nil, "house" },   -- (a house's wall with a window: no pane)
     }
     for _, c in ipairs(cases) do
         local m = M.occ_classify(c[1], c[2])
@@ -1117,18 +1129,21 @@ test("the walls' distance around you goes to the shim (near sounds' echoes weake
     assert(T.walls[#T.walls].eref == 300, "none around: 3 m")
 end)
 
-test("in a house the level editor's collision box is a wall; outdoors a fence", function()
-    local function right_wall(inhouse)
+test("in a house the level editor's collision box is a wall; outdoors nothing you see or hear", function()
+    -- (until 2026-12-22 a fence outdoors: up to 84 % of a town's rays ended at one)
+    local function right_wall(inhouse, behind)
         local T = setup()
-        WORLD = { { -2000, 2000, 30, 50, 0, 400, mesh = "", actor = "KSMapEditorBP_T_Cliff_M_A_F_Collision_C_0" } }
+        WORLD = { { -2000, 2000, 30, 50, 0, 400, mesh = "", actor = "KSMapEditorBP_T_Cliff_M_A_F_Collision_C_0" }, behind }
         T.M.env.inhouse, T.M.env.lv = inhouse, { id = 101, kind = 0 }
         for _ = 1, 3 do ring(T) end
-        return T.echoes[4], T.M.echo.hitmat[5]
+        return T.echoes[4], T.M.echo
     end
-    local hin, min = right_wall(true)
-    local hout, mout = right_wall(false)
-    assert(min == "wall" and mout == "light", tostring(min) .. " / " .. tostring(mout))
-    assert(hin.gain > 2 * hout.gain and hin.fc > hout.fc, "in a house: a wall's clear echo")
+    local hin, ein = right_wall(true)
+    assert(ein.hitmat[5] == "wall" and ein.free[5] == 30 and hin.gain > 0.1, "in a house: a wall's clear echo")
+    local hout, eout = right_wall(false)
+    assert(eout.hitmat[5] == nil and eout.free[5] == eout.free[13] and hout.gain == 0, "outdoors: open, no echo")
+    hout, eout = right_wall(false, { -2000, 2000, 600, 620, 0, 400, mesh = "Stone_Wall" })
+    assert(eout.hitmat[5] == "stone" and eout.free[5] == 600 and math.abs(hout.delay - 1200 / 34.3) < 0.01, "the wall behind it answers")
 end)
 
 test("the tail comes almost only from where the walls are, indoors and out", function()
@@ -1265,6 +1280,354 @@ test("the spaces' slots: kept while found again, let go after a while, a second 
     assert(slots[2].on, "not found once: kept a while")
     M.space_assign(slots, { { x = 40, y = 310 } }, 10.9 + M.SPACE_HOLD + 0.1)
     assert(slots[1].on and not slots[2].on, "not found for longer: let go")
+end)
+
+-- ---------------------------------------------------------------- snow, woods, houses
+-- (2026-12-22, user: "snow swallows the reverb, and the snow hills would surely change it a
+-- lot -- can we model that? And the trees in forests, the surroundings in general?")
+local function is(a, b) return math.abs(a - b) < 0.01 end
+test("the ground's name: the footsteps', a terrain's own", function()
+    local M = setup().M
+    for name, want in pairs({
+        FootStep_Snow = "snow", FootStep_Rock2 = "rock", FootStep_Stone_Soft = "stone", FootStep_Carpet = "carpet",
+        MlsMI_Snow_Grd_Snow_01 = "snow+", MmeMI_Forest_Grd_Rock_D_Forest = "rock+", MlsMI_Desert_Terrain_Sand_A = "sand+",
+        MlsMI_Plain_Grd_Grass_02 = "grass+", DefaultPhysicalMaterial = "none", MlsMI_Snow_Cliff_A = "none",
+    }) do
+        local g, land = M.ground_of(name)
+        local got = (g or "none") .. (land and "+" or "")
+        assert(got == want, name .. " -> " .. got)
+    end
+    assert(M.ground_mat(nil) == nil, "none known")
+end)
+
+test("a hill of loose ground: snow on its slope, bare rock on its steep side; hard ground is what it is made of", function()
+    local M = setup().M
+    local function mat(mesh, phys, nz, actor)
+        local mc, mn = fname(mesh)
+        local ac, an = fname(actor or "StaticMeshActor_1")
+        local pc, pn
+        if phys then pc, pn = fname(phys) end
+        return M.occ_material(mc, mn, ac, an, pc, pn, nz)
+    end
+    for _, c in ipairs({
+        { "KSMapEditorBP_F_Snow_F_Cliff", "FootStep_Snow", 0.8, "snow", "a slope" },
+        { "KSMapEditorBP_F_Snow_F_Cliff", "FootStep_Snow", 0.1, "stone", "its steep side" },
+        { "ObjMD_Groundcover_Snow_A", "FootStep_Snow", 0.0, "snow", "a snow bank" },
+        { "ObjMD_Unknown_A", "FootStep_Sand", 0.7, "sand", "a dune" },
+        { "ObjMD_Unknown_A", "FootStep_Wood", 0.0, "wood", "a deck" },
+        { "BPI_Pillar_A_S", "FootStep_Wood", 0.0, "wood", "a wooden pillar" },
+        { "ObjMD_Unknown_B", "FootStep_Rock", 0.0, "stone", "a boulder" },
+        { "MbdMD_T_Snow_M_A_Inn", "FootStep_Wood", 0.0, "house", "a house: its floor says nothing of its walls" },
+        { "Co_BPI_Mount_Fence_E", "FootStep_Snow", 0.9, "light", "a fence" },
+        { "ObjMD_Unknown_C", "DefaultPhysicalMaterial", 0.9, "wall", "nothing known" },
+        { "", "MlsMI_Snow_Grd_Snow_01", 0.2, "snow", "a terrain at any slope", "Landscape_0" },
+        { "", "MmeMI_Forest_Grd_Rock_D_Forest", 0.9, "stone", "a rocky one", "Landscape_0" },
+    }) do
+        local m = mat(c[1], c[2], c[3], c[6])
+        assert(m == c[4], c[5] .. " -> " .. m)
+    end
+end)
+
+test("a bowl of snow hills swallows what the same one of rock rings back", function()
+    local T = setup({ phys = true })
+    local function bowl(phys)
+        local w = room_walls(-600, 600, -600, 600, 500, "Rock_Cliff")   -- 12 x 12 m, 5 m high
+        for _, b in ipairs(w) do b.phys = phys end
+        WORLD = w
+        T.M.echo.floormix = {}
+        local r = measure(T, false, false, nil)
+        return { rt = r.rtM, wet = r.wet, rc = r.rc, echo = T.echoes[4].gain, side = T.walls[#T.walls][2], mat = T.M.echo.hitmat[5] }
+    end
+    local rock, snow = bowl(nil), bowl("MlsMI_Snow_Grd_Snow_01")
+    print(string.format("  rock %.2f s, critical distance %.1f m, wet %.2f, its echo %.3f; snow %.2f s, %.1f m, %.2f, %.3f",
+        rock.rt, rock.rc, rock.wet, rock.echo, snow.rt, snow.rc, snow.wet, snow.echo))
+    assert(rock.mat == "stone" and snow.mat == "snow", tostring(rock.mat) .. " / " .. tostring(snow.mat))
+    assert(snow.rt < 0.35 * rock.rt and snow.wet < 0.5 * rock.wet and snow.rc > 3 * rock.rc, "hardly any reverb between snow hills")
+    assert(snow.echo < 0.3 * rock.echo, "and hardly an echo")
+    assert(snow.side < 0.2 * rock.side, "the tail comes from elsewhere")
+end)
+
+test("outdoors a ray goes on behind what is thin; the fence answers, the wall behind it closes you in", function()
+    local T = setup()
+    local M = T.M
+    local wall, fence = { -2000, 2000, 900, 920, 0, 600, mesh = "Stone_Wall" }, { -2000, 2000, 300, 304, 0, 300, mesh = "Co_BPI_Mount_Fence_E" }
+    WORLD = { fence, wall }
+    ring(T)
+    assert(M.echo.free[5] == 900 and M.echo.hitmat[5] == "stone", "the wall behind it: " .. M.echo.free[5])
+    WORLD = { fence }
+    ring(T)
+    assert(M.echo.free[5] == M.ECHO_RANGE and M.echo.hitmat[5] == nil, "nothing behind it: open")
+    assert(math.abs(T.echoes[4].delay - 600 / 34.3) < 0.01 and T.echoes[4].gain > 0, "it answers by itself, 3 m off")
+    -- a hedge 3 m thick: through it in bigger and bigger steps
+    WORLD = { { -2000, 2000, 300, 600, 0, 300, mesh = "ObjMD_Grass_Wall_Short_B" }, wall }
+    ring(T)
+    assert(M.echo.free[5] == 900, "through a hedge: " .. M.echo.free[5])
+    -- a thicket: given up, with nothing hard in sight, and no more than THIN_MAX + 1 traces
+    WORLD = { wall }
+    for i = 1, 12 do table.insert(WORLD, { -2000, 2000, 100 + 60 * i, 110 + 60 * i, 0, 300, mesh = "ObjMD_Bush_A" }) end
+    local n = T.traces()
+    local r, thin = M.trace_past(M.trace_hit, 0, 10, 152, 0, 4000, 152)
+    assert(T.traces() - n == M.THIN_MAX + 1 and r[1] and not r[2], "given up after " .. T.traces() - n)
+    assert(thin and thin.mat == "light" and thin.d == 150, "its first bush")
+    -- in a house they stay
+    WORLD = { { -2000, 2000, 300, 304, 0, 300, mesh = "ObpMD_Curtain_Plain_A" }, wall }
+    M.env.inhouse, M.env.lv = true, { id = 40, kind = 0 }
+    ring(T)
+    assert(M.echo.free[5] == 300 and M.echo.hitmat[5] == "cloth", "a curtain in a room")
+end)
+
+test("a hill the high ring passes over is low, a taller one's height stays open", function()
+    local T = setup()
+    local M = T.M
+    WORLD = { { -2000, 2000, 500, 900, 0, 200, mesh = "KSMapEditorBP_F_Snow_F_Cliff" } }
+    M.env.inhouse, M.env.lv = false, { id = 40, kind = 1 }
+    for _ = 1, 8 do ring(T) end
+    assert(M.echo.free[5] == 500 and M.echo.shapetop[5] == M.ECHO_LOW_TOP, "2 m high: " .. tostring(M.echo.shapetop[5]))
+    WORLD[1][6] = 900
+    for _ = 1, 8 do ring(T) end
+    assert(M.echo.free[5] == 500 and not M.echo.shapetop[5], "9 m high: not known")
+end)
+
+-- the game's memory as the readers of the houses and trees look into it, by hand (offsets
+-- from the object dump, UE 4.18): W.mesh(name, its box's middle, half its size), W.comp(mesh,
+-- the level it is in, { x, y, z, yaw, sx, sy, sz, parent, hidden, unseen, ahidden })
+local function memory()
+    local W, top = { mem = {}, names = {} }, 0x40000000
+    local mem = W.mem
+    function W.new() top = top + 0x10000; return top end
+    function W.put(a, ...) for i, v in ipairs({ ... }) do mem[a + 4 * (i - 1)] = v end end
+    function W.mesh(name, ...)
+        local a = W.new()
+        W.names[a + 0x18] = name
+        W.put(a + 0x100, ...)
+        return a
+    end
+    function W.comp(mesh, level, o)
+        local a, actor, lv, world = W.new(), W.new(), W.new(), W.new()
+        mem[a + 0x6C8], mem[a + 0x20], mem[actor + 0x20], mem[lv + 0x20] = mesh, actor, lv, world
+        W.names[world + 0x18] = level
+        mem[a + 0x1BC], mem[actor + 0x84] = (o.unseen and 0 or 0x10) | (o.hidden and 0x20 or 0), o.ahidden and 1 or 0
+        W.put(a + 0x15C, o.x or 0, o.y or 0, o.z or 0)
+        W.put(a + 0x168, 0, o.yaw or 0, 0)
+        W.put(a + 0x174, o.sx or 1, o.sy or 1, o.sz or 1)
+        mem[a + 0x100] = o.parent or 0
+        return a
+    end
+    function W.objs(...)
+        local t = {}
+        for i, a in ipairs({ ... }) do t[i] = { GetAddress = function() return a end } end
+        return t
+    end
+    return W
+end
+
+test("the houses, from the game's memory: place, turn and size; not the hidden, the parts, a battle's", function()
+    local W = memory()
+    local L = "T_Forest_S"
+    local inn = W.mesh("MbdMD_T_Forest_S_Inn", 0, -50, 300, 400, 250, 300)   -- 8 x 5 x 6 m
+    local root = W.comp(0, L, { x = 1000, y = 2000, z = 100, yaw = 90, sx = 2 })
+    local actors = W.objs(W.comp(inn, L, { x = 100, y = 200, z = 50 }), W.comp(inn, L, { x = 100, parent = root }),
+        W.comp(inn, L, { hidden = true }), W.comp(inn, L, { unseen = true }), W.comp(inn, L, { ahidden = true }),
+        W.comp(inn, "B_Forest_1_1", {}), W.comp(0, L, {}),
+        W.comp(W.mesh("MbdMD_Forest_add_Window_1F", 0, 0, 100, 400, 250, 300), L, {}),
+        W.comp(W.mesh("MbdMD_T_Forest_S_Shed", 0, 0, 100, 100, 60, 100), L, {}),
+        W.comp(W.mesh("ObjMD_Rock_A", 0, 0, 100, 400, 250, 300), L, {}))
+    local T = setup({ mem = W.mem, names = W.names, actors = { StaticMeshComponent = actors } })
+    local M = T.M
+    local list = M.houses_read()
+    assert(#list == 2, #list .. " houses")
+    local a, b = list[1], list[2]
+    assert(is(a.x, 100) and is(a.y, 150) and is(a.z0, 50) and is(a.z1, 650) and is(a.ux, 1) and is(a.hx, 400) and is(a.hy, 250),
+        string.format("the first: (%.0f,%.0f) %.0f..%.0f", a.x, a.y, a.z0, a.z1))
+    -- (the second: at (100, 0) of a place turned by 90 degrees and twice as wide, its middle 50 to its left)
+    assert(is(b.x, 1050) and is(b.y, 2200) and is(b.z0, 100) and is(b.ux, 0) and is(b.uy, 1) and is(b.hx, 800) and is(b.hy, 250),
+        string.format("the second: (%.0f,%.0f) half %.0f x %.0f", b.x, b.y, b.hx, b.hy))
+    assert(M.houses_read() == list and T.searches.StaticMeshComponent == 1, "kept")
+    M.fa_cache = {}   -- (the map may have changed)
+    assert(M.houses_read() ~= list and T.searches.StaticMeshComponent == 2, "read again")
+    -- a level that shows none yet: three looks, 20 s apart
+    T.opts.actors = nil
+    M.fa_cache = {}
+    for t = 100, 300, 5 do T.set_clock(t); M.houses_read() end
+    assert(T.searches.StaticMeshComponent == 5, "looked " .. T.searches.StaticMeshComponent - 2 .. " times")
+end)
+
+-- houses in the level's list, as M.houses_read keeps it: { x, y, half its size along x, along y, height [, name] }
+local function houses(T, ...)
+    local list = {}
+    for _, h in ipairs({ ... }) do
+        local mc, mn = fname(h[6] or "MbdMD_T_House")
+        list[#list + 1] = { x = h[1], y = h[2], z0 = 0, z1 = h[5], ux = 1, uy = 0, hx = h[3], hy = h[4], mc = mc, mn = mn }
+    end
+    T.M.fa_cache.houses, T.M.houses.src = { key = "Area", t = 0, hs = {}, list = list, tries = 3 }, nil
+end
+
+test("a house no ray meets: its wall answers and closes you in, up to its eaves", function()
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    houses(T, { 0, 830, 2000, 360, 800 })   -- on the right, its front 5 m off (its roof hangs over by 30), 8 m up to the ridge
+    M.env.inhouse, M.env.lv = false, { id = 40, kind = 0 }
+    for _ = 1, 8 do ring(T) end
+    local E = M.echo
+    assert(is(E.free[5], 500) and E.hitmat[5] == "house", "its front: " .. E.free[5] .. " " .. tostring(E.hitmat[5]))
+    assert(math.abs(T.echoes[4].delay - 1000 / 34.3) < 0.01 and T.echoes[4].gain > 0, "its echo")
+    assert(is(E.shapetop[5], 800 * M.HOUSE_EAVES), "its walls up to the eaves: " .. tostring(E.shapetop[5]))
+    assert(E.free[13] == M.ECHO_RANGE, "nothing on the left")
+    -- what stands before it, and what is a part of it
+    WORLD = { { -200, 200, 300, 320, 0, 600, mesh = "Stone_Wall" } }
+    ring(T)
+    assert(E.free[5] == 300 and E.hitmat[5] == "stone", "a wall before it")
+    WORLD = { { -200, 200, 560, 570, 0, 600, mesh = "MrmMD_Anim_Door_A" } }
+    ring(T)
+    assert(E.free[5] == 560 and E.hitmat[5] == "wood", "its door, 60 behind the drawn front")
+    WORLD = { { -200, 200, 800, 820, 0, 600, mesh = "Stone_Wall" } }
+    ring(T)
+    assert(is(E.free[5], 500), "what lies deep inside it doesn't count")
+    -- under its eaves: where the invisible volume along its wall stops you
+    houses(T, { 0, 200, 2000, 330, 800 })   -- (from 1 m to your left to 5 m to your right)
+    WORLD = { { -2000, 2000, 120, 480, 0, 600, unseen = true } }
+    ring(T)
+    assert(E.free[5] == 120 and E.hitmat[5] == "house", "under the eaves its wall 1.2 m off: " .. E.free[5])
+    WORLD = {}
+    ring(T)
+    assert(E.free[5] == M.ECHO_RANGE, "no volume: a gateway, open")
+    -- in a house of its own the town outside is none
+    M.env.inhouse = true
+    ring(T)
+    assert(#M.houses.near == 0 and E.free[5] == M.ECHO_RANGE, "inside")
+end)
+
+test("a house's box: turned, its corner grazed, a ray over its roof", function()
+    local M = setup().M
+    local c, s = math.cos(math.rad(30)), math.sin(math.rad(30))
+    local h = { x = 1000, y = 0, z0 = 0, z1 = 800, ux = c, uy = s, hx = 430, hy = 230, mc = 1, mn = 0 }
+    local t0, t1, nx, ny = M.house_cross(h, 0, 0, 1, 0)
+    -- (its near face is the long one, turned by 30 degrees: 200 / sin 30 before its middle)
+    assert(is(t0, 600) and is(t1, 1400) and is(nx, -s) and is(ny, c), string.format("%.0f..%.0f (%.2f,%.2f)", t0, t1, nx, ny))
+    assert(M.house_cross(h, 0, 0, -1, 0) == nil and M.house_cross(h, 0, 900, 1, 0) == nil, "behind you, beside you")
+    M.houses.near = { h }
+    local open = { true, false, 4000, n = 3 }
+    local r = M.house_wall(open, 0, 0, 152, 4000, 0, 152)
+    assert(r and is(r[3], 600) and r[4] == 1, "met")
+    assert(M.house_wall(open, 0, 0, 650, 4000, 0, 650) == nil, "over its eaves")
+    assert(M.house_wall(open, 0, 0, 152, 300, 0, -600) == nil, "a ray down")
+    local y = nil
+    for off = 300, 420 do   -- (the first height the ray passes its corner at)
+        if not M.house_wall(open, 0, off, 152, 4000, off, 152) then y = off; break end
+    end
+    local a, b = M.house_cross(h, 0, y or 0, 1, 0)
+    assert(y and a and b - a < M.HOUSE_GRAZE, "a corner only grazed is none")
+end)
+
+test("an alley between two houses that are only drawn is found", function()
+    local T = setup()
+    T.M.env.inhouse, T.M.env.lv = false, { id = 40, kind = 0 }
+    WORLD = { { -100, 100, 1500, 1520, 0, 600, mesh = "Stone_Wall" }, { -3000, 3000, -420, -400, 0, 600, mesh = "Stone_Wall" } }
+    space_ring(T)
+    assert(not (T.spaces[0] and T.spaces[0][12] > 0), "without them: nothing beside you")
+    houses(T, { -1520, 900, 1450, 630, 800 }, { 1520, 900, 1450, 630, 800 })
+    space_ring(T)
+    local s = T.spaces[0]
+    assert(s and s[12] > 0 and math.abs(s[1]) < 30 and math.abs(s[2] - 300) < 30 and math.abs(s[4] - 100) < 25,
+        s and string.format("its mouth (%.0f,%.0f), half %.0f", s[1], s[2], s[4]) or "none")
+end)
+
+test("the kinds of trees", function()
+    local M = setup().M
+    for name, want in pairs({
+        ObjMD_Tree_Forest_A = "bare", ObjMD_Tree_Forest_A_HiWind = "bare", ObjMD_Tree_D = "bare", ObjMD_Tree_D_HiWind = "bare",
+        ObjMD_Tree_Forest_A_Snow_B = "laden", ObjMD_Tree_Snow_A = "snowy", ObjMD_Tree_H_HiWind = "leafy", ObjMD_Tree_A_04 = "leafy",
+        ObjMD_Grass_A = "none", ObjMD_Woodstump_A = "none", ObjMD_Flower_C = "none",
+    }) do
+        local k = M.tree_kind(name) or "none"
+        assert(k == want, name .. " -> " .. k)
+    end
+end)
+
+test("the trees, from the game's memory: where each stands, how tall and wide", function()
+    local W = memory()
+    local L = "F_Forest_1_1"
+    local function foliage(name, o, level, ...)
+        local a = W.comp(W.mesh(name, 0, 0, 745, 345, 300, 745), level or L, o)
+        local rows, data = { ... }, W.new()
+        W.mem[a + 0x720], W.mem[a + 0x728] = data, #rows
+        for i, r in ipairs(rows) do   -- (a matrix: its axes x the size, then the place)
+            local m = data + 0x50 * (i - 1)
+            W.put(m, r[4], 0, 0); W.put(m + 0x20, 0, 0, r[4]); W.put(m + 0x30, r[1], r[2], r[3])
+        end
+        return a
+    end
+    local T = setup({ mem = W.mem, names = W.names })
+    T.opts.foliage = W.objs(
+        foliage("ObjMD_Tree_Forest_A", { x = 1000, yaw = 90 }, nil, { 100, 200, 0, 1 }, { 500, 0, 10, 0.5 }, { 0, 0, 0, 0.1 }),
+        foliage("ObjMD_Tree_Forest_A", {}, "B_Forest_1_1", { 0, 0, 0, 1 }), foliage("ObjMD_Grass_A", {}, nil, { 0, 0, 0, 1 }))
+    local list = T.M.trees_read()
+    assert(#list == 2, #list .. " trees")
+    local a, b = list[1], list[2]
+    assert(is(a.x, 800) and is(a.y, 100) and is(a.z, 0) and is(a.top, 1490) and is(a.w, 690) and a.kind == "bare",
+        string.format("the first: (%.0f,%.0f) %.0f..%.0f, %.0f wide", a.x, a.y, a.z, a.top, a.w))
+    assert(is(b.x, 1000) and is(b.y, 500) and is(b.top, 755) and is(b.w, 345), "the second, half as big")
+    assert(T.M.trees_read() == list, "kept")
+    T.opts.foliage = {}
+    assert(#T.M.trees_read() == 0, "searched again: none")
+end)
+
+-- a wood: a tree every `step` along and across within 50 m (none within 2 m of you), a clearing up to `clear`
+local function wood(step, kind, w, clear)
+    local list = {}
+    for x = -5000, 5000, step do
+        for y = -5000, 5000, step do
+            local d = math.sqrt(x * x + y * y)
+            if d <= 5000 and d > (clear or 200) then list[#list + 1] = { x = x, y = y, z = 0, top = 1500, w = w, kind = kind } end
+        end
+    end
+    return list
+end
+
+test("a wood: how loud and how long it rings by how dense it stands; one tree makes none", function()
+    local M = setup().M
+    local thin = M.wood_at(wood(1500, "bare", 300), 0, 0, 152)
+    local mid = M.wood_at(wood(800, "bare", 300), 0, 0, 152)
+    local dense = M.wood_at(wood(300, "bare", 600), 0, 0, 152)
+    print(string.format("  a tree every 15 m: critical distance %.0f m; every 8 m: %.0f m, %.1f s; every 3 m: %.0f m",
+        thin and thin.rc or -1, mid.rc, mid.rt[2], dense.rc))
+    assert(thin.rc > mid.rc and mid.rc > dense.rc and dense.rc == M.WOOD_NEAR, "denser: louder, never nearer than WOOD_NEAR")
+    assert(is(mid.rt[2], 1.5) and is(M.wood_at(wood(800, "snowy", 300), 0, 0, 152).rt[2], 0.9), "by the kind of its trees")
+    -- (their density x their width: a tree every 8 m, 3 m wide, block 4.7 % of the way per
+    -- metre; this wood ends 50 m off, where a sixth of the weight is still to come)
+    local b = 1 / mid.l + M.WOOD_FEW
+    assert(b > 0.8 * 0.047 and b < 0.047, "a free way of " .. mid.l .. " m")
+    local none, near2 = M.wood_at({ { x = 500, y = 0, z = 0, top = 1500, w = 690, kind = "bare" } }, 0, 0, 152)
+    assert(none == nil and #near2 == 1, "one tree 5 m off: no wood, but near you")
+    assert(M.wood_at(wood(800, "bare", 300), 0, 0, 3000) == nil, "all far below you")
+end)
+
+test("in a wood: its own reverb from all round, a near tree's echo; not in a house", function()
+    local T = setup({ phys = true })
+    local M = T.M
+    WORLD = {}
+    M.trees_read = function() return T.trees or {} end
+    local open = measure(T, false, false, "soil")
+    assert(open.wood == 0 and open.rtM < 0.3, "an open field")
+    local base0 = T.walls[#T.walls].base
+    T.trees = wood(800, "bare", 300, 1000)
+    T.trees[#T.trees + 1] = { x = 0, y = 430, z = 0, top = 1500, w = 300, kind = "bare" }   -- (one 4.3 m to your right)
+    local w = measure(T, false, false, "soil")
+    print(string.format("  open field %.2f s, wet %.2f; in the wood %.2f s, critical distance %.1f m, wet %.2f, %.0f%% of it the trees'",
+        open.rtM, open.wet, w.rtM, w.rc, w.wet, 100 * w.wood))
+    assert(w.wood > 0.8 and w.rtM > 1.1 and w.rtM < 1.6, "it rings as woods do")
+    assert(w.wet > open.wet and w.wet < 0.5, "but quietly")
+    assert(math.abs(T.echoes[4].delay - 2 * 400 / 34.3) < 0.01 and T.echoes[4].gain > 0, "the near one answers: " .. T.echoes[4].delay)
+    assert(T.echoes[12].gain < T.echoes[4].gain, "the wood's edge on the left: weaker")
+    assert(T.walls[#T.walls].base > base0 + 0.2, "from all round you")
+    -- a wall between you and it
+    WORLD = { { -200, 200, 300, 320, 0, 600, mesh = "Stone_Wall" } }
+    ring(T)
+    assert(math.abs(T.echoes[4].delay - 600 / 34.3) < 0.01, "the wall before it answers instead")
+    WORLD = room_walls(-200, 200, -250, 250, 300, "Wood_Wall")
+    local hut = measure(T, true, false, "wood")
+    assert(hut.wood == nil and M.echo.wood == nil and T.walls[#T.walls].base == base0, "in a hut in the wood: only the hut")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))
