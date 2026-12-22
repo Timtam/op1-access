@@ -122,6 +122,24 @@ do
     check(near(w.floor(1110, 2020, 900), 50 + 80) and near(w.floor(1120, 2010, 900), 50 + 80), "and both of the next quad, on either side of its diagonal")
 end
 
+-- what a ray hit has its names, a terrain and a solid (the nearer one's); an older file has none
+do
+    local t = terrain(0, function() return 0 end)
+    t.terrain[1][12], t.names = 1, { { "", "Landscape_0", "MlsMI_Snow_Grd_Snow_01" }, { "ObjMD_Rock_A", "ObjMD_Rock_A_3", "FootStep_Rock", 50, 150, 20, 20 } }
+    t[1] = box(1200, 2150, 50, 150, 20, 20)
+    t[1][9] = 2
+    local w = W.load(t)
+    local function down(x, y, ch)
+        local _, hit, oh = w.line_blocked(nil, nil, x, y, 500, x, y, 0, ch)
+        return hit and oh.Who and oh.Who[3]
+    end
+    check(down(1100, 2150, 0) == "MlsMI_Snow_Grd_Snow_01", "the terrain: " .. tostring(down(1100, 2150, 0)))
+    check(down(1200, 2150, 0) == "FootStep_Rock", "the rock on it: " .. tostring(down(1200, 2150, 0)))
+    t.names = nil
+    local _, hit, oh = W.load(t).line_blocked(nil, nil, 1200, 2150, 500, 1200, 2150, 0, 0)
+    check(hit and oh.Who == nil, "a file without names")
+end
+
 -- every hit found is a hit, and the first: random solids and ways
 do
     math.randomseed(7)

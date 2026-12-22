@@ -34,6 +34,15 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
   (D_Desert_2_1, BPI_Com_Bridge_E2) stood as a ridge 344 high where you walk across it.
 - Foliage (a mesh with many instances, each with a matrix), and what a placed Blueprint
   (torches, lanterns, stage props) takes from its class: a level saves only what differs.
+- What each solid is (`names`, by the number at the end of its row), as the shim's
+  `TraceHit` tells it in the game: its mesh, its actor, its physical material -- the
+  footsteps' ground, or the material a terrain is drawn with --, the height of its drawn
+  bounds and half their size.
+- What the radar's room model reads out of the game's memory, because no trace meets it:
+  `trees` (every tree of the foliage: its foot, how wide and high it is drawn) and `houses`
+  (the box each building is drawn in: its middle, bottom and top, the way it is turned,
+  half its size). The buildings of nearly every town have no collision; what stops you
+  are blocking volumes along their walls.
 
 ## 2. A search
 
@@ -244,21 +253,33 @@ numbers instead of by walking there.
 
 - The context is `out` (a town, a field), `house`, `cave` (the game's reverb flag) or
   `hall` (a level of `M.ROOM_HALLS`; `RING_LEVEL` names it).
-- The world files carry no mesh names: every wall is "unknown" unless `RING_MAT=stone`
-  (or `wall`, `wood`, `light`) says what it is. `RING_FLOOR` sets the floor's footstep
-  material (default stone), `RING_HIGHPER=0` leaves the high ring out. `RING_SPACE=1`
-  adds the spaces beside the spot (`M.space_scan`: alleys, archways, yards behind a gap,
-  each with its mouth and its sound) and the traces the scan took. `RING_SPACE=2` also
-  prints the fronts the fan found, each front's points along it (`o` the front is there,
-  `-` the ray goes into an opening, `x` something stands before the front), and every
-  ray of each space's own ring (where it ends, how squarely it meets its wall, whether it
-  goes out through the mouth).
+- The world file's names say what the walls and the floor are made of, and its trees and
+  houses are there as in the game. `RING_MAT=stone` (or `wall`, `wood`, `light`) makes
+  every wall that instead, `RING_FLOOR` the floor; a file from before 2026-12-22 needs
+  both, its walls are "unknown" otherwise. `RING_HIGHPER=0` leaves the high ring out.
+  `RING_SPACE=1` adds the spaces beside the spot (`M.space_scan`: alleys, archways, yards
+  behind a gap, each with its mouth and its sound) and the traces the scan took.
+  `RING_SPACE=2` also prints the fronts the fan found, each front's points along it (`o`
+  the front is there, `-` the ray goes into an opening, `x` something stands before the
+  front), and every ray of each space's own ring (where it ends, how squarely it meets its
+  wall, whether it goes out through the mouth).
 - Per spot it prints the ring's free distances, its bounds (in enclosed contexts by the
   player's own profile, with the invisible walls), the room's shape with the high ring, and the room: area, width, the assumed
-  height, the decay of lows, mids and highs, pre-delay, size and level.
+  height, the decay of lows, mids and highs, pre-delay, size, level and critical distance,
+  and the share of a wood round you.
 
 Example, the cathedral's nave in Heiligenbrück (2026-11-29, `RING_MAT=stone`):
 
     at (0,0) floor 100: ... room hall: 788 m2, 16.1 m wide, 15.4 m high -> 7.03/4.88/2.30 s
     (as outdoors, before the hall: 796 m2 ... -> 1.69/1.52/1.12 s; without the high ring a
     3.5 m wide corridor between the pews)
+
+How a whole area sounds, instead of one spot:
+
+    build\shim\lua.exe scripts\router-sim\ring.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\F_Snow_1_1.lua out walk 60 1 <x,y,z> ...
+
+walks to 60 places at random from the given ones (1: the seed; `walk.lua`'s body) and sums
+up what the ring's rays end at there and the room's numbers, from low to high. Run it with
+an old and a new `main.lua` to see what a change does. As a module, `dofile("ring.lua")`
+gives a function of `main.lua`'s text and a world that returns `M` with `M.ring_at`.

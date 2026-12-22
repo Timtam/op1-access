@@ -33,18 +33,34 @@ The meshes and Blueprints the level uses are extracted into --work (default: nex
 <out.lua>, folder "assets"); the pak's file list is kept there too. The output is game
 data: keep it out of the repository.
 
-Output: a Lua chunk returning { {flags, x0, x1, y0, y1, z0, z1, {nx, ny, nz, d, ...}}, ... }
+Output: a Lua chunk returning { {flags, x0, x1, y0, y1, z0, z1, {nx, ny, nz, d, ...}, who}, ... }
 -- each solid's bounds and its faces' planes (outward normals, n.p <= d inside); flags
 1 = channel 0 sees it, 2 = the capsule's profile does, 4 = a KSMapEditor fence box, 8 = the
 plate of one triangle (its two sides come first). And, as the table's field "terrain", the
-heightfields: { {ox, oy, oz, ax, ay, bx, by, zs, nu, nv, {h, ...}}, ... } -- the point (u, v)
-of one, 0..nu-1 and 0..nv-1, lies at (ox + u ax + v bx, oy + u ay + v by), at the height
-oz + h[u nv + v + 1] zs; each quad is two triangles, split from its corner (u, v) to
+heightfields: { {ox, oy, oz, ax, ay, bx, by, zs, nu, nv, {h, ...}, who}, ... } -- the point
+(u, v) of one, 0..nu-1 and 0..nv-1, lies at (ox + u ax + v bx, oy + u ay + v by), at the
+height oz + h[u nv + v + 1] zs; each quad is two triangles, split from its corner (u, v) to
 (u + 1, v + 1).
+who (none for a blocking volume) is a row of the field "names", what a ray that hits it
+learns in the game (the shim's TraceHit): { mesh, actor, physical material [, the
+component's drawn bounds: z from, z to, half its width along x, along y] }. The physical
+material is the one the engine takes for simple collision: the component's own, the
+BodySetup's, or its first drawn material's (FootStep_Snow, FootStep_Rock ...). The terrain
+has none worth the name (DefaultPhysicalMaterial everywhere): its drawn material stands
+there, as the shim gives it (MlsMI_Snow_Grd_Snow_01 ...).
+And, as the table's field "trees", every tree the level's foliage draws, solid or not:
+{ {x, y, z, who, width, height}, ... } -- its foot, its drawn size. The big trees of the
+forest fields have no collision at all, no ray meets them; the radar's reverb counts them by
+their places (main.lua's M.trees_read).
+And, as "houses", every building the level draws: { {x, y, z from, z to, ux, uy, half its
+size along (ux, uy), half across, who}, ... }. The towns' houses have no collision of their
+own, blocking volumes stand along their walls; the radar takes them from here (main.lua's
+M.houses_read, by the same names and sizes).
 """
 import importlib.util
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -204,6 +220,67 @@ def instances(b):
     return []
 
 
+def trees(level, game, names):
+    """the trees of the level's foliage: (x, y, z, row of names, width, height), a row added
+    per component"""
+    found = []
+    for i, e in enumerate(level.exports):
+        if not (level.cls(e).startswith("Foliage") and level.cls(e).endswith("InstancedStaticMeshComponent")):
+            continue
+        r = level.props(i).get("StaticMesh")
+        path = import_package(level, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+        if path and "_tree_" in path.rsplit("/", 1)[1].lower():
+            found.append((i, e, path))
+    game.fetch({path for _, _, path in found})
+    out = []
+    for i, e, path in found:
+        loc, rot, sc = game.transform(level, i)
+        m = rotmat(*rot)
+        mid, half = game.mesh_info(path)[0] or ((0, 0, 0), (0, 0, 0))
+        names.append([path.rsplit("/", 1)[1], level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "", ""])
+        for t in instances(level.data(i)):
+            d = apply(m, (t[12] * sc[0], t[13] * sc[1], t[14] * sc[2]))
+            wide, high = math.hypot(*t[0:3]) * sc[0], math.hypot(*t[8:11]) * sc[2]
+            out.append((loc[0] + d[0], loc[1] + d[1], loc[2] + d[2], len(names),
+                        2 * max(half[0], half[1]) * wide, (mid[2] + half[2]) * high))
+    return out
+
+
+HOUSE = re.compile(r"mbdmd_|co_bpi_bd_|objmd_church|objmd_hall|obpmd_palace_a_|objmd_desert_palace$")
+
+
+def houses(level, game, names):
+    """the buildings the level draws (main.lua's M.HOUSE_NAMES and sizes)"""
+    found = []
+    for i, e in enumerate(level.exports):
+        if level.cls(e) != "StaticMeshComponent":
+            continue
+        pr, path = game.full(level, i)
+        n = path.rsplit("/", 1)[1].lower() if path else ""
+        if not HOUSE.match(n) or "_add_" in n or "church_a_room" in n:
+            continue
+        actor = level.props(e["outer"] - 1) if e["outer"] > 0 else {}
+        if pr.get("bVisible") is False or pr.get("bHiddenInGame") or actor.get("bHidden"):
+            continue
+        found.append((i, e, path))
+    game.fetch({path for _, _, path in found})
+    out = []
+    for i, e, path in found:
+        box = game.mesh_info(path)[0]
+        if not box:
+            continue
+        loc, rot, sc = game.transform(level, i)
+        m = rotmat(0.0, rot[1], 0.0)
+        d = apply(m, tuple(box[0][k] * sc[k] for k in range(3)))
+        ux, uy, _ = apply(m, (1.0, 0.0, 0.0))
+        hx, hy, hz = (abs(box[1][k] * sc[k]) for k in range(3))
+        if 2 * max(hx, hy) < 300 or 2 * min(hx, hy) < 150 or 2 * hz < 250:
+            continue
+        names.append([path.rsplit("/", 1)[1], level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "", ""])
+        out.append((loc[0] + d[0], loc[1] + d[1], loc[2] + d[2] - hz, loc[2] + d[2] + hz, ux, uy, hx, hy, len(names)))
+    return out
+
+
 class Game:
     """the game's packages, taken from the pak as they are needed, and what their objects are
     with what they inherit"""
@@ -274,12 +351,21 @@ class Game:
         return (p, found[0]) if found else None
 
     def full(self, pkg, i, depth=0):
-        """export i's properties over its template's, and its mesh's package"""
+        """export i's properties over its template's, and its mesh's package; "_material" and
+        "_physical" among them: the packages of its first drawn material and of its own
+        physical material, where it names them"""
         key = (id(pkg), i)
         if key not in self.merged:
-            own = pkg.props(i)
+            own = dict(pkg.props(i))
             sm = own.get("StaticMesh")
             mesh = import_package(pkg, sm[1]) if isinstance(sm, tuple) and sm[0] == "ref" else None
+            first = (own.get("OverrideMaterials") or [None])[0]
+            body = own.get("BodyInstance")
+            for k, r in (("_material", first),
+                         ("_physical", body.get("PhysMaterialOverride") if isinstance(body, dict) else None)):
+                path = import_package(pkg, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+                if path:
+                    own[k] = path
             t = self.template(pkg, i) if depth < 6 else None
             out = {}
             if t:
@@ -291,6 +377,54 @@ class Game:
                 out[k] = dict(out[k], **v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
             self.merged[key] = (out, mesh)
         return self.merged[key]
+
+    def mesh_info(self, path):
+        """a mesh's bounds (their middle, half their size) and the packages of its body's
+        physical material and of its first drawn one"""
+        p, bounds, phys, first = self.package(path), None, None, None
+        for i, e in enumerate(p.exports if p else []):
+            c = p.cls(e)
+            if c == "BodySetup":
+                r = p.props(i).get("PhysMaterial")
+                phys = import_package(p, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+            elif c == "StaticMesh":
+                pr = p.props(i)
+                b = pr.get("ExtendedBounds")
+                if isinstance(b, dict) and "Origin" in b and "BoxExtent" in b:
+                    bounds = (b["Origin"], b["BoxExtent"])
+                m = (pr.get("StaticMaterials") or [None])[0]
+                r = m.get("MaterialInterface") if isinstance(m, dict) else None
+                first = import_package(p, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+        return bounds, phys, first
+
+    def material(self, path):
+        """a drawn material's physical material's package and its parent's, by itself"""
+        p = self.package(path)
+        for i, e in enumerate(p.exports if p else []):
+            if p.cls(e) in ("Material", "MaterialInstanceConstant"):
+                pr = p.props(i)
+                return tuple(import_package(p, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+                             for r in (pr.get("PhysMaterial"), pr.get("Parent")))
+        return None, None
+
+    def fetch_materials(self, paths):
+        """drawn materials and what they inherit from"""
+        todo = set(paths)
+        for _ in range(8):
+            self.fetch(todo)
+            todo = {self.material(q)[1] for q in todo} - {None}
+            if not todo:
+                break
+
+    def physical(self, path):
+        """the name of a drawn material's physical material: its own or its parent's"""
+        for _ in range(8):
+            if not path:
+                break
+            phys, path = self.material(path)
+            if phys:
+                return phys.rsplit("/", 1)[1]
+        return "DefaultPhysicalMaterial"
 
     def transform(self, pkg, ci, depth=0):
         """a component's location, rotation, scale in the level (the parents' yaw only, as
@@ -327,7 +461,7 @@ def main():
     game.fetch_templates(level)
 
     # what the level places: meshes (with their package) and the collision Blueprints
-    comps, packages = [], set()
+    comps, packages, names, drawn = [], set(), [], {}
     for i, e in enumerate(level.exports):
         c = level.cls(e)
         if c == "StaticMeshComponent" or c.endswith("InstancedStaticMeshComponent"):
@@ -336,30 +470,40 @@ def main():
             if not (path and flags):
                 continue
             tf = game.transform(level, i)
+            names.append([path.rsplit("/", 1)[1], level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "", ""])
+            drawn[len(names)] = (path, pr.get("_physical"), pr.get("_material"))
             if c == "StaticMeshComponent":
-                comps.append((path, flags, tf, None))
+                comps.append((path, flags, tf, None, len(names)))
             else:
-                comps += [(path, flags, tf, m) for m in instances(level.data(i))]
+                comps += [(path, flags, tf, m, len(names)) for m in instances(level.data(i))]
             packages.add(path)
         elif c.startswith("KSMapEditorBP_") and c.endswith("_Collision_C"):
             path = import_package(level, e["class"])
             if path:
                 rc = ld.root(level, i)
                 tf = game.transform(level, rc) if rc is not None else ((0, 0, 0), (0, 0, 0), (1, 1, 1))
-                comps.append(("BP:" + path, 1 | 2 | 4, tf, None))
+                names.append(["", e["name"], "DefaultPhysicalMaterial"])
+                comps.append(("BP:" + path, 1 | 2 | 4, tf, None, len(names)))
                 packages.add(path)
     game.fetch(packages)
 
+    # what a ray learns of them: the physical material, the drawn bounds
+    info = {path: game.mesh_info(path) for path, _, _ in drawn.values()}
+    game.fetch_materials({m or info[path][2] for path, _, m in drawn.values()} - {None})
+    for k, (path, own, mat) in drawn.items():
+        body = own or info[path][1]
+        names[k - 1][2] = body.rsplit("/", 1)[1] if body else game.physical(mat or info[path][2])
+
     solids = []
 
-    def add(pts, flags):
+    def add(pts, flags, who=None):
         pl = planes(pts)
         if not pl:
             return
         xs, ys, zs = [p[0] for p in pts], [p[1] for p in pts], [p[2] for p in pts]
-        solids.append((flags, (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)), pl))
+        solids.append((flags, (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)), pl, who))
 
-    def add_plate(a, b, c, flags):
+    def add_plate(a, b, c, flags, who):
         """a triangle, 1 thick (under it, if it has an underside)"""
         u, v = [b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)]
         n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
@@ -381,7 +525,7 @@ def main():
         low = [tuple(p[k] - n[k] for k in range(3)) for p in (a, b, c)]
         lo = [min(p[k] for p in (a, b, c, *low)) for k in range(3)]
         hi = [max(p[k] for p in (a, b, c, *low)) for k in range(3)]
-        solids.append((flags | 8, (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]), pl))
+        solids.append((flags | 8, (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]), pl, who))
 
     # meshes: their BodySetup's simple collision, or their triangles
     geo = {}
@@ -422,7 +566,8 @@ def main():
         return els
 
     nmesh = nbox = ntri = 0
-    for path, flags, (loc, rot, sc), inst in comps:
+    reach = {}   # (each component's drawn bounds)
+    for path, flags, (loc, rot, sc), inst, who in comps:
         m = rotmat(*rot)
         if path.startswith("BP:"):
             # a KSMapEditor collision Blueprint: its BoxComponent templates (fences)
@@ -439,7 +584,7 @@ def main():
                 d = apply(m, (bl[0] * sc[0], bl[1] * sc[1], bl[2] * sc[2]))
                 c = (loc[0] + d[0], loc[1] + d[1], loc[2] + d[2])
                 brot = tuple(a + b for a, b in zip(rot, pr.get("RelativeRotation", (0.0, 0.0, 0.0))))
-                add(box_corners(c, brot, be[0] * bs[0] * sc[0], be[1] * bs[1] * sc[1], be[2] * bs[2] * sc[2]), flags)
+                add(box_corners(c, brot, be[0] * bs[0] * sc[0], be[1] * bs[1] * sc[1], be[2] * bs[2] * sc[2]), flags, who)
                 nbox += 1
             continue
 
@@ -448,30 +593,45 @@ def main():
                 v = tuple(v[0] * inst[k] + v[1] * inst[4 + k] + v[2] * inst[8 + k] + inst[12 + k] for k in range(3))
             d = apply(m, (v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]))
             return (loc[0] + d[0], loc[1] + d[1], loc[2] + d[2])
+        if info[path][0]:
+            pts = [w(v) for v in box_corners(info[path][0][0], (0.0, 0.0, 0.0), *info[path][0][1])]
+            r = reach.setdefault(who, [math.inf, -math.inf] * 3)
+            for k in range(3):
+                r[2 * k] = min(r[2 * k], *(p[k] for p in pts))
+                r[2 * k + 1] = max(r[2 * k + 1], *(p[k] for p in pts))
         for kind, el in mesh_elements(path):
             if kind == "t":
-                add_plate(*(w(v) for v in el), flags)
+                add_plate(*(w(v) for v in el), flags, who)
                 ntri += 1
                 continue
             if kind == "c":
-                add([w(v) for v in el], flags)
+                add([w(v) for v in el], flags, who)
             else:
                 cen, brot, hx, hy, hz = el
-                add([w(v) for v in box_corners(cen, brot, hx, hy, hz)], flags)
+                add([w(v) for v in box_corners(cen, brot, hx, hy, hz)], flags, who)
             nmesh += 1
 
     # the terrain
-    terrain = []
+    terrain, lands = [], {}
     for i, e in enumerate(level.exports):
         if level.cls(e) != "LandscapeHeightfieldCollisionComponent":
             continue
-        if e["outer"] > 0 and no_collision(level.props(e["outer"] - 1).get("BodyInstance")):
+        land = level.props(e["outer"] - 1) if e["outer"] > 0 else {}
+        if no_collision(land.get("BodyInstance")):
             continue
         f = heightfield(level.data(i))
         if f:
             loc, rot, sc = game.transform(level, i)
             a, b = ld.rotz(sc[0], 0.0, rot[1]), ld.rotz(0.0, sc[1], rot[1])
-            terrain.append((*loc, *a, *b, sc[2] / 128.0, *f))
+            if e["outer"] not in lands:
+                r = land.get("LandscapeMaterial")
+                path = import_package(level, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+                names.append(["", level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "",
+                              path.rsplit("/", 1)[1] if path else "DefaultPhysicalMaterial"])
+                lands[e["outer"]] = len(names)
+            terrain.append((*loc, *a, *b, sc[2] / 128.0, *f, lands[e["outer"]]))
+
+    wood, built = trees(level, game, names), houses(level, game, names)
 
     # blocking volumes: the capsule's profile only
     nvol = 0
@@ -500,16 +660,27 @@ def main():
         f.write("-- %s's collision, written by scripts/level-collision.py (game data: not for the repository)\n"
                 % os.path.splitext(os.path.basename(umap))[0])
         f.write("return {\n")
-        for flags, b, pl in solids:
-            f.write("{%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,{%s}},\n" % (flags, *b, ",".join("%.5f,%.5f,%.5f,%.2f" % q for q in pl)))
+        for flags, b, pl, who in solids:
+            f.write("{%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,{%s}%s},\n"
+                    % (flags, *b, ",".join("%.5f,%.5f,%.5f,%.2f" % q for q in pl), ",%d" % who if who else ""))
         if terrain:
             f.write("terrain={\n")
             for q in terrain:
-                f.write("{%.2f,%.2f,%.2f,%.5f,%.5f,%.5f,%.5f,%.6f,%d,%d,{%s}},\n" % (*q[:10], ",".join(map(str, q[10]))))
-            f.write("}\n")
+                f.write("{%.2f,%.2f,%.2f,%.5f,%.5f,%.5f,%.5f,%.6f,%d,%d,{%s},%d},\n" % (*q[:10], ",".join(map(str, q[10])), q[11]))
+            f.write("},\n")
+        if wood:
+            f.write("trees={\n%s},\n" % "".join("{%.0f,%.0f,%.0f,%d,%.0f,%.0f},\n" % t for t in wood))
+        if built:
+            f.write("houses={\n%s},\n" % "".join("{%.0f,%.0f,%.0f,%.0f,%.5f,%.5f,%.0f,%.0f,%d},\n" % t for t in built))
+        f.write("names={\n")
+        for k, n in enumerate(names, 1):
+            r = reach.get(k)
+            box = ",%.1f,%.1f,%.1f,%.1f" % (r[4], r[5], (r[1] - r[0]) / 2, (r[3] - r[2]) / 2) if r else ""
+            f.write("{%s%s},\n" % (",".join(ld.lua_str(x) for x in n), box))
         f.write("}\n")
-    print("%d solids: %d mesh elements, %d triangles, %d fence boxes, %d volume pieces; %d terrain fields -> %s"
-          % (len(solids), nmesh, ntri, nbox, nvol, len(terrain), out))
+        f.write("}\n")
+    print("%d solids: %d mesh elements, %d triangles, %d fence boxes, %d volume pieces; %d terrain fields; %d trees; %d buildings -> %s"
+          % (len(solids), nmesh, ntri, nbox, nvol, len(terrain), len(wood), len(built), out))
 
 
 if __name__ == "__main__":

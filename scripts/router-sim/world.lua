@@ -1,6 +1,8 @@
 -- A level's collision (scripts/level-collision.py) as the traces the router makes:
 -- line_blocked(ksl, p, sx, sy, sz, ex, ey, ez, ch) -> ok, hit, { Distance, Normal = { X, Y, Z }
--- (the face it entered; none when it started inside) }, like main.lua's.
+-- (the face it entered; none when it started inside), Who (what it hit, a row of the world's
+-- names: { mesh, actor, physical material [, its drawn bounds] }; none in an older file) },
+-- like main.lua's.
 -- ch "pawn" is the capsule's own profile (sees everything); anything else is channel 0,
 -- which doesn't see blocking volumes. A trace that starts inside a solid hits at 0, as the
 -- game's do (the router's "no room to stand" test relies on it). The terrain (the world's
@@ -14,7 +16,7 @@ local W = {}
 
 -- a heightfield ready for rays: the way from the level into its own quads, its box
 local function field(t)
-  local ox, oy, oz, ax, ay, bx, by, zs, nu, nv, h = table.unpack(t)
+  local ox, oy, oz, ax, ay, bx, by, zs, nu, nv, h, who = table.unpack(t)
   local lo, hi = math.huge, -math.huge
   for i = 1, #h do lo, hi = math.min(lo, h[i]), math.max(hi, h[i]) end
   local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
@@ -23,7 +25,7 @@ local function field(t)
     x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
   end
   return { ox = ox, oy = oy, oz = oz, ax = ax, ay = ay, bx = bx, by = by, zs = zs, det = ax * by - ay * bx,
-           nu = nu, nv = nv, h = h, x0 = x0, x1 = x1, y0 = y0, y1 = y1, lo = lo, hi = hi }
+           nu = nu, nv = nv, h = h, x0 = x0, x1 = x1, y0 = y0, y1 = y1, lo = lo, hi = hi, who = who }
 end
 
 -- where the segment s + t d, t from 0 to 1, comes through a heightfield from above: t and the
@@ -240,7 +242,7 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
     local lx0, lx1, ly0, ly1 = min(sx, ex), max(sx, ex), min(sy, ey), max(sy, ey)
     local lz0, lz1 = min(sz, ez), max(sz, ez)
     stamp = stamp + 1
-    local best, bn
+    local best, bn, bw
     for gx = floor(lx0 / GS), floor(lx1 / GS) do
       for gy = floor(ly0 / GS), floor(ly1 / GS) do
         local k = gx * 100000 + gy
@@ -251,7 +253,7 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
             if tseen[i] ~= stamp then
               tseen[i] = stamp
               local at, nm = field_hit(T[i], sx, sy, sz, dx, dy, dz)
-              if at and (not best or at < best) then best, bn = at, nm end
+              if at and (not best or at < best) then best, bn, bw = at, nm, T[i].who end
             end
           end
         end
@@ -288,7 +290,7 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
                   end
                 end
                 if not miss and (not best or t0 < best) then
-                  best = t0
+                  best, bw = t0, s[9]
                   bn = fn and { X = pl[fn], Y = pl[fn + 1], Z = pl[fn + 2] } or nil
                 end
               end
@@ -297,7 +299,9 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
         end
       end
     end
-    if best then return true, true, { Distance = best * sqrt(dx * dx + dy * dy + dz * dz), Normal = bn } end
+    if best then
+      return true, true, { Distance = best * sqrt(dx * dx + dy * dy + dz * dz), Normal = bn, Who = bw and S.names and S.names[bw] }
+    end
     return true, false, nil
   end
   -- one hull in the capsule's way: when they meet (0 to 1, before `best`), the way out, and
