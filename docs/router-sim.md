@@ -19,15 +19,21 @@ Then build its collision:
     python -I -X utf8 scripts\level-collision.py <out>\...\F_Mount_1_1.umap "<pak>" <dir>\F_Mount_1_1.lua
 
 It extracts the meshes and Blueprints the level uses into `<dir>\assets` (the first run
-also lists the pak, about a minute) and writes every solid as convex planes: the ground
-and cliff meshes' convex collision, every other mesh's simple collision (boxes, convexes),
-the KSMapEditor fence boxes along terrace edges, and the blocking volumes. The file is game
-data: keep it out of the repository.
+also lists the pak, about a minute; the list is kept there) and writes every solid as convex
+planes: the ground and cliff meshes' convex collision, every other mesh's simple collision
+(boxes, convexes), the KSMapEditor fence boxes along terrace edges, and the blocking
+volumes. The file is game data: keep it out of the repository.
 
-Meshes whose collision is their triangles (`CollisionTraceFlag: CTF_UseComplexAsSimple`)
-are left out; the last line counts them. Their convex hulls are filled blobs the game never
-traces: the bridge in the Höhle der Echsenmenschen (D_Desert_2_1, BPI_Com_Bridge_E2) stood
-as a ridge 344 high where you walk across it. So a way over such a mesh is missing offline.
+Since 2026-12-22 also what was missing before; a file written earlier lacks it:
+
+- The terrain (a Landscape: 103 of the 244 area levels, all the snow hills among them), as
+  heightfields beside the solids.
+- Meshes whose collision is their triangles (`CollisionTraceFlag: CTF_UseComplexAsSimple`,
+  heaps of snow, a bridge's end pieces): each triangle a plate 1 thick. Their simple hulls
+  are filled blobs the game never traces; the bridge in the Höhle der Echsenmenschen
+  (D_Desert_2_1, BPI_Com_Bridge_E2) stood as a ridge 344 high where you walk across it.
+- Foliage (a mesh with many instances, each with a matrix), and what a placed Blueprint
+  (torches, lanterns, stage props) takes from its class: a level saves only what differs.
 
 ## 2. A search
 
@@ -167,7 +173,8 @@ south part's lower floor, which the walk had called "not reachable":
 - Only the search: no walking, no people, no battles; doors only as given (`door=`; their
   collision is in the level: shut, unless `open=`), and so the walls learned from bumps
   (`wall=`). The area box comes from the level's own extent, not from the field objects.
-- No landscape terrain, and no meshes that collide by their triangles (section 1).
+- The terrain stops a trace that comes from above it, none from below, as a heightfield
+  does in the game. Capsules and spheres among a mesh's simple collision are boxes here.
 - The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua`,
   `via.lua` and the unit tests (`tests/lua/router_test.lua` and `via_test.lua`, made-up
   levels of boxes) share; when a marker moves, it names it. The cut ends at

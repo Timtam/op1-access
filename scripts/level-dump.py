@@ -71,8 +71,7 @@ class Package:
         self.exports = []
         for _ in range(exp_count):
             ci, _si = self.i32(), self.i32()
-            if ver >= 508:
-                self.i32()  # template
+            template = self.i32() if ver >= 508 else 0  # (what it takes its unsaved properties from)
             outer, name = self.i32(), self.fn()
             self.i32()  # flags
             if ver >= 511:
@@ -86,7 +85,8 @@ class Package:
                 self.o += 4
             if ver >= 507:
                 self.o += 20
-            self.exports.append({"class": ci, "outer": outer, "name": name, "size": size, "off": off})
+            self.exports.append({"class": ci, "outer": outer, "name": name, "size": size, "off": off,
+                                 "template": template})
 
     # header readers
     def i32(self):
@@ -132,10 +132,14 @@ class Package:
             return self.imports[-c - 1]["name"]
         return "export:" + self.exports[c - 1]["name"] if c > 0 else "?"
 
-    def props(self, i):
+    def data(self, i):
+        """export i's bytes: its tagged properties, then what its class writes itself"""
         ex = self.exports[i]
         off = ex["off"] - self.total
-        b = self.e[off:off + ex["size"]]
+        return self.e[off:off + ex["size"]]
+
+    def props(self, i):
+        b = self.data(i)
         try:
             return Props(self, b).read(0, len(b))[0]
         except Exception as err:  # an unknown layout: what was read so far is lost

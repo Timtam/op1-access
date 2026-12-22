@@ -488,8 +488,9 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   narrow diagonal at (1594,-1851) and a steep drop after it, neither seen in the game), one
   longer (Steingrad, 483 -> 1057: the start's own grid now finds the way through that
   diagonal, before only a shifted grid found the short one). The bridge on the way from
-  the user's spot (BPI_Com_Bridge_E2) collides by its triangles in the game, which the
-  rebuild leaves out, so that whole way isn't checked offline. To check in the game: walk
+  the user's spot (BPI_Com_Bridge_E2) collides by its triangles, in the rebuild since
+  2026-12-22: the whole way is found there too, (-188,1489) to the chest (pops 2205) and
+  back (1401). To check in the game: walk
   to the purple chest from chest 07; the route goes through the bend (an `xt` among the
   `ROUTE cells`), and back out of the tunnel from the chest.
 
@@ -1066,11 +1067,11 @@ Open:
   or with the volume's top (Haus Morlock from F_Cliff_2_1, the Studierzimmer from
   T_Plain_L_B, both of Riverford's mansion from T_River_M_B), all found from their spawns
   now, the rest the same. The other levels aren't rebuilt: an exit there may still have no
-  goal or a wrong one (the log's `EXIT goal` line). One exit isn't found from its own
-  spawn, before and after, F_Snow_2_2's upper one to D_Snow_2_2
-  (LevelTrigger_To_D_Snow_2_2_2): that level's snow hills are a Landscape, which the rebuilt
-  collision lacks (as for 103 of the 244 levels), so nothing is known about it in the game,
-  and the logs at hand don't show it. To check in the game: the walk from
+  goal or a wrong one (the log's `EXIT goal` line). One exit wasn't found from its own
+  spawn, F_Snow_2_2's upper one to D_Snow_2_2 (LevelTrigger_To_D_Snow_2_2_2). With the snow
+  hills in the rebuilt collision (2026-12-22) the walker finds it from the town and from the
+  lower exit; its spawn point lies inside a rock, but no exit of the neighbouring levels
+  leads there, so nobody arrives at it. To check in the game: the walk from
   Yvon's room to the cellar, and from outside back in (the door opens, then the next
   area).
 - **Exits across stairs: offline only (2026-12-18).** In Felsfall (T_Cliff_L_A)
