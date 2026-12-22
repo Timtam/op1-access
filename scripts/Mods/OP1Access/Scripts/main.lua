@@ -8375,10 +8375,11 @@ local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- cat
 
 -- Custom cue assets: drop chest/exit/npc/building/shop/wall .flac|.mp3|.wav into the
 -- mod's Assets/ folder and they replace the generated tones (played at the same
--- distance-driven ping rate). Missing files fall back to tones. Loaded once, lazily.
+-- distance-driven ping rate; the walls' without a break, M.WALLS). Missing files fall back
+-- to tones. Loaded once, lazily.
 local ASSET_DIR = M.mod_dir_abs() .. "Assets\\"   -- (Mods\OP1Access\ or ue4ss\Mods\OP1Access\)
 local CUE_FILE  = { [0] = "chest", [1] = "exit", [2] = "npc", [3] = "building", [4] = "shop", [5] = "wall", [6] = "bump", [7] = "door",
-                    [8] = "pathaction", [9] = "talk" }
+                    [8] = "pathaction", [9] = "talk", [10] = "wall", [11] = "wall", [12] = "wall" }
 local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep files small
 -- THE OBJECTS' LEVELS (2026-12-16, user: "can it be that the passages' sounds aren't heard
 -- as far as the chests'?"). They were: the shim scaled every cue to the same PEAK, and with
@@ -8391,21 +8392,48 @@ local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep 
 -- after the sound (up to a second): a cue never starts again before its end, so it held
 -- passages, buildings and shops at one ping in ~1.6 s whatever the distance.
 local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4 }
+-- THE WALLS' SOUND (2026-12-22, user: a wall.flac, "much quieter than all the other sounds,
+-- so that it is pleasant to hear"; "it is to run on in a loop, differ between the walls by
+-- the pitch alone, and get louder and quieter by how far they are"). One file, loaded once
+-- for each side at its own pitch, an endless loop (src/SpatialAudio.cpp): no pings and no
+-- reverb, the loudness alone tells the distance. By the direction's name in WALL_DIRS:
+-- cue: the shim's cue type. st: semitones up or down from the file's own pitch, half an
+-- octave from wall to wall -- ahead (high) and behind (low) the farthest apart, since the
+-- ears tell left from right by themselves but hardly front from back. trim (dB, on
+-- M.WALL_LUFS): makes the four equally loud at your ears at the same distance, or their
+-- loudness wouldn't tell it: the head Steam Audio's HRTF was measured on hears more on its
+-- left. Both measured by rendering (2026-12-22): a wall 1.5 m away is 16 dB under a person
+-- as far away and 24 under a chest, and half as loud as the tones the walls had before.
+M.WALL_LUFS = -32
+M.WALLS = {
+    up    = { cue = 5,  st = 9,  trim = 0.5 },
+    right = { cue = 10, st = 3,  trim = 0.7 },
+    left  = { cue = 12, st = -3, trim = -1.3 },
+    down  = { cue = 11, st = -9, trim = 0 },
+}
 local cues_loaded = false
 local function load_cues()
     if cues_loaded then return end
     if not (shim and shim.AudioLoadCue) then return end
     cues_loaded = true   -- once per session; changed files need a game restart
-    for ct = 0, 9 do
+    local walls = {}   -- cue type -> its side
+    for name, w in pairs(M.WALLS) do
+        walls[w.cue] = { name = name, pitch = 2 ^ (w.st / 12) }
+        CUE_LUFS[w.cue] = M.WALL_LUFS + w.trim
+    end
+    for ct = 0, 12 do
+        local w = walls[ct]
         for _, ext in ipairs(CUE_EXTS) do
             local ok, sec, filesec, lufs, gdb = false, nil, nil, nil, nil
             pcall(function()
-                ok, sec, filesec, lufs, gdb = shim.AudioLoadCue(ct, ASSET_DIR .. CUE_FILE[ct] .. "." .. ext, CUE_LUFS[ct])
+                ok, sec, filesec, lufs, gdb = shim.AudioLoadCue(ct, ASSET_DIR .. CUE_FILE[ct] .. "." .. ext, CUE_LUFS[ct],
+                    w and w.pitch or 1, w ~= nil)
             end)
             if ok then
                 if type(sec) == "number" and type(filesec) == "number" and type(lufs) == "number" and type(gdb) == "number" then
-                    log(string.format("CUE %s <- %s: %.2f s of %.2f, %.1f LUFS %+.1f dB%s", CUE_FILE[ct], ext, sec, filesec,
-                        lufs, gdb, CUE_LUFS[ct] and string.format(" (to %.1f)", CUE_LUFS[ct]) or " (peak)"))
+                    log(string.format("CUE %s <- %s: %.2f s of %.2f, %.1f LUFS %+.1f dB%s%s", CUE_FILE[ct], ext, sec, filesec,
+                        lufs, gdb, CUE_LUFS[ct] and string.format(" (to %.1f)", CUE_LUFS[ct]) or " (peak)",
+                        w and string.format(", loop %s, pitch x%.2f", w.name, w.pitch) or ""))
                 else
                     log("CUE " .. CUE_FILE[ct] .. " <- " .. ext)
                 end
@@ -9016,10 +9044,11 @@ local function line_blocked(ksl, p, sx, sy, sz, ex, ey, ez, ch)
     return true, false, nil
 end
 NV_TRACE = "pawn"   -- the router's clearance trace (a global: the main chunk is at 200 locals)
--- Which trace sees what the player bumps into? ch0 (the router's), ch1 (the wall
--- radar's: also invisible walls, but decoration too -- the router on ch1 found no
--- routes, 2026-06-27) and a trace by the player capsule's OWN collision profile, which
--- should block exactly what the character collides with. Logged on every wall bump
+-- Which trace sees what the player bumps into? ch0 (the router's), ch1 (the camera's, the
+-- wall radar's until 2026-12-22: also invisible walls, but decoration and who follows you
+-- too -- the router on ch1 found no routes, 2026-06-27) and a trace by the player capsule's
+-- OWN collision profile, which blocks exactly what the character collides with (the
+-- router's and the wall radar's now). Logged on every wall bump
 -- (bump_fire, at most every 2 s) and on Ctrl+F6, to pick the router's trace.
 M.chan_probe = function(tag)
     local p = get_player_obj(); if not p then return end
@@ -9044,6 +9073,22 @@ M.chan_probe = function(tag)
     log(string.format("CHPROBE %s at (%.0f,%.0f) profile=%s: %s", tag, px, py, prof, table.concat(parts, " | ")))
 end
 pcall(RegisterKeyBind, Key.F6, { ModifierKey.CONTROL }, function() M.in_gt(function() pcall(M.chan_probe, "key") end) end)
+-- THE WALL BESIDE YOU on one side (d: one of WALL_DIRS), up to len away: its distance from
+-- you, or nil. One ray at knee height by the player capsule's own collision profile ("pawn"):
+-- it stops at exactly what stops you, the invisible walls included (channel 0 is blind to
+-- those). Until 2026-12-22 the wall radar's ray went by channel 1, the camera's: that also
+-- stops at whoever you guide or allure -- a wall close behind you wherever you went, and walls
+-- on all four sides while they stood in you, after a battle, a scene, a new area (a quarter
+-- of the readings in three sessions' logs) -- and it missed walls that do stop you.
+M.wall_at = function(ksl, p, d, px, py, pz, len)
+    local OFF, KNEE = 12, 30   -- (close in, the trace ignores you: a wall you touch isn't skipped)
+    local ok, hit, oh = line_blocked(ksl, p,
+        px + d.dx * OFF, py + d.dy * OFF, pz + KNEE,
+        px + d.dx * len, py + d.dy * len, pz + KNEE, "pawn")
+    local hd = (ok and hit and type(oh) == "table" and type(oh.Distance) == "number") and oh.Distance or 0
+    if hd < 1 then return nil end   -- (0: the ray starts inside something, so it says nothing about a wall)
+    return hd + OFF
+end
 local function wall_probe()
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
     local p = get_player_obj()
@@ -9051,28 +9096,22 @@ local function wall_probe()
     local px, py, pz = read_actor_pos(p)
     local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
     if not (ksl and px) then speak(tr("No Kismet/pos")); return end
-    local LEN = 230
     local blocked = {}
     for _, d in ipairs(WALL_DIRS) do
-        local ok, hit, oh = line_blocked(ksl, p,
-            px + d.dx * 30,  py + d.dy * 30,  pz + 30,
-            px + d.dx * LEN, py + d.dy * LEN, pz + 30)
-        local dist = "-"
-        if type(oh) == "table" then pcall(function() if oh.Distance then dist = string.format("%.0f", oh.Distance) end end) end
-        log(string.format("WALL %s: ok=%s hit=%s dist=%s", d.name, tostring(ok), tostring(hit), dist))
-        if ok and hit then blocked[#blocked + 1] = tr(d.name) end
+        local hd = M.wall_at(ksl, p, d, px, py, pz, 230)
+        log(string.format("WALL %s: %s", d.name, hd and string.format("%.0f", hd) or "-"))
+        if hd then blocked[#blocked + 1] = tr(d.name) end
     end
     if #blocked == 0 then speak(tr("No walls near")) else speak(trf("Blocked: %s", table.concat(blocked, ", "))) end
 end
 -- ===== Wall radar (phase 4 / A6): continuous panned wall tones =====
--- Each tick, trace the 4 cardinals; a blocked direction gets a subtle continuous
--- low hum placed in that direction (shim cue type 5 = wall, continuous + quiet).
--- Dedicated source slots 28..31 so it coexists with the object beacon. Ctrl+F5
--- toggles it; Ctrl+F4 is the one-shot speech scan.
+-- Each tick, trace the 4 cardinals; a blocked direction sounds without a break from that
+-- side, quietly, at its own pitch and the louder the nearer the wall (M.WALLS).
+-- Dedicated source slots 28..31 so it coexists with the object beacon. Ctrl+F4 is the
+-- one-shot speech scan.
 local wall_on   = false
 local wall_ticks = 0
 local WALL_SLOT = { 28, 29, 30, 31 }   -- one shim source per WALL_DIRS entry
-local WALL_CUE  = 5
 -- Walls are heard within WALL_LEN, fading from loud (pressed against one) to silent at
 -- the edge; objects reach farther (BEACON_RANGE), so walls don't ping all around you.
 -- (450 since 2026-11-23, was 175: a wall was then always loud or very loud, never quiet.)
@@ -9088,47 +9127,50 @@ M.RADAR_SLOPE, M.WALL_SLOPE = 9, 6.0206
 M.audio_set_ranges = function()
     if shim and shim.AudioSetRanges then pcall(shim.AudioSetRanges, BEACON_RANGE, WALL_LEN, M.RADAR_SLOPE, M.WALL_SLOPE) end
 end
-local function wall_step()   -- driven by radar_pump while wall_on
+-- Driven by radar_pump while wall_on, and between its runs by M.wall_frame (quick: the
+-- pump's player, nothing looked up).
+local function wall_step(quick)
+    local now = os.clock()
+    M.wall_t = now
     wall_ticks = wall_ticks + 1
-    -- function-local (avoids the chunk's 200-local cap). One knee-height ray per
-    -- cardinal, on trace channel CH=1: channel 0 is blind to OT's invisible
-    -- collision walls (confirmed -- the archway/fence barriers BLOCK ch 1-5, IGNORE
-    -- ch 0), while ch 1 catches both those and normal vertical walls. Start close in
-    -- (12u; the trace ignores self) so a wall you're pressed against isn't skipped.
-    local OFF, KNEE, CH = 12, 30, 1
+    local tell = now - (M.wall_logt or -9) >= 2
+    if tell then M.wall_logt = now end
     pcall(function()
-        local p = get_player_obj()
+        local p, ksl
+        if quick then
+            if M.tr_native ~= true or not M.handle_ok(M.wall_p) then return end
+            p = M.wall_p.o
+        else
+            p = get_player_obj()
+            M.wall_p = p and M.handle(p) or nil
+            ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+        end
         local px, py, pz
         if p then px, py, pz = read_actor_pos(p) end
-        local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-        if not (px and ksl) then
-            if wall_ticks % 16 == 0 then log(string.format("WALLTICK #%d no px/ksl", wall_ticks)) end
+        if not (px and (quick or ksl)) then
+            if tell then log(string.format("WALLTICK #%d no px/ksl", wall_ticks)) end
             return
         end
         pcall(function() shim.AudioSetListener(px, py, pz) end)
         local nblk = 0
         local dbg = {}
         for i, d in ipairs(WALL_DIRS) do
-            local ok, hit, oh = line_blocked(ksl, p,
-                px + d.dx * OFF,      py + d.dy * OFF,      pz + KNEE,
-                px + d.dx * WALL_LEN, py + d.dy * WALL_LEN, pz + KNEE, CH)
-            local slot = WALL_SLOT[i]
-            if ok and hit then
+            local slot, cue = WALL_SLOT[i], M.WALLS[d.name].cue
+            local hd = M.wall_at(ksl, p, d, px, py, pz, WALL_LEN)
+            if hd then
                 nblk = nblk + 1
-                local hd = 120
-                if type(oh) == "table" then pcall(function() if type(oh.Distance) == "number" and oh.Distance >= 1 then hd = oh.Distance end end) end
                 if hd < 30 then hd = 30 elseif hd > WALL_LEN then hd = WALL_LEN end
                 wall_blocked[d.name] = (hd <= WALL_BUMP_LEN) or nil   -- shared with bump detection
                 -- (the player's radar off -- the game's O, M.radar_poll: the wall still
                 -- counts for the bumps, its tone is off)
-                pcall(function() shim.AudioSetSource(slot, not M.radar_off, px + d.dx * hd, py + d.dy * hd, pz, WALL_CUE) end)
+                pcall(function() shim.AudioSetSource(slot, not M.radar_off, px + d.dx * hd, py + d.dy * hd, pz, cue) end)
                 dbg[#dbg + 1] = string.format("%s%.0f", d.name:sub(1, 1), hd)
             else
                 wall_blocked[d.name] = nil
-                pcall(function() shim.AudioSetSource(slot, false, 0, 0, 0, WALL_CUE) end)
+                pcall(function() shim.AudioSetSource(slot, false, 0, 0, 0, cue) end)
             end
         end
-        if wall_ticks % 16 == 0 then
+        if tell then
             log(string.format("WALLTICK #%d pos=(%.0f,%.0f) blk=%d %s", wall_ticks, px, py, nblk, table.concat(dbg, " ")))
         end
     end)
@@ -20056,7 +20098,7 @@ radar_pump = function(src)
             pcall(beacon_deactivate_all)
             wall_blocked = {}
             for _, slot in ipairs(WALL_SLOT) do
-                pcall(function() shim.AudioSetSource(slot, false, 0, 0, 0, WALL_CUE) end)
+                pcall(function() shim.AudioSetSource(slot, false, 0, 0, 0, 0) end)
             end
         end
     end
@@ -20088,8 +20130,25 @@ radar_pump = function(src)
             pump_n.hook or 0, pump_n.loop or 0, pump_n.key or 0))
     end
 end
+-- THE WALLS BETWEEN THE PUMPS (2026-12-22). Their sound runs without a break now, and with
+-- the pump's eight distances a second its loudness would climb in steps and late (rendered:
+-- walking up to a wall, up to 2.2 dB from one 21 ms to the next, then hardly anything, and
+-- 7 dB short when you touch it). So their four rays go out ~30 times a second, on a timer
+-- of the game thread run every frame, as the keys and the pad: at most 1.1 dB, evenly, and
+-- there 70 ms after you touch it. Only on the pump's word: it said "exploring" within the
+-- last 0.15 s. After a hitch or a load the pump looks at the world first.
+M.wall_frame = function()
+    local now = os.clock()
+    if not (wall_on and audio_inited) or now - pump_lastt > 0.15 or now - (M.wall_t or 0) < 0.03 then return end
+    if not M.fg_ok() then return end
+    wall_step(true)
+end
 do
     local okl = start_pump_loop()
+    if EngineTickAvailable and LoopInGameThreadAfterFrames then
+        local okw, h = pcall(LoopInGameThreadAfterFrames, 1, function() pcall(M.wall_frame) end)
+        log("walls: read on the game thread between the pumps: " .. tostring(okw and h))
+    end
     pcall(arm_pump_tickhook)
     local armed = 0
     for _ in pairs(pump_hooked) do armed = armed + 1 end

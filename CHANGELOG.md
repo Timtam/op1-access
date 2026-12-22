@@ -45,6 +45,15 @@ turns that section into the next version and uses it as the release notes.
 - “Not reachable” is checked again on another floor and after a story scene. When the
   story gets you out of a pit in Yvon's birthplace, the list still called everything in
   the hall above “not reachable”, as it had been from the pit.
+- The walls have a new sound. Instead of beeps you hear a soft, steady sound from each side
+  that has a wall within 4.5 m, and it gets louder as you get nearer. It is the same sound
+  at four pitches, so that you can tell the walls apart: ahead the highest, then right, then
+  left, behind the lowest. It is much quieter than everything else on the radar. A
+  `wall.flac` of your own in the `Assets` folder is played the same way.
+- The radar no longer hears walls where there are none. Someone who walks along with you,
+  because you guide or allure them, counted as a wall close behind you wherever you went,
+  and after a battle or a new area as a wall on every side. Now only what really stops you
+  counts.
 
 ### Battles
 

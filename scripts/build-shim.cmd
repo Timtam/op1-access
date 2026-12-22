@@ -185,6 +185,25 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [build] Reverb test passed.
+:: The radar as you hear it: the shim's own renderer into memory (no sound device), with the
+:: levels main.lua sets and the sounds the mod ships: the walls' loops.
+cl /nologo /O2 /EHsc /std:c++20 /I"%STEAMAUDIO%\include" /I"%MINIAUDIO%" "%REPO%\tests\cpp\radar_render_test.cpp" /Fe:"%BUILD%\radar_render_test.exe" ^
+   /link "%STEAMAUDIO%\lib\windows-x64\phonon.lib" user32.lib ole32.lib advapi32.lib >"%BUILD%\radar-render-test-build.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\radar-render-test-build.log"
+    echo [build] radar render test build failed.
+    popd
+    exit /b 1
+)
+set "PATH=%STEAMAUDIO%\lib\windows-x64;%PATH%"
+"%BUILD%\radar_render_test.exe" "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua" "%REPO%\scripts\Mods\OP1Access\Assets" >"%BUILD%\radar-render-test.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\radar-render-test.log"
+    echo [build] The radar render test failed.
+    popd
+    exit /b 1
+)
+echo [build] Radar render test passed.
 popd
 "%BUILD%\luac.exe" -p "%REPO%\scripts\Mods\OP1Access\Scripts\main.lua"
 if errorlevel 1 (

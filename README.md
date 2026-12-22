@@ -231,10 +231,12 @@ game's gamepad options stays the game's.
   quieter, as a town has many of them. Something right beside you sounds right beside you: on your own floor a thing's height
   doesn't count (another floor still comes from above or below), the last metre makes it
   louder still, and its echoes are weaker than a far thing's, as in a real room. An
-  opened chest is silent. A
-  wall radar sounds the walls ahead and to the sides, a thud plays when you walk into
-  one, and a chirp when you pass through a door. You can put your own sounds in
-  `Mods\OP1Access\Assets` (see the `README.md` there).
+  opened chest is silent.
+- **The walls** within 4.5 m ahead, behind and to both sides each have a steady, very quiet
+  sound without a break. It is the same sound at four pitches: ahead the highest, then
+  right, then left, behind the lowest. The nearer the wall, the louder it gets. A thud plays
+  when you walk into a wall, and a chirp when you pass through a door.
+- **Your own sounds** go in `Mods\OP1Access\Assets` (see the `README.md` there).
 - **The radar sounds like the place you are in.** The mod measures the room around you
   -- how big it is, how far the walls are, what they and the floor are made of -- and
   works out the reverb as a real room of that size would ring: a small house about half

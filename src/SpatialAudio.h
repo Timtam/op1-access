@@ -19,14 +19,16 @@ void SA_Shutdown(void);
 void SA_SetListener(float x, float y, float z);
 
 // Audible ranges in world units: objects fade from loud to silent over objRange, walls
-// (cueType 5) over wallRange, and the ping rate spans the same distances. Defaults 1500
+// (cueType 5, 10..12) over wallRange, and the ping rate spans the same distances. Defaults 1500
 // and 450; values out of bounds are ignored. The slopes: how many dB quieter per doubling
 // of the distance (3..20; 6 = a point source in air, the default; <= 0 keeps it).
 void SA_SetRanges(float objRange, float wallRange, float objSlopeDb, float wallSlopeDb);
 
-// Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it (and resets
-// its occlusion to open). (x,y,z) is a world position; direction + distance are derived
-// vs the listener. cueType selects the per-category ping frequency (0=chest, 1=exit, 2=npc).
+// Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it (it fades out
+// where it is, whatever the rest says) and resets its occlusion to open. (x,y,z) is a world
+// position; direction + distance are derived vs the listener. cueType selects the category's
+// cue: 0 chest, 1 exit, 2 npc, 3 building, 4 shop, 5 the wall ahead, 10 to the right, 11
+// behind, 12 to the left.
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
 
 // THE ROOMS (2026-11-29). Room r (0: where you are / outdoors, 1: a house beyond a door)
@@ -92,20 +94,22 @@ void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float ga
 // ~100 ms. Its reverb send stays. Open again when the source is switched off.
 void SA_SetOcclusion(int id, float gain, float cutoffHz);
 
-// Load a custom cue sound for a category (cueType 0..9) from a file. Format is
+// Load a custom cue sound for a category (cueType 0..12) from a file. Format is
 // auto-detected: WAV, FLAC, or MP3 (FLAC/MP3 keep files small). Decoded to mono at
 // the engine rate and played per ping in place of the generated tone. The silence after
 // the sound is cut off; with targetLufs (a number) the cue is leveled to that loudness
-// (its loudest 400 ms, K-weighted), with NaN to a peak of 0.9 (CueLevel.h). Returns 1 on
-// success, 0 if the file is missing or cannot be decoded; info (may be null) says what
-// was done.
+// (its loudest 400 ms, K-weighted), with NaN to a peak of 0.9 (CueLevel.h). pitch: played
+// that much faster (2 = an octave up; 0.25..4, <= 0: 1). loop: no pings -- it runs on without
+// an end while its source is on, its own end blended into its beginning, dry (no reverb, no
+// echoes), and only its loudness tells the distance. Returns 1 on success, 0 if the file is
+// missing or cannot be decoded; info (may be null) says what was done.
 typedef struct SA_CueInfo {
     float seconds;      // the cue's length now (the sound)
     float fileSeconds;  // the file's length
     float lufs;         // the sound's loudness as in the file (its loudest 400 ms)
     float gainDb;       // the gain it got
 } SA_CueInfo;
-int  SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info);
+int  SA_LoadCue(int cueType, const char* path, float targetLufs, float pitch, int loop, SA_CueInfo* info);
 
 // Play a cue once (non-looping, 2D / centred), e.g. a wall-bump. If that cueType has
 // no loaded buffer, a generated fallback is played instead (6 bump: thud, 7 door:

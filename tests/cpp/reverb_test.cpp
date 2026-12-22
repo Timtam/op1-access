@@ -441,6 +441,42 @@ int main() {
         check(std::fabs(ll + 16.4) < 0.01, "  a tone leveled to -16.4 reads -16.4", ll, -16.41, -16.39);
     }
 
+    // A LOOP (CueLevel.h make_loop, 2026-12-22: the walls' sound runs on without an end)
+    {
+        const int R = cue::RATE;
+        // noise with little above 800 Hz, as the walls' file: its end runs on into its beginning
+        std::vector<float> x(5 * R);
+        unsigned rnd = 1;
+        float lp = 0.0f;
+        for (float& v : x) {
+            rnd = rnd * 1664525u + 1013904223u;
+            lp += 0.1f * ((float)((int)(rnd >> 8) % 20001 - 10000) / 10000.0f - lp);
+            v = lp;
+        }
+        std::vector<float> y(x);
+        const size_t n = cue::make_loop(y.data(), y.size(), R);
+        check(n == x.size() - R, "loop: the file less the blend", (double)n, x.size() - R, x.size() - R);
+        check(std::fabs(y[0] - x[n]) < 1e-3, "  after its last sample comes what came there in the file", y[0] - x[n], -1e-3, 1e-3);
+        auto level = [](const std::vector<float>& v, size_t from, size_t to) {
+            double e = 0.0;
+            for (size_t k = from; k < to; ++k) e += (double)v[k] * v[k];
+            return 10.0 * std::log10(e / (double)(to - from));
+        };
+        const double dip = level(y, 0, R) - level(y, R, n);
+        check(std::fabs(dip) < 0.5, "  noise: the blend as loud as the rest (dB)", dip, -0.5, 0.5);
+        // a hum whose end happens to fit its beginning: no swell where the two add up
+        std::vector<float> hum(3 * R);
+        for (size_t k = 0; k < hum.size(); ++k) hum[k] = (float)std::sin(2.0 * 3.14159265358979 * 100.0 * (double)k / R);
+        std::vector<float> h(hum);
+        const size_t hn = cue::make_loop(h.data(), h.size(), R / 5);
+        double off = 0.0;
+        for (size_t k = 0; k < hn; ++k) off = std::max(off, (double)std::fabs(h[k] - hum[k]));
+        check(off < 1e-3, "  a hum that fits: unchanged", off, 0.0, 1e-3);
+        std::vector<float> sh(100, 0.5f);
+        check(cue::make_loop(sh.data(), sh.size(), 80) == 50, "  a short file: half of it at most is blended",
+              (double)cue::make_loop(sh.data(), sh.size(), 80), 50, 50);
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

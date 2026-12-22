@@ -993,6 +993,32 @@ Open:
 
 ## Navigation
 
+- **The walls' sound: measured, not heard in the game yet (2026-12-22).** (User: a wall.flac,
+  "much quieter than all the other sounds, so that it is pleasant to hear", "in a loop", the
+  walls told apart "by the pitch alone", louder and quieter by the distance.) The shim loads
+  the file once for each side at its own pitch (`M.WALLS`, in semitones: ahead +9, right +3,
+  left -3, behind -9) and plays it without an end, its last 0.2 s blended into its first
+  (`cue::make_loop`): looped bare, the user's file clicks. No reverb and no echoes: a steady
+  sound would fill the room for good, equally loud near and far. Each side is leveled to
+  `M.WALL_LUFS` (-32) plus a trim that makes the four equally loud at the ears (the HRTF
+  hears ~1.3 dB more on the left). As the shim renders it (tests/cpp/radar_render_test.cpp,
+  part of the build): -30, -34, -39, -45 and -59 LUFS at 0.4, 0.8, 1.5, 2.7 and 4 m, the four
+  within 0.1 dB; at 1.5 m a person is 16 dB louder and a chest 24, and the wall is about half
+  as loud as the beeps were. Between the pump's eight looks a second a timer on the game thread
+  looks at the four walls ~30 times a second (`M.wall_frame`), or the loudness would climb in
+  steps and late. To hear: whether -32 is quiet enough, or drowned by the game's music;
+  whether ahead and behind are told apart easily; whether two to four loops at once are too
+  much in a narrow lane. The numbers to turn: `M.WALL_LUFS` and `st` in `M.WALLS`.
+- **The wall radar and who walks along with you: fixed by the logs, not tried yet
+  (2026-12-22).** In three sessions' logs a quarter of the readings (284 of 1208) had a wall
+  at exactly 120 on all four sides, the stand-in for a ray that starts inside something, and
+  all the way across a town there was a wall 48 behind: Ophilia was guiding an old man. The
+  radar's rays went by channel 1, the camera's, which stops at people who follow you. At 31
+  bumps (`CHPROBE`) that channel nearly always had one more hit, 8 to 150 away, that stopped
+  nobody, and once missed a wall that did; the capsule's own profile had every wall. The
+  rays go by that profile now (`M.wall_at`), for the spoken scan (Ctrl+F4) as well, and one
+  that starts inside something says nothing. To see in a log while guiding someone:
+  `WALLTICK` without a wall behind you in the open.
 - **Doorways hardly wider than the body: offline only (2026-12-21).** Yvon's room upstairs
   (D_Mount_2_2) has one doorway, 100 wide in a wall 100 thick; the body is 84. The search
   goes on a grid of 130 from where the party stands, shifted by half a step where that

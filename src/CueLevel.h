@@ -12,6 +12,9 @@
 //   4.7 dB under the chest, which at 9 dB per doubling of the distance is heard ~30 % less
 //   far. The objects' cues are scaled by their LOUDNESS now: the loudest 400 ms, K-weighted
 //   (ITU-R BS.1770, EBU R128's momentary loudness), to the level main.lua gives each category.
+// - A LOOP (2026-12-22, user: the walls' sound "is to run on in a loop, the walls told apart
+//   by the pitch alone, louder and quieter by how far they are"): a file that plays without
+//   end needs its end to run into its beginning (make_loop).
 // Pure functions, checked by tests/cpp/reverb_test.cpp.
 #pragma once
 #include <cmath>
@@ -42,6 +45,29 @@ inline size_t sound_end(const float* x, size_t n, float floorDb, size_t minLen) 
 inline void fade_out(float* x, size_t n, size_t len) {
     if (len > n) len = n;
     for (size_t k = 0; k < len; ++k) x[n - 1 - k] *= (float)k / (float)len;
+}
+
+// AN ENDLESS LOOP out of x[0..n): the last xf samples are blended over the first xf, so the
+// end runs on into the beginning -- no step, no gap, and no dip or swell in the blend: the
+// two gains (cos, sin) keep the power of two unlike stretches (noise), and where the end and
+// the beginning are alike (a hum that happens to fit) their sum is held down by how alike
+// they are. Returns the loop's length, n - xf (xf at most half of n); the rest of x is spare.
+inline size_t make_loop(float* x, size_t n, size_t xf) {
+    if (xf > n / 2) xf = n / 2;
+    if (xf < 2) return n;
+    const float* tail = x + (n - xf);
+    double ab = 0.0, aa = 0.0, bb = 0.0;
+    for (size_t k = 0; k < xf; ++k) {
+        ab += (double)tail[k] * x[k]; aa += (double)tail[k] * tail[k]; bb += (double)x[k] * x[k];
+    }
+    double alike = (aa > 0.0 && bb > 0.0) ? ab / std::sqrt(aa * bb) : 0.0;
+    if (alike < -0.5) alike = -0.5;   // (opposites cancel whatever the gains: no use blowing them up)
+    for (size_t k = 0; k < xf; ++k) {
+        const double w = ((double)k + 0.5) / (double)xf * 1.5707963267948966;
+        const double gt = std::cos(w), gh = std::sin(w);
+        x[k] = (float)((gt * tail[k] + gh * x[k]) / std::sqrt(1.0 + 2.0 * alike * gt * gh));
+    }
+    return n - xf;
 }
 
 // One biquad, direct form I, in double.

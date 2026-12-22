@@ -11,6 +11,12 @@
 // blurring into a drone. Pings are staggered by source slot (a phase offset on a
 // global sample clock) so they don't all fire at once. The test tone is a
 // continuous tone (ping=false) for clean HRTF debugging.
+// THE WALLS ARE NO PINGS but ENDLESS LOOPS (2026-12-22, user: the wall's sound "is to run on
+// in a loop, the walls told apart by the pitch alone, louder and quieter by how far they
+// are"): a cue loaded as a loop (SA_LoadCue) plays on without a gap for as long as its source
+// is on. Only its loudness tells the distance -- so it is dry: no reverb, no echoes, nothing
+// for the spaces beside you. A steady sound would fill them for good, the walls' four pitches
+// blurred into one wash all around at the same level near or far.
 //
 // Threading: the game thread calls SA_SetListener / SA_SetSource (writes a few
 // fields + an active flag under a short mutex). The audio thread reads a snapshot
@@ -57,6 +63,7 @@ constexpr int    CUE_MAX   = (int)(0.13 * SR);   // max ping (cue) duration
 constexpr float  PING_NEAR = 100.0f;             // distance (units) at/below which an object pings fastest
                                                  // (slowest at the edge of its range, g_objRange)
 constexpr int    PING_STAGGER = 4000;            // per-slot phase offset so pings don't all align
+constexpr int    LOOP_STAGGER = (int)(0.37 * SR); // the same for the loops: where each slot's begins
 constexpr int    PING_MINGAP  = (int)(0.05 * SR); // min silence after a loaded cue before it repeats
 
 IPLContext       g_ctx   = nullptr;
@@ -86,6 +93,7 @@ struct Source {
     long long cyclePos = -1;       // position in its ping cycle (-1: not started)
     int    pingLen = 0;            // the ping playing now: its length and cue, latched at its start
     int    pingCue = -1;
+    int    loopPos = -1;           // position in its loop (a cue without an end; -1: not started)
     float  rateDist = 0.0f;        // the distance the ping rate follows, smoothed
     float  dryS = 0.0f, sendS = 0.0f;               // smoothed gains
     float  dryPrev = 0.0f, sendPrev = 0.0f, dkPrev = 0.0f;   // the last block's, ramped from
@@ -117,9 +125,15 @@ Source     g_src[MAX_SOURCES];
 float      g_lx = 0, g_ly = 0, g_lz = 0;   // listener world position
 std::mutex g_mtx;
 
-constexpr int NUM_CUES = 10;                // cue types 0..9 (chest/exit/npc/building/shop/wall/bump/door/pathaction/talk)
+constexpr int NUM_CUES = 13;                // cue types 0..9 (chest/exit/npc/building/shop/wall/bump/door/pathaction/talk),
+                                            // 10..12 the walls to the right, behind and to the left (5: ahead)
 float* g_cueBuf[NUM_CUES] = { nullptr };    // decoded mono @ SR samples per category (null = generated tone)
 int    g_cueLen[NUM_CUES] = { 0 };
+bool   g_cueLoop[NUM_CUES] = { false };     // plays without an end instead of in pings
+constexpr float LOOP_XF    = 0.2f;          // seconds: a loop's end blended over its beginning (CueLevel.h make_loop)
+constexpr float LOOP_FADE  = 0.08f;         // seconds: a loop's source switched on or off (a ping's: 0.015,
+                                            // with which a steady sound comes and goes chopped)
+inline bool is_wall(int cueType) { return cueType == 5 || (cueType >= 10 && cueType <= 12); }
 constexpr float CUE_MAX_PEAK = 2.0f;           // a cue leveled by its loudness peaks at most here (SA_LoadCue)
 
 // one-shot (non-looping, 2D) cue, e.g. the wall-bump. -1 = nothing playing.
@@ -160,7 +174,10 @@ float cue_freq(int cueType) {
         case 2:  return 698.0f;  // npc
         case 3:  return 294.0f;  // building entrance (low "doorway")
         case 4:  return 880.0f;  // shop (high)
-        case 5:  return 200.0f;  // wall (continuous low hum)
+        case 5:  return 336.0f;  // the walls, only without a wall file: ahead the highest...
+        case 10: return 238.0f;  // ...to the right...
+        case 12: return 168.0f;  // ...to the left...
+        case 11: return 119.0f;  // ...and behind the lowest (as main.lua pitches the file)
         default: return 523.0f;
     }
 }
@@ -686,6 +703,7 @@ void render_block() {
             bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz, occG, occFc;
             float altX, altY, altZ, altLen, altG, altFc;
             const float* cueBuf = nullptr; int cueBufLen = 0;     // the source's cue now
+            bool loop = false;                                    // ...one without an end
             const float* pBuf = nullptr; int pBufLen = 0;         // the cue of the ping playing
             {
                 std::lock_guard<std::mutex> lk(g_mtx);
@@ -698,13 +716,16 @@ void render_block() {
                 occG = S.occG; occFc = S.occFc;
                 altX = S.altX; altY = S.altY; altZ = S.altZ; altLen = S.altLen; altG = S.altG; altFc = S.altFc;
                 lx = g_lx; ly = g_ly; lz = g_lz;
-                if (cueType >= 0 && cueType < NUM_CUES) { cueBuf = g_cueBuf[cueType]; cueBufLen = g_cueLen[cueType]; }
+                if (cueType >= 0 && cueType < NUM_CUES) {
+                    cueBuf = g_cueBuf[cueType]; cueBufLen = g_cueLen[cueType];
+                    loop = ping && g_cueLoop[cueType] && cueBuf && cueBufLen > 0;
+                }
                 if (S.pingCue >= 0 && S.pingCue < NUM_CUES) { pBuf = g_cueBuf[S.pingCue]; pBufLen = g_cueLen[S.pingCue]; }
             }
             if (!S.effect) continue;
             if (!active && S.env <= 0.0005f) {
                 // fully faded out: silent, and the next activation starts afresh
-                S.warm = false; S.cyclePos = -1; S.pingLen = 0; S.pingCue = -1;
+                S.warm = false; S.cyclePos = -1; S.pingLen = 0; S.pingCue = -1; S.loopPos = -1;
                 S.dryPrev = 0.0f; S.sendPrev = 0.0f;
                 S.bqZ1 = 0.0f; S.bqZ2 = 0.0f;
                 S.altWarm = false;
@@ -715,7 +736,7 @@ void render_block() {
             // direction + distance FIRST: distance drives both attenuation and the
             // ping rate (closer = faster pings).
             float ddx = 0.0f, ddy = 0.0f, ddz = 0.0f, dist = 0.0f, atten = 1.0f, fade = 1.0f;
-            const bool wall = (cueType == 5);
+            const bool wall = is_wall(cueType);
             IPLVector3 dir;
             if (lspace) {
                 dir = normalize_or_front(sx, sy, sz);
@@ -747,8 +768,9 @@ void render_block() {
             const float dryT  = gain * atten * S.occGS;     // direct sound: drops with distance (and walls)
             // reverb send: the same at every distance (the room's own level), or rising with it
             // (flat: faded at the range's edge like the sound itself, so a thing leaving the
-            // radar leaves its reverb too)
-            const float sendT = gain * (sendFlat ? REV_SEND_FLAT * fade * radar::send_falloff(dist, sendRef, sendSlope)
+            // radar leaves its reverb too). A loop: none (see the top)
+            const float sendT = loop ? 0.0f
+                              : gain * (sendFlat ? REV_SEND_FLAT * fade * radar::send_falloff(dist, sendRef, sendSlope)
                                                  : send_factor(dist));
             if (!S.warm) {
                 S.rateDist = dist; S.dryS = dryT; S.sendS = sendT;
@@ -772,7 +794,18 @@ void render_block() {
             // envelope keeps pings click-free though the oscillator runs continuously.
             double ph  = S.phase;
             double inc = TWO_PI * (double)cue_freq(cueType) / (double)SR;
-            if (ping) {
+            if (loop) {
+                // WITHOUT AN END: on from where it was, round and round. It starts somewhere in
+                // its middle, each slot elsewhere: two walls' loops never begin together.
+                int pos = S.loopPos;
+                if (pos < 0) pos = (int)((g_clock + (unsigned long long)i * LOOP_STAGGER) % (unsigned long long)cueBufLen);
+                if (pos >= cueBufLen) pos %= cueBufLen;
+                for (int n = 0; n < FS; ++n) {
+                    g_inBuf.data[0][n] = cueBuf[pos];
+                    if (++pos >= cueBufLen) pos = 0;
+                }
+                S.loopPos = pos;
+            } else if (ping) {
                 // (the rate spans the cue's own range: walls 40..wallRange, objects
                 // PING_NEAR..objRange -- within the old 500 the objects always pinged fast)
                 const float pNear = wall ? 40.0f : PING_NEAR;
@@ -835,7 +868,7 @@ void render_block() {
             // (the cue as made, for the way around the corner and the spaces beside you below)
             const bool altOn = S.altEffect && !lspace && (altG > 0.0f || (S.altWarm && S.altGS > 1e-4f));
             bool spHere = false;   // (sends into a space now or still easing out)
-            if (!lspace) for (int k = 0; k < SP_N; ++k) if (spWet[k] > 0.0f || S.spPrev[k] > 1e-6f) spHere = true;
+            if (!lspace && !loop) for (int k = 0; k < SP_N; ++k) if (spWet[k] > 0.0f || S.spPrev[k] > 1e-6f) spHere = true;
             if (altOn || spHere) std::memcpy(g_mono, g_inBuf.data[0], sizeof(g_mono));
 
             // the wall lowpass, on the mono cue before the HRTF (open = 21 kHz: flat to
@@ -854,10 +887,10 @@ void render_block() {
                 S.bqZ1 = z1; S.bqZ2 = z2;
             }
 
-            // per-source fade env declicks activate/deactivate (~30ms ramp).
+            // per-source fade env declicks activate/deactivate
             float env = S.env;
             const float target = active ? 1.0f : 0.0f;
-            const float step = 1.0f / (0.015f * (float)SR);   // ~15ms declick fade
+            const float step = 1.0f / ((loop ? LOOP_FADE : 0.015f) * (float)SR);
 
             // HRTF binaural for ALL cues (walls + objects); reverb (below) adds the
             // room ambience, sent more strongly the farther the source is.
@@ -870,11 +903,13 @@ void render_block() {
             // rear darkening: sources BEHIND get low-passed (duller); front stays
             // bright. An exaggerated version of the natural cue, to fight HRTF
             // front/back reversal (ambiguous sources tend to read as "behind").
-            float rear = dir.z > 0.0f ? dir.z : 0.0f;   // 0 = front .. 1 = fully behind
+            // (not the loops: the wall behind has its own pitch, and must sound as loud as
+            // the one ahead at the same distance)
+            float rear = (dir.z > 0.0f && !loop) ? dir.z : 0.0f;   // 0 = front .. 1 = fully behind
             const float dk = rear * 0.75f;
             // ramped over the block from the last block's values (no steps at its edge)
             const float d0 = S.dryPrev, d1 = S.dryS, s0 = S.sendPrev, s1 = S.sendS;
-            const float echoF = lspace ? 1.0f : radar::echo_share(S.rateDist, echoRef);   // (near: its echoes weaker)
+            const float echoF = loop ? 0.0f : lspace ? 1.0f : radar::echo_share(S.rateDist, echoRef);   // (near: its echoes weaker)
             const float k0 = (env > 0.0005f) ? S.dkPrev : dk, k1 = dk;
             float lpL = S.lpL, lpR = S.lpR;
             for (int n = 0; n < FS; ++n) {
@@ -1155,7 +1190,7 @@ void SA_Shutdown(void) {
         if (g_src[i].effect) { iplBinauralEffectRelease(&g_src[i].effect); g_src[i].effect = nullptr; }
         g_src[i].active = false;
         g_src[i].env = 0.0f;
-        g_src[i].warm = false; g_src[i].cyclePos = -1; g_src[i].pingLen = 0; g_src[i].pingCue = -1;
+        g_src[i].warm = false; g_src[i].cyclePos = -1; g_src[i].pingLen = 0; g_src[i].pingCue = -1; g_src[i].loopPos = -1;
         g_src[i].dryPrev = 0.0f; g_src[i].sendPrev = 0.0f;
         g_src[i].occG = 1.0f; g_src[i].occFc = 21000.0f; g_src[i].bqZ1 = 0.0f; g_src[i].bqZ2 = 0.0f;
         if (g_src[i].altEffect) { iplBinauralEffectRelease(&g_src[i].altEffect); g_src[i].altEffect = nullptr; }
@@ -1178,7 +1213,7 @@ void SA_Shutdown(void) {
         g_erTap[t].warm = false;
         g_erWant[t].gain = 0.0f;
     }
-    for (int i = 0; i < NUM_CUES; ++i) { delete[] g_cueBuf[i]; g_cueBuf[i] = nullptr; g_cueLen[i] = 0; }
+    for (int i = 0; i < NUM_CUES; ++i) { delete[] g_cueBuf[i]; g_cueBuf[i] = nullptr; g_cueLen[i] = 0; g_cueLoop[i] = false; }
     g_osCue = -1; g_osPos = 0;
     if (g_inBuf.data)  { iplAudioBufferFree(g_ctx, &g_inBuf);  g_inBuf  = {}; }
     if (g_outBuf.data) { iplAudioBufferFree(g_ctx, &g_outBuf); g_outBuf = {}; }
@@ -1326,25 +1361,35 @@ void SA_SetOcclusion(int id, float gain, float cutoffHz) {
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     if (id < 0 || id >= MAX_SOURCES) return;
     std::lock_guard<std::mutex> lk(g_mtx);
-    if (!active) {   // a freed slot starts open: the next object in it is no wall's
+    if (!active) {
+        // off: it fades out where it is and as what it is (the callers pass zeros: a wall's
+        // loop would break off, turned into the chest's cue at the world's origin)
+        g_src[id].active = false;
+        // a freed slot starts open: the next object in it is no wall's
         g_src[id].occG = 1.0f;
         g_src[id].occFc = 21000.0f;
         g_src[id].altG = 0.0f;   // (nor goes round a corner)
+        return;
     }
-    g_src[id].active = (active != 0);
+    g_src[id].active = true;
     g_src[id].listenerSpace = false;
-    g_src[id].ping = true;                            // all cues ping; the rate encodes distance
-    g_src[id].gain = (cueType == 5) ? 0.55f : 0.7f;   // walls a touch under objects (steeper rolloff below)
+    g_src[id].ping = true;                            // all cues ping, the rate encodes distance (a loop runs on)
+    g_src[id].gain = is_wall(cueType) ? 0.55f : 0.7f;
     g_src[id].cueType = cueType;
     g_src[id].x = x; g_src[id].y = y; g_src[id].z = z;
 }
 
-int SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info) {
+int SA_LoadCue(int cueType, const char* path, float targetLufs, float pitch, int loop, SA_CueInfo* info) {
     static_assert(SR == cue::RATE, "CueLevel.h's K-weighting is for the shim's rate");
     if (info) *info = SA_CueInfo{ 0.0f, 0.0f, -200.0f, 0.0f };
     if (cueType < 0 || cueType >= NUM_CUES || !path) return 0;
-    // miniaudio decodes WAV / FLAC / MP3 (built-in) -> mono f32 at our sample rate.
-    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 1, SR);
+    // miniaudio decodes WAV / FLAC / MP3 (built-in) -> mono f32 at our sample rate. PITCHED: at
+    // the rate / pitch instead, played as if it were ours -- 2 = twice as fast, an octave up
+    // (its resampler filters what would fold back). So each wall's loop is leveled at its own
+    // pitch: the ear is not equally sensitive to all four.
+    if (!(pitch == pitch) || pitch <= 0.0f) pitch = 1.0f;
+    if (pitch < 0.25f) pitch = 0.25f; else if (pitch > 4.0f) pitch = 4.0f;
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 1, (ma_uint32)((double)SR / pitch + 0.5));
     ma_decoder dec;
     if (ma_decoder_init_file(path, &cfg, &dec) != MA_SUCCESS) return 0;
     std::vector<float> samples;
@@ -1363,9 +1408,10 @@ int SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info
     // THE SILENCE AFTER THE SOUND goes (2026-12-16, CueLevel.h): a cue never starts again
     // before its end, and the files' second of silence held passages, buildings and shops
     // at their slowest ping whatever the distance. 60 dB under the peak is no sound any more.
-    const size_t len = cue::sound_end(samples.data(), fileLen, -60.0f, (size_t)(0.02 * SR));
+    size_t len = cue::sound_end(samples.data(), fileLen, -60.0f, (size_t)(0.02 * SR));
+    if (loop) len = cue::make_loop(samples.data(), len, (size_t)(LOOP_XF * SR));
     samples.resize(len);
-    cue::fade_out(samples.data(), len, (size_t)(0.002 * SR));
+    if (!loop) cue::fade_out(samples.data(), len, (size_t)(0.002 * SR));
     float peak = 0.0f;
     for (size_t k = 0; k < samples.size(); ++k) { float a = std::fabs(samples[k]); if (a > peak) peak = a; }
     const double lufs = cue::max_momentary(samples.data(), len);
@@ -1382,7 +1428,7 @@ int SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info
     for (size_t k = 0; k < samples.size(); ++k) samples[k] *= sc;
     if (info) {
         info->seconds = (float)len / (float)SR;
-        info->fileSeconds = (float)fileLen / (float)SR;
+        info->fileSeconds = (float)fileLen / (float)SR * pitch;   // (as the file plays unpitched)
         info->lufs = (float)lufs;
         info->gainDb = sc > 0.0f ? 20.0f * std::log10(sc) : 0.0f;
     }
@@ -1393,6 +1439,7 @@ int SA_LoadCue(int cueType, const char* path, float targetLufs, SA_CueInfo* info
         delete[] g_cueBuf[cueType];
         g_cueBuf[cueType] = buf;
         g_cueLen[cueType] = (int)samples.size();
+        g_cueLoop[cueType] = (loop != 0);
     }
     return 1;
 }
