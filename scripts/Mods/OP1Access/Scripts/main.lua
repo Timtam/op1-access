@@ -10040,6 +10040,7 @@ end
 M.HOUSE_OVER = 30
 M.house_cross = function(h, x, y, dx, dy)
     local rx, ry = x - h.x, y - h.y
+    if math.abs(rx * dy - ry * dx) > h.hx + h.hy then return nil end   -- (far beside it: most of them)
     local pu, pv = rx * h.ux + ry * h.uy, ry * h.ux - rx * h.uy   -- (along the box's own axes)
     local du, dv = dx * h.ux + dy * h.uy, dy * h.ux - dx * h.uy
     local t0, t1, nu, nv = -1e9, 1e9, 0, 0
@@ -10066,6 +10067,7 @@ end
 -- height under the eaves, at 0.9 in a gable (347 models measured), what is above throws the
 -- sound to the sky.
 M.HOUSE_GRAZE, M.HOUSE_WALL, M.HOUSE_EAVES = 60, 150, 0.75
+M.house_top = function(h) return h.z0 + M.HOUSE_EAVES * (h.z1 - h.z0) end
 M.house_wall = function(r, sx, sy, sz, ex, ey, ez)
     local near = M.houses.near
     if #near == 0 then return nil end
@@ -10074,9 +10076,8 @@ M.house_wall = function(r, sx, sy, sz, ex, ey, ez)
     if flat < 1 or math.abs(ez - sz) > flat then return nil end   -- (a ray down)
     local far = r[1] and r[2] and type(r[3]) == "number" and r[3] or flat
     local best, bh, bx, by
-    local function top(h) return h.z0 + M.HOUSE_EAVES * (h.z1 - h.z0) end
     for _, h in ipairs(near) do
-        if sz > h.z0 and sz < top(h) then
+        if sz > h.z0 and sz < M.house_top(h) then
             local t0, t1, nx, ny = M.house_cross(h, sx, sy, lx / flat, ly / flat)
             if t0 and t0 > 0 then
                 if t0 < (best or far - M.HOUSE_WALL) and math.min(t1, flat) - t0 >= M.HOUSE_GRAZE then
@@ -10092,7 +10093,7 @@ M.house_wall = function(r, sx, sy, sz, ex, ey, ez)
         end
     end
     if not best then return nil end
-    return { true, true, best, bh.mc, bh.mn, nil, nil, bx, by, 0, nil, nil, bh.z0, top(bh), bh.hx, bh.hy, n = 16 }
+    return { true, true, best, bh.mc, bh.mn, nil, nil, bx, by, 0, nil, nil, bh.z0, M.house_top(bh), bh.hx, bh.hy, n = 16 }
 end
 -- one ray: ok, hit, distance [, mesh cmp, num, actor cmp, num ...] (with info: TraceHit)
 M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
@@ -10101,8 +10102,39 @@ M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
     end
     return shim.Trace(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
 end
--- you at (px, py, pz), the object o = { x, y, z } -> walls (0, 1, 2), material
+-- A HOUSE BETWEEN two places (2026-12-22)? No trace meets one (M.houses), so in the towns
+-- hardly anything was muffled by what stands there. One lies between where the way, at the
+-- height of the walls' high ray, runs through its box for HOUSE_THROUGH or more and both
+-- ends are outside: who stands at its door or its counter, or you under its eaves, are at
+-- it, not behind it. Checked against the houses' drawn triangles, 3200 pairs of places 3 to
+-- 25 m apart in 8 towns: with a house between, the traces had noticed 23 of 100, with this
+-- it is 84; without one, 1 to 3 of 100 more are taken for walled off.
+M.HOUSE_THROUGH = 100
+M.house_between = function(sx, sy, pz, o)
+    local near = M.houses.near
+    if #near == 0 then return false end
+    local dx, dy = o.x - sx, o.y - sy
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < 1 then return false end
+    local z = math.max(pz, o.z or pz) + M.OCC_HIGH
+    for _, h in ipairs(near) do
+        if z > h.z0 and z < M.house_top(h) then
+            local t0, t1 = M.house_cross(h, sx, sy, dx / d, dy / d)
+            if t0 and t0 > 0 and t1 < d and t1 - t0 >= M.HOUSE_THROUGH then return true end
+        end
+    end
+    return false
+end
+-- you at (px, py, pz), the object o = { x, y, z } -> walls (0, 1, 2), material: what the
+-- traces meet, and a house between counts as two walls
 M.occ_trace = function(px, py, pz, o)
+    local walls, mat = M.occ_walls(px, py, pz, o)
+    if (o.x - px) ^ 2 + (o.y - py) ^ 2 >= M.OCC_NEAR ^ 2 and M.house_between(px, py, pz, o) then
+        return 2, mat or "house"
+    end
+    return walls, mat
+end
+M.occ_walls = function(px, py, pz, o)
     local dx, dy = o.x - px, o.y - py
     local d = math.sqrt(dx * dx + dy * dy)
     if d < M.OCC_NEAR then return 0 end
@@ -10137,7 +10169,7 @@ M.occ_reset = function() M.occ_state.by = {} end
 -- through the wall gets quieter (PORTAL_DIRECT). The opening: a point you can see -- on the
 -- echo ring's rays, short of their walls (M.echo.free) -- from which the object is free
 -- (the two rays of the walls test); of those the one with the shortest way you -> point ->
--- object, the candidates sorted by that length and tried in order (PORTAL_TRIES at most).
+-- object, the candidates sorted by that length and tried in order (PORTAL_TRIES traced at most).
 -- The candidates: first where the free distance jumps between two neighbouring rays -- a
 -- wall ends there, or a door opens -- just past the shorter ray's wall on the longer ray;
 -- then points along the rays, but not on those that run into the hiding wall itself
@@ -10148,7 +10180,8 @@ M.occ_reset = function() M.occ_state.by = {} end
 M.PORTAL_FRACS = { 0.3, 0.6, 0.9 }
 M.PORTAL_REACH, M.PORTAL_TRIES, M.PORTAL_RANGE, M.PORTAL_PER_TICK = 1500, 8, 1200, 3
 M.PORTAL_G, M.PORTAL_FC, M.PORTAL_DIRECT = 0.85, 9000, 0.6
--- is the way from (sx, sy) to the object free? (low things don't count, as for the walls)
+-- is the way from (sx, sy) to the object free, as far as traces tell (the houses:
+-- M.house_between)? (low things don't count, as for the walls)
 M.portal_free = function(sx, sy, pz, o)
     local dx, dy = o.x - sx, o.y - sy
     local d = math.sqrt(dx * dx + dy * dy)
@@ -10207,9 +10240,17 @@ M.portal_find = function(px, py, pz, o, prev)
         end
     end
     table.sort(cands, function(p, q) return p.cost < q.cost end)
-    for k = 1, math.min(#cands, M.PORTAL_TRIES) do
-        local c = cands[k]
-        if M.portal_free(c.x, c.y, pz, o) then
+    -- (a house in the way needs no ray, so it is no try: before a wide one all the short
+    -- ways run into it)
+    local tries = 0
+    for _, c in ipairs(cands) do
+        local free = not M.house_between(c.x, c.y, pz, o)
+        if free then
+            tries = tries + 1
+            if tries > M.PORTAL_TRIES then break end
+            free = M.portal_free(c.x, c.y, pz, o)
+        end
+        if free then
             local vx, vy = (c.x - px) / c.a, (c.y - py) / c.a
             local ux, uy = (o.x - c.x) / c.b, (o.y - c.y) / c.b
             c.bend = math.acos(math.max(-1, math.min(1, vx * ux + vy * uy)))

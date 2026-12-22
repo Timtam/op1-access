@@ -1533,6 +1533,61 @@ test("an alley between two houses that are only drawn is found", function()
         s and string.format("its mouth (%.0f,%.0f), half %.0f", s[1], s[2], s[4]) or "none")
 end)
 
+test("a house between muffles as two walls; at its door, under its eaves, past its corner none does", function()
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    houses(T, { 600, 0, 230, 330, 800 })   -- its walls 4 to 8 m ahead of you, 3 m to each side
+    ring(T)
+    local function walls(x, y, sx, sy)
+        local n, mat = M.occ_trace(sx or 0, sy or 0, 82, { x = x, y = y, z = 82 })
+        return n, mat
+    end
+    local n, mat = walls(1200, 0)
+    assert(n == 2 and mat == "house", "behind it: " .. n .. " " .. tostring(mat))
+    local g, fc = M.occ_effect(n, mat)
+    assert(near(g, 0.55 * 0.65) and near(fc, 1100 * 0.6), "as two walls: " .. g .. " " .. fc)
+    assert(walls(350, 0) == 0 and walls(410, 0) == 0 and walls(600, 0) == 0, "before it, at its door, inside")
+    assert(walls(1200, 0, 420, 0) == 0, "you under its eaves")
+    assert(walls(1200, 1000) == 0, "past its corner")
+    -- (across the corner at (800, 300): the way in and out again within a metre)
+    local cut
+    for y = 300, 900, 5 do
+        local d = math.sqrt(1200 ^ 2 + y ^ 2)
+        local a, b = M.house_cross(M.houses.near[1], 0, 0, 1200 / d, y / d)
+        if a and b - a < 100 then cut = y break end
+    end
+    assert(cut and walls(1200, cut) == 0 and walls(1200, cut - 5) == 2, "a corner cut by less than a metre")
+    -- a hedge before it: still the house's two walls; a shed is too low to count
+    WORLD = { { 200, 220, -500, 500, 0, 400, mesh = "ObjMD_Grass_Wall_Short_B" } }
+    n, mat = walls(1200, 0)
+    g = M.occ_effect(n, mat)
+    assert(n == 2 and near(g, 0.55 * 0.65), "a hedge before it: " .. n .. " " .. tostring(mat))
+    WORLD = {}
+    houses(T, { 600, 0, 230, 330, 300 })
+    ring(T)
+    assert(walls(1200, 0) == 0, "a low one")
+end)
+
+test("the way round a house: by its corner, not through it", function()
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    houses(T, { 650, 0, 180, 330, 800 })   -- its walls 5 to 8 m ahead, 3 m to each side
+    ring(T)
+    local o = { x = 1150, y = 0, z = 82 }
+    assert(M.house_between(0, 0, 82, o) and not M.house_between(0, 900, 82, o), "through it no, from beside it yes")
+    local n = T.traces()
+    local way = M.portal_find(0, 0, 82, o)
+    assert(way and math.abs(way.y) > 300, "round its side: " .. (way and string.format("(%.0f,%.0f)", way.x, way.y) or "none"))
+    assert(not M.house_between(way.x, way.y, 82, o) and way.extra > 0, "free from there")
+    assert(T.traces() - n <= 2, "the short ways into it cost no ray: " .. T.traces() - n)
+    -- twice as wide, and walled in on both sides: no way round
+    houses(T, { 650, 0, 180, 3000, 800 })
+    ring(T)
+    assert(M.portal_find(0, 0, 82, o) == nil, "none")
+end)
+
 test("the kinds of trees", function()
     local M = setup().M
     for name, want in pairs({

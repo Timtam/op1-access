@@ -1034,6 +1034,17 @@ Open:
   `M.WOOD_NEAR`), a lane too much (`M.HOUSE_EAVES`). Not in it: hills and mountains drawn far
   behind, market stalls, ships, water, people; a house is a plain box, so a porch or an
   L-shape is filled (in 8 to 18 of 100 rays nothing drawn stood where the box is).
+- **Houses muffle what is behind them: checked offline, not heard yet (2026-12-22).** Found
+  with the above: the muffling goes by the same rays, so in the towns only free-standing
+  walls and cliffs did it. A house between counts as two walls now (`M.house_between`: the
+  way runs through its box for 1 m or more, both ends outside), and the search for a way
+  round goes by the houses too; before a wide one all of its eight tries ran into it, so
+  what a house blocks is no try any more. Against the houses' drawn triangles, 3200 pairs
+  of places in 8 towns: with a house between, 23 of 100 were noticed before, 84 now. From
+  900 free places before 38 doors the door sounds walled off in 7. What this changes to the
+  ear: in a town much that is 10 to 25 m off now comes 9 dB quieter and dull. If that is too
+  much, `M.OCC_MAT.house` and `M.OCC_MORE` are the numbers. In a log: `OCCL ... 2 walls,
+  house` and `PORTAL ... round by`.
 - **What counts as a wall: by the user's log and offline, not tried in the game yet
   (2026-12-22).** User: "a wall sounded in front of me, but I could walk on; and when I
   walked back, the wall's sound was gone". The log (F_Snow_3_1, 17:30, (210,-3488)): a wall
@@ -1325,7 +1336,10 @@ Open:
   is the cost in the game, still unmeasured. Two levels are set by guess and await the
   ear: `M.SPACE_GAIN` (the space's reverb, 4) and `M.SPACE_FLUTTER` (its flutter, 0.5).
   The log says `SPACE k: mouth (...) ... wide, ... from you, ... deep` when a space is
-  taken. Not tried: caves (side passages; their rough walls make few clean fronts),
+  taken. (2026-12-22: until then no alley between two houses was one, as no ray meets a
+  town's houses. Now they count: beside 25 places each in three towns -- Nordkamp,
+  Riverford, Steingrad's heights -- a space at 16, 13 and 3, before at 5, 7 and 0; a scan
+  takes 230 to 300 traces there, at most 560.) Not tried: caves (side passages; their rough walls make few clean fronts),
   halls, and how often the spaces change while you walk along a street.
 - **New markers: tried with one hidden item.** Since ea8078c the minimap's icons are
   compared every 2 s while you explore, and a new hidden item, objective, side story,

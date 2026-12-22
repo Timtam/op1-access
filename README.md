@@ -285,7 +285,7 @@ game's gamepad options stays the game's.
   way across and back. The echoes are strong, so the walls are easy to hear.
 - **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
   dull and quieter, more so through stone than through wood, and duller still behind
-  two walls; low things like fences, tables and hedges don't count, and an open door
+  two walls or a house; low things like fences, tables and hedges don't count, and an open door
   lets the sound through. So a muffled sound means you can't walk straight to it. It
   never goes silent.
 - **Sounds come round corners.** If there is a way round the wall nearby, past its end

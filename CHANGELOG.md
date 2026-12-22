@@ -75,6 +75,10 @@ turns that section into the next version and uses it as the release notes.
   themselves count, as high as their walls go. Squares sound open, lanes between houses
   narrow, and an alley between two houses is found and rings by itself. A fence, a rope or
   a hedge no longer hides what stands behind it.
+- Houses muffle what is behind them. The radar already did that for walls, but it didn't
+  notice the houses in the towns, so a chest behind a house sounded as clear as one in
+  front of it. Now it comes dull and quieter, and if there is a way round the house, you
+  hear it from the corner as well.
 
 ### Battles
 
