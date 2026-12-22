@@ -54,6 +54,13 @@ turns that section into the next version and uses it as the release notes.
   because you guide or allure them, counted as a wall close behind you wherever you went,
   and after a battle or a new area as a wall on every side. In houses and caves they also
   gave the radar's sounds an echo from close by. Now only what really stops you counts.
+- A wall sounds only where you really can't get on. The mod felt for walls with a single
+  thin ray, so a slanted wall sounded as if it stood in your way although you slide along
+  it and past it, and it was gone when you came back a little further to the side. Slopes
+  you simply walk up sounded like walls as well, and low fences, narrow posts and edges
+  that do stop you were missed. Now the mod tries out how far your character would get in
+  each direction, the way the game itself moves them. Checked against that in seven
+  areas, the ray was wrong on one side in eight, the new way on one in two hundred.
 
 ### Battles
 

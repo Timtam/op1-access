@@ -202,6 +202,37 @@ and made climbs on steep snow slopes (F_Snow_2_2) go round.
 For 2026-12-21's (the middle of a doorway, `NV.door_slide`): 480 on six levels with their
 doors (`door=`), none lost, 23 won, all of them out of Yvon's room upstairs (D_Mount_2_2).
 
+## Walking, and what the wall radar says
+
+    build\shim\lua.exe scripts\router-sim\walk.lua <dir>\F_Snow_3_1.lua 210,-3488 up 1 60
+
+holds an arrow key: where the player's body gets to on that level, ten times a second. It is
+the engine's walking in short (UE 4.18: along the floor, up steps, sliding along walls, into
+corners) with the character's numbers: capsule 40 x 80, floors up to 50 degrees, steps up to
+45, 670 units a second. Not in it: people, doors that open, jumps, scenes.
+
+    build\shim\lua.exe scripts\router-sim\walls.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\F_Snow_3_1.lua 210,-3488
+    build\shim\lua.exe scripts\router-sim\walls.lua ... <dir>\F_Snow_3_1.lua walk 60 31 210,-3488
+
+runs the wall radar's own code (`main.lua`, `M.wall_look`) for the four sides of a spot, or
+at 60 places walked to at random (31: the seed), and sets it beside the single ray the radar
+went by before 2026-12-22 and beside walking there. A wall is where the next half second of
+walking gets you on less than a fifth of its way; the distances are those of a wall straight
+ahead. Example, the wall the user heard ahead and walked past (2026-12-22):
+
+    (210,-3488) floor 1601
+      up     ray 204   body -     walking -     (13 calls)
+      left   ray 411   body 410   walking 408   (9 calls)
+
+Seven areas (four in the snow, three in the mountains), 1400 sides: the ray was wrong on 12.6
+of 100, the body on 0.5 (what it takes for a wall and isn't, 3; what it misses, 2; elsewhere,
+2), with 6 traces a side, at most 36.
+
+`world.lua` answers both: `line_blocked` the rays, `sweep` a pushed capsule, with the normals
+and the depth the engine gives. `tests/lua/world_test.lua` checks it on shapes whose answers
+are known, `wall_push_test.lua` the radar's code on made-up places and against `walk.lua`.
+
 ## The radar's room at a spot
 
 The same collision answers the radar's echo ring and room model (`main.lua`, "The room and

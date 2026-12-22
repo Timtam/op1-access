@@ -994,7 +994,27 @@ Open:
 
 ## Navigation
 
-- **The walls' sound: measured, not heard in the game yet (2026-12-22).** (User: a wall.flac,
+- **What counts as a wall: by the user's log and offline, not tried in the game yet
+  (2026-12-22).** User: "a wall sounded in front of me, but I could walk on; and when I
+  walked back, the wall's sound was gone". The log (F_Snow_3_1, 17:30, (210,-3488)): a wall
+  205 ahead, an invisible face some 40 degrees off square. Holding Up slid along it, 2.6 m
+  on and 1.5 m to the left, and on the way back from there nothing stands. A ray can't tell
+  that from a wall, nor a slope from one, and it misses what is low, narrow or beside its
+  line: in T_Snow_S an invisible wall that began 1 unit beside the ray held the player for
+  over a second without a sound. So the player's capsule is pushed that way instead
+  (`M.wall_push`, through the shim's `Sweep`): raised by a step, sliding along walls, up and
+  down slopes. A side is a wall where the next half second of walking gets you on less than
+  a fifth of its way (`M.WALL_PACE`, `M.WALL_SPAN`), and its distance is where that begins.
+  Against the engine's walking, redone offline (scripts/router-sim/walls.lua, walk.lua) on
+  seven levels: of 1400 sides the ray had 176 wrong, the push 7. A wall comes or goes once
+  two looks in a row agree, a few hundredths of a second, or its sound would click where you
+  pass an edge. If a push fails, the ray answers and the push is tried again after 30 s. To
+  see in a log: `BODY ready: radius 40, half height 80, step 45 ...` once after the start
+  (`push failed` or no such line: it went by the ray), `PUMP ... body pushed N times, x ms
+  each, at most y` (well under 1 ms expected), and at a bump `CHPROBE ... body=` beside the
+  ray's `prof=`. To try: the southern wilds of Nordkamp (F_Snow_3_1) again, up from
+  (210,-3488).
+- **The walls' sound: measured; how loud it should be is open (2026-12-22).** (User: a wall.flac,
   "much quieter than all the other sounds, so that it is pleasant to hear", "in a loop", the
   walls told apart "by the pitch alone", louder and quieter by the distance.) The shim loads
   the file once for each side at its own pitch (`M.WALLS`, in semitones: ahead +9, right +3,
@@ -1007,7 +1027,8 @@ Open:
   within 0.1 dB; at 1.5 m a person is 16 dB louder and a chest 24, and the wall is about half
   as loud as the beeps were. Between the pump's eight looks a second a timer on the game thread
   looks at the four walls ~30 times a second (`M.wall_frame`), or the loudness would climb in
-  steps and late. To hear: whether -32 is quiet enough, or drowned by the game's music;
+  steps and late. The user has walked with it since (17:30 the same day) and said nothing
+  about the loudness. To hear: whether -32 is quiet enough, or drowned by the game's music;
   whether ahead and behind are told apart easily; whether two to four loops at once are too
   much in a narrow lane. The numbers to turn: `M.WALL_LUFS` and `st` in `M.WALLS`.
 - **The wall radar and who walks along with you: fixed by the logs, not tried yet
@@ -1017,8 +1038,9 @@ Open:
   radar's rays went by channel 1, the camera's, which stops at people who follow you. At 31
   bumps (`CHPROBE`) that channel nearly always had one more hit, 8 to 150 away, that stopped
   nobody, and once missed a wall that did; the capsule's own profile had every wall. The
-  rays go by that profile now (`M.wall_at`), for the spoken scan (Ctrl+F4) as well, and one
-  that starts inside something says nothing. The room's rays for the walls you can't see had
+  radar goes by that profile now (a ray, `M.wall_at`; the pushed body above since the same
+  evening), for the spoken scan (Ctrl+F4) as well, and one that starts inside something says
+  nothing. The room's rays for the walls you can't see had
   the same fault: indoors 144 of 264 echo rings had one lone wall close by, 93 of them 60 to
   80 away, against 4 of 225 outdoors, where nothing goes by that channel. They go by the
   profile as well (`M.trace_body`); 16 rooms on four rebuilt levels, without a companion,

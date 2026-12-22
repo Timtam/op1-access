@@ -8996,12 +8996,15 @@ M.trace_setup = function(ksl, p)
         if not M.pawn_fname then M.pawn_fname = FName(M.pawn_profile) end
         a.pf = M.pawn_fname:GetComparisonIndex()
     end)
+    pcall(function()   -- (the body pushed, M.body_sweep: without it the wall radar goes by rays)
+        a.f3 = StaticFindObject("/Script/Engine.KismetSystemLibrary:CapsuleTraceSingleByProfile"):GetAddress()
+    end)
     local px, py, pz = read_actor_pos(p)
     if not (a.k and a.f1 and a.f2 and a.lf and a.p and a.pf and px) then
         log("TRACE setup: lookup failed, retry in 30 s")
         return
     end
-    local oks, res = pcall(shim.TraceSetup, a.k, a.f1, a.f2, a.p, a.lf)
+    local oks, res = pcall(shim.TraceSetup, a.k, a.f1, a.f2, a.p, a.lf, a.f3)
     local okf, hitf, df = false, false, nil
     if oks and res then okf, hitf, df = shim.Trace(a.p, px, py, pz + 20, px, py, pz - 600, 0) end
     if not (okf and hitf and type(df) == "number" and df > 20 and df < 400) then
@@ -9017,6 +9020,65 @@ M.trace_setup = function(ksl, p)
     M.tr_native = true
     M.pfoot = df - 20   -- your capsule's center over the floor (82)
     log(string.format("TRACE ready (floor %.0f below)", df))
+    M.tr_player(p)
+    pcall(M.body_setup, p, px, py, pz)
+end
+-- the player's address for the traces, looked up once per object
+M.tr_player = function(p)
+    if not rawequal(p, M.tr_p) then
+        M.tr_p, M.tr_addr = p, nil
+        pcall(function() M.tr_addr = p:GetAddress() end)
+    end
+    return M.tr_addr
+end
+-- The player's own body for the wall radar (M.wall_push): its capsule, how high it steps
+-- and how steep it climbs (KSCharacterBaseBP and the engine's defaults; asked of the
+-- character itself once), and the check: pushed straight down it comes to rest on the floor.
+-- M.body_native: true once that worked.
+M.BODY = { r = 40, hh = 80, step = 45, walk = 0.64 }
+M.body_setup = function(p, px, py, pz)
+    M.body_native, M.body_retry_t = false, os.clock() + 30
+    if not (shim and shim.Sweep) then
+        M.body_retry_t = math.huge
+        log("BODY: the shim has no Sweep -- the wall radar goes by rays")
+        return
+    end
+    local B, c = M.BODY, {}
+    pcall(function() c.r, c.hh = p.CapsuleComponent.CapsuleRadius, p.CapsuleComponent.CapsuleHalfHeight end)
+    pcall(function()
+        local m = p.CharacterMovement
+        c.step, c.walk = m.MaxStepHeight, m.WalkableFloorZ
+        c.speed, c.accel, c.ledges = m.MaxWalkSpeed, m.MaxAcceleration, m.bCanWalkOffLedges
+    end)
+    local function within(v, lo, hi) return type(v) == "number" and v >= lo and v <= hi end
+    if within(c.r, 20, 60) and within(c.hh, 60, 120) then B.r, B.hh = c.r, c.hh end
+    if within(c.step, 5, 80) then B.step = c.step end
+    if within(c.walk, 0.3, 0.95) then B.walk = c.walk end
+    local good, tell = false, {}
+    for _, over in ipairs({ 50, 15 }) do   -- (the second under a low ceiling)
+        local hit, dist, _, _, nz = M.body_sweep(px, py, pz + over, px, py, pz - 100, B.r - 2, B.hh - 2)
+        good = hit and math.abs(dist - over - 4) < 14 and nz > 0.5
+        tell[#tell + 1] = hit and string.format("%.1f of %d, %.2f level", dist, over + 4, nz) or "nothing"
+        if good then break end
+    end
+    M.body_native = good
+    log(string.format("BODY %s: radius %s, half height %s, step %s, climbs to %s, speed %s, gains %s, off ledges %s; down on the floor: %s",
+        good and "ready" or "not ready (rays instead, again in 30 s)", tostring(c.r), tostring(c.hh), tostring(c.step),
+        tostring(c.walk), tostring(c.speed), tostring(c.accel), tostring(c.ledges), table.concat(tell, "; ")))
+end
+-- The body (an upright capsule, radius r, half height hh) pushed from s to e by the player's
+-- collision profile -> true, how far, the way out of what it touched (nx, ny, nz), how level
+-- that face is (1 a floor, 0 a wall), how deep it was in there at the start (nil: it wasn't);
+-- or false: nothing in the way. A push that faults turns them all off (rays instead).
+M.body_sweep = function(sx, sy, sz, ex, ey, ez, r, hh)
+    local ok, hit, dist, nx, ny, nz, up, deep = shim.Sweep(M.tr_addr or 0, sx, sy, sz, ex, ey, ez, r, hh, M.pawn_fidx or 0)
+    if not ok then
+        if M.body_native then log("BODY: a push failed -- rays instead, tried again in 30 s") end
+        M.body_native, M.body_retry_t = false, os.clock() + 30
+        return false
+    end
+    if not hit then return false end
+    return true, dist, nx, ny, nz, up, deep
 end
 -- -> ok, hit, {Distance} (on a hit). ok = false: no trace (not set up, or the call
 -- faulted) -- every caller then counts the way as blocked.
@@ -9027,11 +9089,7 @@ local function line_blocked(ksl, p, sx, sy, sz, ex, ey, ez, ch)
         end
         if M.tr_native ~= true then return false, false, nil end
     end
-    if not rawequal(p, M.tr_p) then   -- the player's address, once per object
-        M.tr_p, M.tr_addr = p, nil
-        pcall(function() M.tr_addr = p:GetAddress() end)
-    end
-    local addr = M.tr_addr
+    local addr = M.tr_player(p)
     if not addr then return false, false, nil end
     local okn, hit, dist
     if ch == "pawn" then
@@ -9068,6 +9126,10 @@ M.chan_probe = function(tag)
             local ok, hit, oh = line_blocked(ksl, p, sx, sy, pz + 30, ex, ey, pz + 30, ch)
             res[#res + 1] = not ok and "err" or (hit and string.format("%.0f", oh.Distance) or "-")
         end
+        if M.body_native then   -- how far your body gets there (M.wall_push), from your middle
+            local hd = M.wall_push(ksl, p, d, px, py, pz, 200)
+            res[3] = res[3] .. " body=" .. (hd and string.format("%.0f", hd) or "-")
+        end
         parts[#parts + 1] = string.format("%s ch0=%s ch1=%s prof=%s", d.name, res[1], res[2], res[3])
     end
     log(string.format("CHPROBE %s at (%.0f,%.0f) profile=%s: %s", tag, px, py, prof, table.concat(parts, " | ")))
@@ -9075,11 +9137,12 @@ end
 pcall(RegisterKeyBind, Key.F6, { ModifierKey.CONTROL }, function() M.in_gt(function() pcall(M.chan_probe, "key") end) end)
 -- THE WALL BESIDE YOU on one side (d: one of WALL_DIRS), up to len away: its distance from
 -- you, or nil. One ray at knee height by the player capsule's own collision profile ("pawn"):
--- it stops at exactly what stops you, the invisible walls included (channel 0 is blind to
--- those). Until 2026-12-22 the wall radar's ray went by channel 1, the camera's: that also
--- stops at whoever you guide or allure -- a wall close behind you wherever you went, and walls
--- on all four sides while they stood in you, after a battle, a scene, a new area (a quarter
--- of the readings in three sessions' logs) -- and it missed walls that do stop you.
+-- it stops at what stops you, the invisible walls included (channel 0 is blind to those).
+-- Only where your body can't be pushed there (M.wall_look below). Until 2026-12-22 the wall
+-- radar's ray went by channel 1, the camera's: that also stops at whoever you guide or allure
+-- -- a wall close behind you wherever you went, and walls on all four sides while they stood
+-- in you, after a battle, a scene, a new area (a quarter of the readings in three sessions'
+-- logs) -- and it missed walls that do stop you.
 M.wall_at = function(ksl, p, d, px, py, pz, len)
     local OFF, KNEE = 12, 30   -- (close in, the trace ignores you: a wall you touch isn't skipped)
     local ok, hit, oh = line_blocked(ksl, p,
@@ -9088,6 +9151,156 @@ M.wall_at = function(ksl, p, d, px, py, pz, len)
     local hd = (ok and hit and type(oh) == "table" and type(oh.Distance) == "number") and oh.Distance or 0
     if hd < 1 then return nil end   -- (0: the ray starts inside something, so it says nothing about a wall)
     return hd + OFF
+end
+-- THE WAY ON ONE SIDE (2026-12-22; user: "a wall sounded in front of me, but I could walk on,
+-- and when I walked back the sound was gone"): how far your body gets if you hold that arrow,
+-- told as the distance of a wall that stops you there, straight ahead; nil: nothing within len
+-- does. A ray can't tell. It meets slanted walls you slide along and get past -- that one, in
+-- the wilds of F_Snow_3_1, stood 205 ahead, and holding Up led 7 m on and 3 m to the left --
+-- and slopes you walk up; and it misses what is low, narrow or beside your middle: the same
+-- day an invisible wall that began 1 unit beside the ray held the player for over a second.
+-- Offline, against the engine's own walking, 13 of 100 sides were wrong by the ray (in that
+-- snow field 23), 1 of 200 by this (scripts/router-sim/walls.lua).
+-- So the player's capsule is pushed along, raised by a step: what you step over is no wall.
+-- At a slope it goes on up the ground, at a wall it slides along it, as the engine's walking
+-- does. A WALL is where the next half second of walking (WALL_SPAN) brings you on less than a
+-- fifth of its way (WALL_PACE): head on, in a corner, at a face less than some 35 degrees
+-- off square, and on an edge you slip round only after a while.
+M.WALL_PACE, M.WALL_SPAN = 0.2, 335
+-- how fast you slide along a wall, of your full speed, with t of the key's push along it: each
+-- frame the wall takes the rest, and the character gains only a quarter back (10000 units/s
+-- a second, 60 frames)
+M.slide_speed = function(t) return t >= 0.75 and t or 0.25 * t / (1 - t) end
+M.wall_push = function(ksl, p, d, px, py, pz, len)
+    local B, PACE, SPAN = M.BODY, M.WALL_PACE, M.WALL_SPAN
+    -- what is pushed: your body from a step's height up (1 over what you step onto), 2 slimmer
+    -- (a wall you touch isn't in the way)
+    local r, lift = B.r - 2, (B.step - 3) / 2
+    local hh = B.hh - 2 - lift
+    local free = len - B.r                  -- so far on, nothing within len has stopped you
+    local x, y, z = px, py, pz
+    local felt, reach = 0, 225              -- how far since the ground was felt; how far to push at once
+    local fall = 0                          -- how steeply the way on goes down (height a unit)
+    local function ground()
+        felt = 0
+        local _, hit, oh = line_blocked(ksl, p, x, y, z + 20, x, y, z - 400, "pawn")
+        if hit and oh.Distance > 1 then z = z + 20 - oh.Distance + B.hh + 2 end
+    end
+    -- The body s on along (ux, uy), down by dz a unit -> how far it got, and what stopped it
+    -- (nx, ny: the level way out of it) if that wasn't ground it walks up; or nil: it is in
+    -- something.
+    local function push(ux, uy, s, dz)
+        if felt > 30 then ground() end
+        local hit, dist, nx, ny, nz, up, deep
+        for try = 1, 3 do
+            hit, dist, nx, ny, nz, up, deep = M.body_sweep(x, y, z + lift, x + ux * s, y + uy * s, z + lift + dz * s, r, hh)
+            if not (hit and deep) then break end
+            -- (by a hair, or in the edge it has just walked off: out of it, then on)
+            if try == 3 or (deep > 12 and nx * ux + ny * uy < 0.1) then return nil end
+            local out = deep + 0.5
+            x, y, z = x + nx * out, y + ny * out, z + math.max(0, nz) * out
+        end
+        local a = hit and math.max(0, dist / math.sqrt(1 + dz * dz) - 0.5) or s
+        local x0, y0, z0 = x, y, z
+        x, y, z, felt = x + ux * a, y + uy * a, z + dz * a, felt + a
+        local slope = hit and (up >= B.walk or nz > 0.1)   -- a slope, or a step's edge at its round foot
+        if slope or a > 60 then ground() end
+        if a > 60 and z < z0 - B.step then
+            -- downhill: along the ground and in short steps, or it flies over things
+            fall = math.max((z - z0) / a, -1.2)
+            x, y, z, felt, reach = x0, y0, z0, 0, 60
+            return push(ux, uy, 60, fall)
+        end
+        if not hit then return a end
+        local l = math.max(math.sqrt(nx * nx + ny * ny), 0.001)
+        nx, ny = nx / l, ny / l
+        local face = up < B.walk and math.abs(nz - up) < 0.05   -- (a wall's, a too steep slope's; else an edge)
+        local foot = lift - hh + r                              -- (its round foot's middle)
+        if slope and (z > z0 + 0.5 or (a > 1 and math.max(up, nz) >= B.walk)) then
+            -- on up it, or over the edge -- if it isn't a face too steep to climb that your
+            -- middle is on by now
+            if not (face and math.abs(z0 + foot - r / up - (z - B.hh - 2)) < 8) then return a end
+        end
+        -- a wall: back to where your whole body stops at what this one touched (at a steep
+        -- slope that is with its foot, down at the bottom)
+        local back = face and (B.r - r + (foot + B.hh - B.r) * math.max(up, 0)) / l or B.r - r * l
+        x, y = x + nx * back, y + ny * back
+        if z > z0 then ground() end
+        return a + (ux * nx + uy * ny) * back, nx, ny
+    end
+    local gone = 0                          -- how far on, along d
+    local mark, spent, got                  -- where it got slow; since then the time (as way walked) and the way on
+    local slid, slid_v, slid_on = 0, 1, 0   -- the last slide, not counted yet: how far, how fast, how far on
+    local flat = false                      -- the wall goes on as it was (round a corner you get faster)
+    local function count(a, v, v2, on)      -- a stretch at the speeds v to v2 -> true: too slow, a wall
+        if not mark or a <= 0 then return false end
+        local cost = (v2 > v * 1.05 and not flat) and a * math.log(v2 / v) / (v2 - v) or a / v
+        spent, got = spent + cost, got + on
+        local late = math.max(0, spent - SPAN)
+        if got - late / cost * on >= PACE * SPAN then mark = nil; return false end   -- well on: no wall
+        return late > 0
+    end
+    local wx, wy, lx, ly                    -- the wall to slide along; the one slid along last
+    local cx, cy                            -- a wall that may make a corner with it
+    local long = 60                         -- how far to slide at once
+    for _ = 1, 16 do
+        local a, nx, ny
+        local from = gone
+        if wx then
+            local dn = d.dx * wx + d.dy * wy
+            local ux, uy = d.dx - dn * wx, d.dy - dn * wy
+            local t = math.sqrt(ux * ux + uy * uy)
+            if count(slid, slid_v, M.slide_speed(math.max(t, 0.005)), slid_on) then return mark + B.r end
+            slid = 0
+            if t < 0.005 then return (mark or gone) + B.r end       -- head on
+            local v = M.slide_speed(t)
+            if v * t < PACE and not mark then mark, spent, got = gone, 0, 0 end
+            a, nx, ny = push(ux / t, uy / t, math.max(2, math.min(long, 200 * v)), 0)
+            gone = (x - px) * d.dx + (y - py) * d.dy
+            if a then slid, slid_v, slid_on = a, v, gone - from end
+        else
+            a, nx, ny = push(d.dx, d.dy, math.min(reach, free - gone + 1), fall)
+            gone = (x - px) * d.dx + (y - py) * d.dy
+            if a then
+                if a > 3 then               -- (off the wall it slid along)
+                    if count(slid, slid_v, 1, slid_on) then return mark + B.r end
+                    slid = 0
+                end
+                if count(a, 1, 1, gone - from) then return mark + B.r end
+            end
+        end
+        if not a then return from > 0 and (mark or from) + B.r or nil end   -- (in something from the start: says nothing)
+        if gone >= free then
+            count(slid, slid_v, 1, slid_on)
+            return mark and got < PACE * spent and mark + B.r or nil
+        end
+        if nx then
+            local dn = d.dx * nx + d.dy * ny
+            local sx, sy = d.dx - dn * nx, d.dy - dn * ny     -- (where this wall leads)
+            if wx and (dn >= 0 or sx * wx + sy * wy < -0.01) then
+                -- back into the one you came along: a corner -- if that one still goes on here,
+                -- so a push straight on first
+                wx, wy, cx, cy = nil, nil, nx, ny
+            elseif dn >= 0 or (cx and sx * cx + sy * cy < -0.01) then
+                return (mark or gone) + B.r
+            else
+                flat = lx ~= nil and lx * nx + ly * ny > 0.999
+                long = flat and math.min(150, long * 1.5) or 60
+                wx, wy, lx, ly, cx, cy = nx, ny, nx, ny, nil, nil
+            end
+        else
+            wx, wy, cx, cy = nil, nil, nil, nil
+        end
+    end
+    return mark and mark + B.r or nil
+end
+-- one side as the wall radar and its spoken scan take it: the push, or the ray without it
+M.wall_look = function(ksl, p, d, px, py, pz, len)
+    if M.body_native and M.tr_player(p) then
+        local hd = M.wall_push(ksl, p, d, px, py, pz, len)
+        if M.body_native then return hd end
+    end
+    return M.wall_at(ksl, p, d, px, py, pz, len)
 end
 local function wall_probe()
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
@@ -9098,15 +9311,16 @@ local function wall_probe()
     if not (ksl and px) then speak(tr("No Kismet/pos")); return end
     local blocked = {}
     for _, d in ipairs(WALL_DIRS) do
-        local hd = M.wall_at(ksl, p, d, px, py, pz, 230)
+        local hd = M.wall_look(ksl, p, d, px, py, pz, 230)
         log(string.format("WALL %s: %s", d.name, hd and string.format("%.0f", hd) or "-"))
         if hd then blocked[#blocked + 1] = tr(d.name) end
     end
     if #blocked == 0 then speak(tr("No walls near")) else speak(trf("Blocked: %s", table.concat(blocked, ", "))) end
 end
 -- ===== Wall radar (phase 4 / A6): continuous panned wall tones =====
--- Each tick, trace the 4 cardinals; a blocked direction sounds without a break from that
--- side, quietly, at its own pitch and the louder the nearer the wall (M.WALLS).
+-- Each tick, look at the 4 cardinals; a direction that gets you nowhere (M.wall_look) sounds
+-- without a break from that side, quietly, at its own pitch and the louder the nearer the
+-- wall (M.WALLS).
 -- Dedicated source slots 28..31 so it coexists with the object beacon. Ctrl+F4 is the
 -- one-shot speech scan.
 local wall_on   = false
@@ -9129,6 +9343,13 @@ M.audio_set_ranges = function()
 end
 -- Driven by radar_pump while wall_on, and between its runs by M.wall_frame (quick: the
 -- pump's player, nothing looked up).
+-- A look at a side can take a dozen queries (M.wall_push), so between the pumps only two of
+-- them are looked at in turn, and while you stand still each four times a second (a door, a
+-- person). What a side said last, M.wall_seen: at = where its wall stands along that axis --
+-- so its distance follows you at every look all the same. A wall comes or goes once two looks
+-- in a row say so (odd: the last one was the first to), or its sound would click on or off
+-- for a moment where you pass an edge.
+M.wall_seen = {}
 local function wall_step(quick)
     local now = os.clock()
     M.wall_t = now
@@ -9154,9 +9375,26 @@ local function wall_step(quick)
         pcall(function() shim.AudioSetListener(px, py, pz) end)
         local nblk = 0
         local dbg = {}
+        M.wall_turn = (M.wall_turn or 0) + 1
+        if not (quick or M.body_native) and M.tr_native == true and now > (M.body_retry_t or 0) then
+            M.tr_player(p)
+            pcall(M.body_setup, p, px, py, pz)
+        end
         for i, d in ipairs(WALL_DIRS) do
             local slot, cue = WALL_SLOT[i], M.WALLS[d.name].cue
-            local hd = M.wall_at(ksl, p, d, px, py, pz, WALL_LEN)
+            local on = px * d.dx + py * d.dy           -- (how far along that side's axis you are)
+            local e = M.wall_seen[d.name]
+            local off = e and (px - e.x) ^ 2 + (py - e.y) ^ 2 + (pz - e.z) ^ 2   -- (since it was looked at)
+            local far = not e or off > 150 ^ 2
+            if far or now - e.t >= 0.25 or ((off > 1 or e.odd) and (not quick or (i + M.wall_turn) % 2 == 0)) then
+                local hd = M.wall_look(ksl, p, d, px, py, pz, WALL_LEN)
+                local at = hd and on + hd or nil
+                local odd = not far and not e.odd and (at == nil) ~= (e.at == nil)
+                if odd then at = e.at end
+                e = { t = now, x = px, y = py, z = pz, at = at, odd = odd }
+                M.wall_seen[d.name] = e
+            end
+            local hd = e.at and e.at - on or nil
             if hd then
                 nblk = nblk + 1
                 if hd < 30 then hd = 30 elseif hd > WALL_LEN then hd = WALL_LEN end
@@ -20104,7 +20342,7 @@ radar_pump = function(src)
             -- only announces the count if the area changed in between
             M.idle_from = WS.px and { x = WS.px, y = WS.py, n = #beacon_objs } or nil
             pcall(beacon_deactivate_all)
-            wall_blocked = {}
+            wall_blocked, M.wall_seen = {}, {}
             for _, slot in ipairs(WALL_SLOT) do
                 pcall(function() shim.AudioSetSource(slot, false, 0, 0, 0, 0) end)
             end
@@ -20134,15 +20372,18 @@ radar_pump = function(src)
     end
     if pump_count % 30 == 1 then pcall(arm_pump_tickhook) end
     if (beacon_on or wall_on) and pump_count % 64 == 0 then
-        log(string.format("PUMP #%d hook=%d loop=%d key=%d", pump_count,
-            pump_n.hook or 0, pump_n.loop or 0, pump_n.key or 0))
+        local n, ms, most = 0, 0, 0
+        if M.body_native and shim.SweepStats then n, ms, most = shim.SweepStats() end
+        log(string.format("PUMP #%d hook=%d loop=%d key=%d%s", pump_count,
+            pump_n.hook or 0, pump_n.loop or 0, pump_n.key or 0,
+            n > 0 and string.format(" | body pushed %d times, %.3f ms each, at most %.2f", n, ms / n, most) or ""))
     end
 end
 -- THE WALLS BETWEEN THE PUMPS (2026-12-22). Their sound runs without a break now, and with
 -- the pump's eight distances a second its loudness would climb in steps and late (rendered:
 -- walking up to a wall, up to 2.2 dB from one 21 ms to the next, then hardly anything, and
--- 7 dB short when you touch it). So their four rays go out ~30 times a second, on a timer
--- of the game thread run every frame, as the keys and the pad: at most 1.1 dB, evenly, and
+-- 7 dB short when you touch it). So they are placed anew ~30 times a second, on a timer of
+-- the game thread run every frame, as the keys and the pad: at most 1.1 dB, evenly, and
 -- there 70 ms after you touch it. Only on the pump's word: it said "exploring" within the
 -- last 0.15 s. After a hitch or a load the pump looks at the world first.
 M.wall_frame = function()

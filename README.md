@@ -234,8 +234,11 @@ game's gamepad options stays the game's.
   opened chest is silent.
 - **The walls** within 4.5 m ahead, behind and to both sides each have a steady, very quiet
   sound without a break. It is the same sound at four pitches: ahead the highest, then
-  right, then left, behind the lowest. The nearer the wall, the louder it gets. A thud plays
-  when you walk into a wall, and a chirp when you pass through a door.
+  right, then left, behind the lowest. The nearer the wall, the louder it gets. A side
+  sounds where you would come to a stop if you held that key: a slanted wall you slide
+  along and a slope you walk up are silent, a low fence and the edge of a wall that would
+  catch you are not. A thud plays when you walk into a wall, and a chirp when you pass
+  through a door.
 - **Your own sounds** go in `Mods\OP1Access\Assets` (see the `README.md` there).
 - **The radar sounds like the place you are in.** The mod measures the room around you
   -- how big it is, how far the walls are, what they and the floor are made of -- and

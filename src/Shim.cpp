@@ -1413,10 +1413,14 @@ int l_actor_loc(lua_State* L) {
 //     ReturnValue 0xF0
 //   LineTraceSingleByProfile: ProfileName 0x20, bTraceComplex 0x28, ActorsToIgnore
 //     0x30, DrawDebugType 0x40, OutHit 0x48, bIgnoreSelf 0xD0, ReturnValue 0xF8
-//   FHitResult: Distance +0x08
+//   CapsuleTraceSingleByProfile (Sweep): Radius 0x20, HalfHeight 0x24, ProfileName 0x28,
+//     bTraceComplex 0x30, ActorsToIgnore 0x38, DrawDebugType 0x48, OutHit 0x50,
+//     bIgnoreSelf 0xD8, ReturnValue 0x100
+//   FHitResult: bStartPenetrating +0x00 (bit 1), Distance +0x08, Normal +0x24,
+//     ImpactNormal +0x30, PenetrationDepth +0x54
 // The buffer is shared: Lua calls into the shim one at a time (the Lua lock).
 static void*          g_tr_ksl   = nullptr;                // KismetSystemLibrary CDO
-static void*          g_tr_fn[2] = { nullptr, nullptr };   // by channel, by profile
+static void*          g_tr_fn[3] = { nullptr, nullptr, nullptr };   // by channel, by profile, a capsule by profile
 static FnProcessEvent g_tr_pe    = nullptr;                // the CDO's ProcessEvent
 alignas(16) static unsigned char g_tr_buf[0x180];
 
@@ -1428,7 +1432,7 @@ static bool tr_call(void* fn) {
 }
 
 // TraceSetup(kslCDO, fnLineTraceSingle, fnLineTraceSingleByProfile, actor,
-//            fnK2_GetActorLocation) -> bool
+//            fnK2_GetActorLocation [, fnCapsuleTraceSingleByProfile]) -> bool
 // ProcessEvent is vtable slot 63 in this build (location-validated 2026-06-12). It is
 // checked once more here: slot 63 of a live actor must return the actor's real
 // location through K2_GetActorLocation. Then the CDO's own slot 63 is used. Nothing
@@ -1439,6 +1443,7 @@ int l_trace_setup(lua_State* L) {
     void* f2    = reinterpret_cast<void*>(static_cast<uintptr_t>(arg_int(L, 3)));
     void* actor = reinterpret_cast<void*>(static_cast<uintptr_t>(arg_int(L, 4)));
     void* locfn = reinterpret_cast<void*>(static_cast<uintptr_t>(arg_int(L, 5)));
+    void* f3    = reinterpret_cast<void*>(static_cast<uintptr_t>(arg_int(L, 6, 0)));
     g_tr_pe = nullptr;
     bool ok = false;
     if (ksl && f1 && f2 && actor && locfn) {
@@ -1449,6 +1454,7 @@ int l_trace_setup(lua_State* L) {
                 g_tr_ksl   = ksl;
                 g_tr_fn[0] = f1;
                 g_tr_fn[1] = f2;
+                g_tr_fn[2] = f3;
                 g_tr_pe    = reinterpret_cast<FnProcessEvent>(kvt[63]);
                 ok = true;
             }
@@ -1496,6 +1502,65 @@ int l_trace(lua_State* L) {
     lua_pushboolean(L, 1);
     lua_pushboolean(L, b[retOff] ? 1 : 0);
     lua_pushnumber(L, *reinterpret_cast<float*>(b + hitOff + 0x08));
+    return 3;
+}
+
+// Sweep(ctx, sx, sy, sz, ex, ey, ez, radius, halfHeight, profile)
+//   -> ok, hit [, distance, nx, ny, nz, up [, depth]]
+// The player's body pushed from s to e (their middles) by its own collision profile: an
+// upright capsule, through CapsuleTraceSingleByProfile (2026-12-22, the wall radar: what
+// stops you, not what stops a ray in your middle). n points from what it touched to the
+// capsule (Normal: at an edge, across it), up is how level the touched face is (the
+// ImpactNormal's Z: 1 a floor, 0 a wall). depth only if it was in something at the start:
+// how deep; the distance is 0 then and n the way out. SweepStats() -> calls, milliseconds in
+// all, the longest; it counts anew after.
+static unsigned g_sw_calls = 0;
+static double   g_sw_ms = 0.0, g_sw_max = 0.0;
+
+int l_sweep(lua_State* L) {
+    uintptr_t ctx = static_cast<uintptr_t>(arg_int(L, 1));
+    float v[8];
+    for (int i = 0; i < 8; i++) v[i] = static_cast<float>(arg_num(L, 2 + i));
+    const int prof = static_cast<int>(arg_int(L, 10, 0));
+    if (!g_tr_pe || !g_tr_fn[2] || ctx < 0x10000 || prof <= 0 || !(v[6] > 0.0f) || !(v[7] >= v[6])) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    unsigned char* b = g_tr_buf;
+    memset(b, 0, 0x110);
+    *reinterpret_cast<uintptr_t*>(b) = ctx;              // WorldContextObject
+    memcpy(b + 0x08, v, sizeof(v));                       // Start, End, Radius, HalfHeight
+    *reinterpret_cast<int32_t*>(b + 0x28) = prof;         // ProfileName (Number 0)
+    b[0xD8] = 1;                                          // bIgnoreSelf
+    LARGE_INTEGER f, t0, t1;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t0);
+    const bool ok = tr_call(g_tr_fn[2]);
+    QueryPerformanceCounter(&t1);
+    const double ms = 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(f.QuadPart);
+    g_sw_calls++;
+    g_sw_ms += ms;
+    if (ms > g_sw_max) g_sw_max = ms;
+    lua_pushboolean(L, ok ? 1 : 0);
+    if (!ok) return 1;
+    const unsigned char* h = b + 0x50;                    // OutHit
+    const bool hit = b[0x100] != 0;
+    lua_pushboolean(L, hit ? 1 : 0);
+    if (!hit) return 2;
+    lua_pushnumber(L, *reinterpret_cast<const float*>(h + 0x08));
+    for (int i = 0; i < 3; i++) lua_pushnumber(L, *reinterpret_cast<const float*>(h + 0x24 + 4 * i));
+    lua_pushnumber(L, *reinterpret_cast<const float*>(h + 0x38));
+    if (!(h[0] & 2)) return 7;
+    lua_pushnumber(L, *reinterpret_cast<const float*>(h + 0x54));
+    return 8;
+}
+
+int l_sweep_stats(lua_State* L) {
+    lua_pushinteger(L, static_cast<lua_Integer>(g_sw_calls));
+    lua_pushnumber(L, g_sw_ms);
+    lua_pushnumber(L, g_sw_max);
+    g_sw_calls = 0;
+    g_sw_ms = g_sw_max = 0.0;
     return 3;
 }
 
@@ -2107,6 +2172,8 @@ const luaL_Reg op1access_funcs[] = {
     {"ActorLoc",             l_actor_loc},
     {"TraceSetup",           l_trace_setup},
     {"Trace",                l_trace},
+    {"Sweep",                l_sweep},
+    {"SweepStats",           l_sweep_stats},
     {"ObjArraySetup",        l_objarray_setup},
     {"TraceHit",             l_trace_hit},
     {"TraceHitDebug",        l_trace_hit_debug},
