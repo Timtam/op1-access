@@ -9689,9 +9689,10 @@ end
 -- low things (fences, tables, barrels, hedges, the invisible fences along terraces) let
 -- sound over them, and an open door lets it through. The rays stop 70 short of the object
 -- (a chest blocks traces itself). One wall or more: the high ray traced back from the
--- object; more than 120 between the two hits = two walls (or one very thick one, as a
--- cliff). The material is the first wall's, by the hit mesh's name (shim.TraceHit): stone
--- muffles most, wood less, plants, cloth and fences little. Each sound is traced again
+-- object; what is over 120 between the two hits makes it two (two walls, or one very thick
+-- one, as a cliff). The material is the first wall's, by the hit mesh's name (shim.TraceHit):
+-- stone muffles most, wood less, plants, cloth and fences little. How much of that you hear
+-- goes by the way round it (HOW HIDDEN, below). Each sound is traced again
 -- every ~0.4 s (OCC_PER_TICK per pump, the oldest first; one that just came into range at
 -- once). Always on (Shift + R turned it off until 2026-11-30).
 M.OCC_CH, M.OCC_NEAR, M.OCC_SHORT, M.OCC_HIGH, M.OCC_LOW, M.OCC_THICK = 0, 150, 70, 160, 30, 120
@@ -9704,7 +9705,7 @@ M.OCC_OPEN = 21000
 M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
     stone = { g = 0.5,  fc = 800 },
     wall  = { g = 0.55, fc = 1100 },   -- material unknown
-    house = { g = 0.55, fc = 1100 },   -- (a building's walls: M.houses)
+    house = { g = 0.6,  fc = 1500 },   -- (a building's walls: M.houses; nothing comes through one)
     wood  = { g = 0.6,  fc = 1500 },
     light = { g = 0.85, fc = 5000 },   -- plants, fences, ropes
     -- (2026-11-29, the materials refined) glass lets more through but dulls it; a curtain or
@@ -9720,6 +9721,7 @@ M.OCC_MAT = {   -- one wall: the direct sound's gain, the lowpass cutoff (Hz)
     grass = { g = 0.5,  fc = 800 },
 }
 M.OCC_MORE  = { g = 0.65, fc = 0.6 }   -- two walls or more: these on top
+M.OCC_THICKER = 180                    -- (so much over OCC_THICK: two walls in full)
 M.OCC_FLOOR = { g = 0.3,  fc = 400 }   -- never below: the target stays audible
 -- mesh (then actor) name parts, lower case -> material; the first match wins
 M.OCC_WORDS = {
@@ -9757,17 +9759,12 @@ M.occ_classify = function(mesh, actor)
     end
     return "wall"
 end
--- walls (0, 1, 2 = more), material -> the direct sound's gain, the lowpass cutoff
+-- walls (0; 1 to 2), material -> the direct sound's gain and lowpass cutoff deep behind them
 M.occ_effect = function(walls, mat)
     if not walls or walls <= 0 then return 1.0, M.OCC_OPEN end
     local m = M.OCC_MAT[mat] or M.OCC_MAT.wall
-    -- (a tree in front of a house: two walls are at least an ordinary one)
-    if walls >= 2 and (mat == "light" or mat == "cloth") then m = M.OCC_MAT.wall end
-    local g, fc = m.g, m.fc
-    if walls >= 2 then g, fc = g * M.OCC_MORE.g, fc * M.OCC_MORE.fc end
-    if g < M.OCC_FLOOR.g then g = M.OCC_FLOOR.g end
-    if fc < M.OCC_FLOOR.fc then fc = M.OCC_FLOOR.fc end
-    return g, fc
+    local more = mat == "house" and 0 or M.room_clamp(walls - 1, 0, 1)
+    return math.max(M.OCC_FLOOR.g, m.g * M.OCC_MORE.g ^ more), math.max(M.OCC_FLOOR.fc, m.fc * M.OCC_MORE.fc ^ more)
 end
 M.occ_log = function(s)
     local O, now = M.occ_state, os.clock()
@@ -10102,13 +10099,23 @@ M.occ_ray = function(sx, sy, sz, ex, ey, ez, info)
     end
     return shim.Trace(M.tr_addr, sx, sy, sz, ex, ey, ez, M.OCC_CH)
 end
+-- is the way free for a sound: a ray high up, from h1 to h2, or else the low one, from sz to
+-- ez (nil: only the high one) -- what is low lets sound over it, an open door through it
+M.way_free = function(sx, sy, sz, ex, ey, ez, h1, h2)
+    local ok, hit = M.occ_ray(sx, sy, h1, ex, ey, h2, false)
+    if ok and not hit then return true end
+    if not sz then return false end
+    ok, hit = M.occ_ray(sx, sy, sz, ex, ey, ez, false)
+    return ok and not hit
+end
 -- A HOUSE BETWEEN two places (2026-12-22)? No trace meets one (M.houses), so in the towns
 -- hardly anything was muffled by what stands there. One lies between where the way, at the
 -- height of the walls' high ray, runs through its box for HOUSE_THROUGH or more and both
 -- ends are outside: who stands at its door or its counter, or you under its eaves, are at
 -- it, not behind it. Checked against the houses' drawn triangles, 3200 pairs of places 3 to
 -- 25 m apart in 8 towns: with a house between, the traces had noticed 23 of 100, with this
--- it is 84; without one, 1 to 3 of 100 more are taken for walled off.
+-- it is 84; without one, 1 to 3 of 100 more are taken for walled off. (For the ways round;
+-- how much a house hides: M.houses_round.)
 M.HOUSE_THROUGH = 100
 M.house_between = function(sx, sy, pz, o)
     local near = M.houses.near
@@ -10125,14 +10132,175 @@ M.house_between = function(sx, sy, pz, o)
     end
     return false
 end
--- you at (px, py, pz), the object o = { x, y, z } -> walls (0, 1, 2), material: what the
--- traces meet, and a house between counts as two walls
-M.occ_trace = function(px, py, pz, o)
-    local walls, mat = M.occ_walls(px, py, pz, o)
-    if (o.x - px) ^ 2 + (o.y - py) ^ 2 >= M.OCC_NEAR ^ 2 and M.house_between(px, py, pz, o) then
-        return 2, mat or "house"
+-- HOW HIDDEN (2026-12-22, user in Nordkamp: "one more door, but it is hard to place: it seems
+-- to move away from me, though I only walk to and fro"). Hidden was all or nothing. That door,
+-- the tavern's, 18 m off, could be seen from 40 units of the way, through a gap between two
+-- houses, and a step on it was muffled as behind two walls: 9 dB down and cut at 660 Hz, for a
+-- door's sound 20 dB, which is as in the radar's law of distance (9 dB a doubling) 85 m off.
+-- But a sound comes round what stands in its way, and it is hidden by how much LONGER that way
+-- is: just past the edge of a wall hardly, a few steps on much, and far off, where a house is
+-- soon gone round, less than close behind it. So the walls' effect counts by the way round
+-- them: M.occ_deep, 0 at the edge to 1 from OCC_ROUND on, the gain and the cutoff by their
+-- logarithms (as the loss at an edge grows, Maekawa's curve).
+-- Straight walks through 9 towns offline, doors and people as the sounds: a sound changed by
+-- more than 4 dB within 20 units 0.2 to 0.8 times in 10 m of walking, now 0 to 0.1 times.
+M.OCC_EDGE, M.OCC_ROUND = 5, 150
+M.occ_deep = function(way)   -- way: how much longer (nil, false: none known)
+    if not way then return 1 end
+    if way <= 0 then return 0 end
+    return math.min(1, math.log(1 + way / M.OCC_EDGE) / math.log(1 + M.OCC_ROUND / M.OCC_EDGE))
+end
+-- THE WAY ROUND A HOUSE, along its box's corners, in their order round it. A corner is shut,
+-- no way past it, where another house stands closer than HOUSE_PASS beside it, before it or
+-- across: a row of houses.
+M.HOUSE_CORNERS = { { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } }
+M.HOUSE_PASS = 100
+M.house_corner = function(h, i, off, on)   -- where corner i is, `off` out from the one wall, `on` from the other
+    local c = M.HOUSE_CORNERS[i]
+    local u, v = c[1] * (h.hx - M.HOUSE_OVER + off), c[2] * (h.hy - M.HOUSE_OVER + on)
+    return h.x + u * h.ux - v * h.uy, h.y + u * h.uy + v * h.ux
+end
+M.house_shut = function(h)   -- its shut corners (found once: houses stay)
+    if h.shut then return h.shut end
+    local shut = {}
+    local function built(x, y)
+        for _, o in ipairs(M.houses_read()) do
+            local rx, ry = x - o.x, y - o.y
+            if o ~= h and o.z0 < M.house_top(h) and M.house_top(o) > h.z0
+                and math.abs(rx * o.ux + ry * o.uy) < o.hx - M.HOUSE_OVER
+                and math.abs(ry * o.ux - rx * o.uy) < o.hy - M.HOUSE_OVER then return true end
+        end
+        return false
     end
-    return walls, mat
+    local out = M.HOUSE_PASS
+    for i = 1, 4 do
+        shut[i] = built(M.house_corner(h, i, -30, out)) or built(M.house_corner(h, i, out, -30))
+            or built(M.house_corner(h, i, out, out))
+    end
+    h.shut = shut
+    return shut
+end
+-- the shortest way from (sx, sy) to (ox, oy) round the house between them: its length, the
+-- first corner on it and the last (nil: every way is shut). You see a corner when you stand
+-- before one of its two walls.
+M.house_round = function(h, sx, sy, ox, oy)
+    local a, b = h.hx - M.HOUSE_OVER, h.hy - M.HOUSE_OVER
+    local rx, ry, qx, qy = sx - h.x, sy - h.y, ox - h.x, oy - h.y
+    local pu, pv = rx * h.ux + ry * h.uy, ry * h.ux - rx * h.uy   -- (along the box's own axes)
+    local ou, ov = qx * h.ux + qy * h.uy, qy * h.ux - qx * h.uy
+    local C, shut = M.HOUSE_CORNERS, M.house_shut(h)
+    local best, first, last
+    for i = 1, 4 do
+        if not shut[i] and (C[i][1] * pu > a or C[i][2] * pv > b) then
+            local to = math.sqrt((pu - C[i][1] * a) ^ 2 + (pv - C[i][2] * b) ^ 2)
+            for turn = 1, 3, 2 do   -- on from there, one way round the box and the other
+                local len, j = to, i
+                for _ = 1, 3 do
+                    if shut[j] then break end
+                    local c = C[j]
+                    if c[1] * ou > a or c[2] * ov > b then   -- (the object is in sight)
+                        local l = len + math.sqrt((ou - c[1] * a) ^ 2 + (ov - c[2] * b) ^ 2)
+                        if not best or l < best then best, first, last = l, i, j end
+                        break
+                    end
+                    j = (j + turn - 1) % 4 + 1
+                    len = len + (C[j][1] == c[1] and 2 * b or 2 * a)
+                end
+            end
+        end
+    end
+    return best, first, last
+end
+-- AT A HOUSE'S DOOR, under its eaves, you are inside its box, but still before its wall, and
+-- the door itself lies in it too, mostly 0 to 20 deep: the place just outside the box's
+-- nearest side and how much of the house counts there: all of it at the side, none from
+-- HOUSE_PORCH in (a gateway, the yard of an L-shape). Outside the box: the place itself.
+M.HOUSE_PORCH = 120
+M.house_front = function(h, x, y)
+    local a, b = h.hx - M.HOUSE_OVER, h.hy - M.HOUSE_OVER
+    local rx, ry = x - h.x, y - h.y
+    local u, v = rx * h.ux + ry * h.uy, ry * h.ux - rx * h.uy
+    local iu, iv = a - math.abs(u), b - math.abs(v)
+    if iu <= -1 or iv <= -1 then return x, y, 1 end   -- (some doors lie on the side itself)
+    if iu < iv then u = (u < 0 and -1 or 1) * (a + 1) else v = (v < 0 and -1 or 1) * (b + 1) end
+    local deep = math.max(0, math.min(iu, iv))
+    return h.x + u * h.ux - v * h.uy, h.y + u * h.uy + v * h.ux, math.max(0, 1 - deep / M.HOUSE_PORCH) ^ 2
+end
+-- the houses between you and the object -> how much longer the way round them is, or over
+-- their roofs where that is shorter (one after the other added up; 0: none stands between),
+-- and by which corners: { { house, first corner, last corner }, ... }. A house the straight
+-- way only cuts a corner off hides little, whatever stands beside it: half of what is cut at
+-- the most (round a square corner it is always less). A door is hidden by its own house too,
+-- from behind it; a person inside a box -- at a counter, under a roof -- by that house never.
+M.houses_round = function(sx, sy, pz, o)
+    local near = M.houses.near
+    if #near == 0 then return 0 end
+    local base = math.max(pz, o.z or pz)
+    local z, longer, by = base + M.OCC_HIGH, 0, nil
+    local function cross(h, x, y, ox, oy)
+        local dx, dy = ox - x, oy - y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d < 1 then return end
+        local t0, t1 = M.house_cross(h, x, y, dx / d, dy / d)
+        if t0 and t0 < d then return t0, t1, d end
+    end
+    for _, h in ipairs(near) do
+        local top = M.house_top(h)
+        if z > h.z0 and z < top then
+            local x, y, ox, oy, share = sx, sy, o.x, o.y, 1
+            local t0, t1, d = cross(h, x, y, ox, oy)
+            if t0 and (t0 <= 0 or t1 >= d) then   -- (one of you inside its box)
+                local s1, s2
+                x, y, s1 = M.house_front(h, sx, sy)
+                if o.cat == "building" then ox, oy, s2 = M.house_front(h, o.x, o.y) end
+                share = s1 * (s2 or 1)
+                t0, t1, d = cross(h, x, y, ox, oy)
+            end
+            if t0 and t0 > 0 and t1 < d and share > 0 then
+                local up = top - base - M.ECHO_HEAD
+                local over = math.sqrt(t0 * t0 + up * up) + (t1 - t0) + math.sqrt((d - t1) ^ 2 + up * up)
+                local side, i, j = M.house_round(h, x, y, ox, oy)
+                longer = longer + share * math.min(math.min(side or over, over) - d, (t1 - t0) / 2)
+                by = by or {}
+                if i then by[#by + 1] = { h, i, j } end
+            end
+        end
+    end
+    return longer, by
+end
+-- THE WAY ROUND A WALL the traces met: of the bows past it to either side, and under the open
+-- sky over it, the smallest that is free (OCC_BOWS: how far off the straight way, at the wall;
+-- halved in, so 3 of them are tried) -> how much longer, or false: none. mid: how far off the
+-- wall is.
+M.OCC_BOWS = { 20, 45, 80, 125, 185, 260, 350 }
+M.wall_round = function(px, py, pz, o, mid, sky)
+    local dx, dy = o.x - px, o.y - py
+    local d = math.sqrt(dx * dx + dy * dy)
+    local ux, uy, oz = dx / d, dy / d, o.z or pz
+    local m = M.room_clamp(mid, 60, d - 60)
+    local cz, hz = pz + (oz - pz) * m / d, math.max(pz, oz) + M.OCC_HIGH
+    local function free(side, up)
+        local cx, cy = px + ux * m - uy * side, py + uy * m + ux * side
+        local f = 1 - M.OCC_SHORT / math.sqrt((o.x - cx) ^ 2 + (o.y - cy) ^ 2)
+        if f <= 0 then return false end
+        return M.way_free(px, py, up == 0 and pz or nil, cx, cy, cz + M.OCC_LOW, hz, hz + up)
+            and M.way_free(cx, cy, up == 0 and cz or nil, cx + (o.x - cx) * f, cy + (o.y - cy) * f, oz + M.OCC_LOW, hz + up, hz)
+    end
+    local lo, hi, best = 1, #M.OCC_BOWS, nil
+    while lo <= hi do
+        local k = (lo + hi) // 2
+        local off = M.OCC_BOWS[k]
+        if free(-off, 0) or free(off, 0) or (sky and free(0, off)) then best, hi = off, k - 1 else lo = k + 1 end
+    end
+    return best and math.sqrt(m * m + best * best) + math.sqrt((d - m) ^ 2 + best * best) - d or false
+end
+-- what hides the object o = { x, y, z } from you at (px, py, pz) -> the walls the traces meet
+-- (0; 1 to 2), their material, how far off they are; how much longer the way round the houses
+-- between is (0: none), and their corners on it
+M.occ_trace = function(px, py, pz, o)
+    local walls, mat, mid = M.occ_walls(px, py, pz, o)
+    if (o.x - px) ^ 2 + (o.y - py) ^ 2 < M.OCC_NEAR ^ 2 then return walls, mat, mid, 0 end
+    return walls, mat, mid, M.houses_round(px, py, pz, o)
 end
 M.occ_walls = function(px, py, pz, o)
     local dx, dy = o.x - px, o.y - py
@@ -10154,12 +10322,22 @@ M.occ_walls = function(px, py, pz, o)
         if math.abs(dlh - dh) > M.OCC_SAME then return 0 end           -- (two things, no wall)
     end
     local mat = M.occ_material(mc, mn, ac, an, pc, pn, nz)
-    local walls = 1
-    local okb, hitb, db = M.occ_ray(ex, ey, hz, sx, sy, hz, false)
+    local walls, mid = 1, 15 + (dh or 0)
+    local okb, hitb, db, mc2, mn2, ac2, an2, _, _, nz2, pc2, pn2 = M.occ_ray(ex, ey, hz, sx, sy, hz, true)
     if okb and hitb then
-        if span - (dh or 0) - (db or 0) > M.OCC_THICK then walls = 2 end
+        local thick = span - (dh or 0) - (db or 0)
+        mid = mid + math.max(0, thick) / 2
+        if thick > M.OCC_THICK then
+            walls = 1 + math.min(1, (thick - M.OCC_THICK) / M.OCC_THICKER)
+            -- (a fence before a cliff is one wall, the cliff; a fence at both ends, hardly any: the
+            -- level editor's invisible boxes, some 5 m deep, muffled as a rock that deep)
+            local mat2 = M.occ_material(mc2, mn2, ac2, an2, pc2, pn2, nz2)
+            local thin, thin2 = mat == "light" or mat == "cloth", mat2 == "light" or mat2 == "cloth"
+            if thin or thin2 then walls = 1 end
+            if thin and not thin2 then mat = mat2 end
+        end
     end
-    return walls, mat
+    return walls, mat, mid
 end
 M.occ_reset = function() M.occ_state.by = {} end
 
@@ -10174,29 +10352,30 @@ M.occ_reset = function() M.occ_state.by = {} end
 -- wall ends there, or a door opens -- just past the shorter ray's wall on the longer ray;
 -- then points along the rays, but not on those that run into the hiding wall itself
 -- (within 35 degrees of the object, blocked before it: in front of that wall nothing helps).
+-- Before them (2026-12-22) the corners of the houses between (by, from M.houses_round), if
+-- you see them: they stay where they are while you walk.
 -- The last way found gets a 10 % head start, so it doesn't flip between two near equals.
--- Only for sounds within PORTAL_RANGE (the farther ones are quiet anyway), PORTAL_PER_TICK
--- searches per pump. A way that needs two bends isn't found: then only the muffled part.
+-- Only for sounds within PORTAL_RANGE, fading out from PORTAL_NEAR on (a far sound is easier
+-- to place where it is), and only as much as the wall takes from the sound (M.occ_sound).
+-- A way that needs two bends isn't found: then only the muffled part.
 M.PORTAL_FRACS = { 0.3, 0.6, 0.9 }
-M.PORTAL_REACH, M.PORTAL_TRIES, M.PORTAL_RANGE, M.PORTAL_PER_TICK = 1500, 8, 1200, 3
+M.PORTAL_REACH, M.PORTAL_TRIES, M.PORTAL_NEAR, M.PORTAL_RANGE = 1500, 8, 900, 1200
 M.PORTAL_G, M.PORTAL_FC, M.PORTAL_DIRECT = 0.85, 9000, 0.6
+M.HOUSE_TURN = 45   -- (so far off a house's corner)
 -- is the way from (sx, sy) to the object free, as far as traces tell (the houses:
 -- M.house_between)? (low things don't count, as for the walls)
 M.portal_free = function(sx, sy, pz, o)
     local dx, dy = o.x - sx, o.y - sy
     local d = math.sqrt(dx * dx + dy * dy)
     if d < 1 then return true end
-    local ex, ey = o.x - dx / d * M.OCC_SHORT, o.y - dy / d * M.OCC_SHORT
     local oz = o.z or pz
     local hz = math.max(pz, oz) + M.OCC_HIGH
-    local okh, hith = M.occ_ray(sx, sy, hz, ex, ey, hz, false)
-    if okh and not hith then return true end
-    local okl, hitl = M.occ_ray(sx, sy, pz, ex, ey, oz + M.OCC_LOW, false)
-    return okl and not hitl
+    return M.way_free(sx, sy, pz, o.x - dx / d * M.OCC_SHORT, o.y - dy / d * M.OCC_SHORT, oz + M.OCC_LOW, hz, hz)
 end
--- you at (px, py, pz), the object o = { x, y, z }, prev = the last way -> { x, y, cost
--- (the whole way), extra (longer than straight), bend (radians) } or nil
-M.portal_find = function(px, py, pz, o, prev)
+-- you at (px, py, pz), the object o = { x, y, z }, prev = the last way, by = the corners of
+-- the houses between -> { x, y, cost (the whole way), extra (longer than straight), bend
+-- (radians) } or nil
+M.portal_find = function(px, py, pz, o, prev, by)
     local E = M.echo
     if not (E.free and E.dirs and E.ringx) then return nil end
     if math.abs(E.ringx - px) + math.abs(E.ringy - py) > 150 then return nil end   -- (a ring from elsewhere)
@@ -10209,6 +10388,15 @@ M.portal_find = function(px, py, pz, o, prev)
         end
     end
     if prev then add(prev.x, prev.y, 0.9) end
+    local hz = math.max(pz, o.z or pz) + M.OCC_HIGH
+    for _, c in ipairs(by or {}) do
+        if c[2] == c[3] then   -- (round one corner)
+            local cx, cy = M.house_corner(c[1], c[2], M.HOUSE_TURN, M.HOUSE_TURN)
+            if not M.house_between(px, py, pz, { x = cx, y = cy, z = o.z }) and M.way_free(px, py, pz, cx, cy, pz + M.OCC_LOW, hz, hz) then
+                add(cx, cy)
+            end
+        end
+    end
     local n = #E.dirs
     local direct = math.sqrt((o.x - px) ^ 2 + (o.y - py) ^ 2)
     if direct < 1 then return nil end
@@ -10266,11 +10454,40 @@ M.portal_effect = function(way)
     local b = (way.bend or 0) / math.pi
     return M.PORTAL_G * (1 - 0.5 * b), M.PORTAL_FC * (1 - 0.7 * b)
 end
-M.portal_send = function(slot, way, pz)
-    if not (shim and shim.AudioSetSourcePath and slot) then return end
+-- WHAT A HIDDEN SOUND IS LIKE: the walls the traces met and their material, how much longer
+-- the way round them is (round: false or nil, none known), the same for the houses between
+-- (house: 0, none), the way it is heard by round a corner (or nil), how far off it is, what it
+-- is -> the direct sound's gain and cutoff, the other way's gain and cutoff (0: not heard).
+-- The way round the corner counts by what the walls take from the direct sound, in full from
+-- 3 dB on: at the wall's edge the one passes into the other.
+-- OCC_CUTS: the shop's sound is all above 6 kHz, the cutoff of one wall took 22 dB from it, of a
+-- door's sound 6; it is cut five times higher up, which takes as much as from the others.
+M.OCC_CUTS = { shop = 5 }
+M.occ_sound = function(walls, mat, round, house, way, dist, cat)
+    local g, fc = 1.0, M.OCC_OPEN
+    local function behind(w, m, deep)
+        local wg, wfc = M.occ_effect(w, m)
+        if deep < 1 then wg, wfc = wg ^ deep, M.OCC_OPEN * (wfc / M.OCC_OPEN) ^ deep end
+        g, fc = math.min(g, wg), math.min(fc, wfc)
+    end
+    if walls > 0 then behind(walls, mat, M.occ_deep(round)) end
+    if house > 0 then behind(1, "house", M.occ_deep(house)) end
+    local ga, fa = 0, M.OCC_OPEN
     if way then
-        local g, fc = M.portal_effect(way)
-        pcall(shim.AudioSetSourcePath, slot, way.x, way.y, pz, way.cost, g, fc)
+        local x = math.min(1, -2 * math.log(g, 2))
+            * M.room_clamp((M.PORTAL_RANGE - dist) / (M.PORTAL_RANGE - M.PORTAL_NEAR), 0, 1)
+        ga, fa = M.portal_effect(way)
+        ga = ga * x
+        g = g * (1 - (1 - M.PORTAL_DIRECT) * x)
+    end
+    local up = M.OCC_CUTS[cat] or 1
+    return g, math.min(M.OCC_OPEN, fc * up), ga, math.min(M.OCC_OPEN, fa * up)
+end
+-- the way round to the shim: w = { x, y, z, cost, g, fc }, or nil: none
+M.portal_send = function(slot, w)
+    if not (shim and shim.AudioSetSourcePath and slot) then return end
+    if w then
+        pcall(shim.AudioSetSourcePath, slot, w.x, w.y, w.z, w.cost, w.g, w.fc)
     else
         pcall(shim.AudioSetSourcePath, slot, 0, 0, 0, 0, 0, M.OCC_OPEN)
     end
@@ -10282,9 +10499,41 @@ M.occ_resend = function(idx, slot)
     if not (r and r.g and shim.AudioSetOcclusion) then return end
     r.slot = slot
     pcall(shim.AudioSetOcclusion, slot, r.g, r.fc)
-    if r.way then M.portal_send(slot, r.way, r.wz) end
+    if r.sent then M.portal_send(slot, r.sent) end
 end
--- per pump from beacon_step: the objects in range (idx -> { x, y, z, cat }) and their slots
+-- one look at an object (e, from M.occ_step) to its slot, what changed of it; the log
+M.occ_put = function(e, slot, pz)
+    local r, i, way = e.r, e.info, e.r.way
+    local g, fc, ga, fa = M.occ_sound(e.walls, e.mat, r.round, e.house, way, e.dist, i.cat)
+    if slot and (r.g ~= g or r.fc ~= fc or r.slot ~= slot) then pcall(shim.AudioSetOcclusion, slot, g, fc) end
+    -- (the way when it comes, goes, has moved by 40 or got louder or quieter since it was sent)
+    local w, s = way and ga > 0.02 and { x = way.x, y = way.y, z = pz, cost = way.cost, g = ga, fc = fa } or nil, r.sent
+    local moved = (w == nil) ~= (s == nil) or w and (math.abs(w.x - s.x) + math.abs(w.y - s.y) > 40
+        or math.abs(w.cost - s.cost) > 40 or math.abs(w.g - s.g) > 0.04)
+    if slot and (moved or r.slot ~= slot) then
+        M.portal_send(slot, w)
+        r.sent = w
+    end
+    local at = string.format("%s (%.0f,%.0f) at %.0f", i.cat or "?", i.x, i.y, e.dist)
+    local kind = e.walls > 0 and "wall" or e.house > 0 and "house" or "open"
+    if slot and (kind ~= r.kind or math.abs(g - (r.logg or g)) > 0.2) then
+        r.kind, r.logg = kind, g
+        M.occ_log("OCCL " .. at .. ": " .. (kind == "open" and "open" or string.format("%s%s (gain %.2f, %.0f Hz)",
+            e.walls > 0 and string.format("%.1f walls, %s, %s", e.walls, tostring(e.mat),
+                r.round and string.format("%.0f round", r.round) or "no way round") or "",
+            e.house > 0 and string.format("%shouses, %.0f round", e.walls > 0 and "; " or "", e.house) or "", g, fc)))
+    end
+    if slot and moved then
+        M.occ_log("PORTAL " .. at .. ": " .. (w and string.format("round by (%.0f,%.0f), %.0f longer, bend %.0f deg, gain %.2f",
+            w.x, w.y, way.extra or 0, math.deg(way.bend or 0), w.g) or "no way round"))
+    end
+    r.g, r.fc, r.slot = g, fc, slot
+end
+-- per pump from beacon_step: the objects in range (idx -> { x, y, z, cat }) and their slots.
+-- The ways round the hidden ones (M.wall_round, some 12 rays; M.portal_find, up to 16) take
+-- turns, OCC_SEARCHES a pump, who waited longest first; who has just gone behind a wall and
+-- has no turn yet stays as he was till the next pump.
+M.OCC_SEARCHES = 3
 M.occ_step = function(now, p, px, py, pz, inrange, slotof)
     if not (shim and shim.AudioSetOcclusion and shim.Trace) then return end
     -- the traces wall_step set up, for this very player (a level change: next pump; the
@@ -10294,56 +10543,55 @@ M.occ_step = function(now, p, px, py, pz, inrange, slotof)
     pcall(function() pa = p:GetAddress() end)
     if pa ~= M.tr_addr then return end
     M.hit_setup()   -- (once: what rays hit, for the materials)
-    local O = M.occ_state
-    local todo = {}
+    local O, t0 = M.occ_state, os.clock()
+    local todo, search = {}, {}
     for idx, info in pairs(inrange) do
         local r = O.by[idx]
         if not r or now >= r.t then todo[#todo + 1] = { idx = idx, info = info, t = r and r.t or -1 } end
     end
     table.sort(todo, function(a, b) return a.t < b.t end)
-    local budget = M.PORTAL_PER_TICK
-    for k = 1, math.min(#todo, M.OCC_PER_TICK) do
-        local e = todo[k]
-        local okt, walls, mat = pcall(M.occ_trace, px, py, pz, e.info)
-        if not okt then walls, mat = 0, nil end
-        local g, fc = M.occ_effect(walls, mat)
+    for k = #todo, M.OCC_PER_TICK + 1, -1 do todo[k] = nil end
+    for k, e in ipairs(todo) do
         local r = O.by[e.idx]
         if not r then r = {}; O.by[e.idx] = r end
         r.t = now + M.OCC_EVERY + (k % 4) * 0.02   -- (spread over the pumps)
-        local slot = slotof[e.idx]
-        local dist = math.sqrt((e.info.x - px) ^ 2 + (e.info.y - py) ^ 2)
-        -- the way round a hidden sound (kept from the last search when this pump has none left)
-        local way = r.way
-        if walls == 0 or dist > M.PORTAL_RANGE or not shim.AudioSetSourcePath then
-            way = nil
-        elseif budget > 0 then
-            budget = budget - 1
-            local okp, w = pcall(M.portal_find, px, py, pz, e.info, r.way)
-            way = okp and w or nil
-        end
-        if way then g = g * M.PORTAL_DIRECT end   -- (through the wall: quieter when there is a way round)
-        if slot and (r.g ~= g or r.fc ~= fc or r.slot ~= slot) then
-            pcall(shim.AudioSetOcclusion, slot, g, fc)
-            if r.walls ~= walls or r.mat ~= mat then
-                M.occ_log(string.format("OCCL %s at %.0f: %s", e.info.cat or "?", dist,
-                    walls == 0 and "open" or string.format("%d wall%s, %s (gain %.2f, %d Hz)", walls,
-                        walls > 1 and "s" or "", tostring(mat), g, fc)))
+        local ok, walls, mat, mid, house, by = pcall(M.occ_trace, px, py, pz, e.info)
+        if not ok then walls, mat, mid, house, by = 0, nil, 0, 0, nil end
+        e.r, e.walls, e.mat, e.mid, e.house, e.by = r, walls, mat, mid, house, by
+        e.dist = math.sqrt((e.info.x - px) ^ 2 + (e.info.y - py) ^ 2)
+        e.near = e.dist < M.PORTAL_RANGE and shim.AudioSetSourcePath ~= nil
+        if walls == 0 then r.round = nil end
+        if walls > 0 or (house > 0 and e.near) then search[#search + 1] = e else r.searched = nil end
+        if not e.near or (walls == 0 and house == 0) then r.way = nil end
+    end
+    table.sort(search, function(a, b) return (a.r.searched or -1) < (b.r.searched or -1) end)
+    local sky = M.room_ctx(M.env.lv, M.env.inhouse) == "out"
+    for k, e in ipairs(search) do
+        local r = e.r
+        if k <= M.OCC_SEARCHES then
+            r.searched = now
+            if e.walls > 0 then
+                local ok, round = pcall(M.wall_round, px, py, pz, e.info, e.mid, sky)
+                r.round = ok and round
             end
-        end
-        -- the way to the shim when it comes, goes, moves by 40 or more, or the slot changed
-        local changed = (way == nil) ~= (r.way == nil) or r.slot ~= slot
-            or (way and r.way and (math.abs(way.x - r.way.x) + math.abs(way.y - r.way.y) > 40
-                or math.abs(way.cost - r.way.cost) > 40))
-        if slot and changed then
-            M.portal_send(slot, way, pz)
-            if way then
-                M.occ_log(string.format("PORTAL %s at %.0f: round by (%.0f,%.0f), %.0f longer, bend %.0f deg",
-                    e.info.cat or "?", dist, way.x, way.y, way.extra or 0, math.deg(way.bend or 0)))
-            elseif r.way then
-                M.occ_log(string.format("PORTAL %s at %.0f: no way round", e.info.cat or "?", dist))
+            if e.near then
+                local ok, w = pcall(M.portal_find, px, py, pz, e.info, r.way, e.by)
+                r.way = ok and w or nil
             end
+        elseif e.walls > 0 and r.round == nil and r.g then
+            r.t, e.wait = now, true
         end
-        r.g, r.fc, r.slot, r.walls, r.mat, r.way, r.wz = g, fc, slot, walls, mat, way, pz
+    end
+    for _, e in ipairs(todo) do
+        if not e.wait then M.occ_put(e, slotof[e.idx], pz) end
+    end
+    -- (what it costs, now and then to the log)
+    local dt = os.clock() - t0
+    O.n, O.looks, O.found, O.took, O.most = (O.n or 0) + 1, (O.looks or 0) + #todo,
+        (O.found or 0) + math.min(#search, M.OCC_SEARCHES), (O.took or 0) + dt, math.max(O.most or 0, dt)
+    if O.n >= 1000 then
+        log(string.format("OCCL 1000 pumps: %d looks, %d searches, %.2f ms each pump, at most %.0f", O.looks, O.found, O.took, O.most * 1000))
+        O.n, O.looks, O.found, O.took, O.most = 0, 0, 0, 0, 0
     end
 end
 

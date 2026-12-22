@@ -994,6 +994,49 @@ Open:
 
 ## Navigation
 
+- **A hidden sound goes by the way round what hides it: by the user's log and offline, not
+  heard yet (2026-12-22).** User in Nordkamp: "beside the door on my right, of the house I
+  just left, there is one more, but it is hard to place, or it seems to move away from me,
+  though I only walk to and fro. Is that a phantom door?" It was a real one: the tavern's,
+  (-601,750), 18 to 19 m off, behind and to the left. From the user's way (x 346 to 555, y
+  2270) it is in sight on 40 units only, through the gap between two houses. Beside that
+  spot it counted as behind two walls since 0f6f532, that very day, six times to and fro in
+  20 s (22:59:19 to :40, `OCCL building at ...: open` / `2 walls, house (gain 0.36, 660
+  Hz)`). For a door's sound that is 20 dB; by the radar's law of distance (9 dB a doubling)
+  18 m sounded like 85. Now:
+  - The walls' gain and cutoff count by how much LONGER the way round is than the straight
+    one (`M.occ_deep`): not at all at the edge, in full from 1.5 m on (`M.OCC_ROUND`), by
+    logarithms, as the loss at an edge grows. Round a house along its box or over its roof
+    (`M.houses_round`; a corner another house stands at is no way), round what the rays met
+    by the smallest free bow past it (`M.wall_round`, some 12 rays).
+  - A house is one wall, not two (`M.OCC_MAT.house`). It hides its own door from behind, for
+    31 of 35 doors (before 4, as a few units decided whether the door lay in the house's
+    box); from before it never. At a door, under the eaves, what is behind the house is
+    hidden as well (`M.house_front`).
+  - A wall's thickness counts smoothly (`M.OCC_THICKER`), a hedge before a cliff is no second
+    wall, and the level editor's invisible boxes, some 5 m deep, are no rock.
+  - The second sound from the corner is as loud as the wall makes the first one quiet, and
+    fades out between 9 and 12 m; a house's corner is such a way too and stays where it is
+    while you walk.
+  - The shop's sound is all above 6 kHz, so one wall's cutoff took 22 dB of it, 6 of a
+    door's; its cutoff is five times as high now (`M.OCC_CUTS`).
+
+  Straight walks offline, 9 towns, doors and people sounding: changes by more than 4 dB
+  within 20 units, per sound and 10 m of way (12 to 14 walks of some 6 m a town; with walls
+  only, with the houses as two walls, now):
+
+      Nordkamp 0.04 0.39 0.00      T_River_S  0.18 0.63 0.00    T_Forest_S   0.18 0.29 0.00
+      Snow_S   0.48 0.55 0.00      T_Cliff_L_A 0.34 0.44 0.05   T_Forest_L_A 0.48 0.46 0.00
+      Mount_L_B 0.49 0.77 0.00     T_River_M_B 0.22 0.19 0.03   T_Desert_S_A 0.14 0.29 0.00
+
+  On the user's way the tavern's door is now 0.6 to 1.8 dB down and sounds like 19 to 22 m
+  all along. What is hidden is 1 to 6 dB quieter on average, it was 9 to 19. In a log:
+  `OCCL building (-601,750) at 1803: houses, 6 round (gain 0.89, 11576 Hz)`, `OCCL chest
+  (x,y) at d: 1.0 walls, stone, 40 round` or `no way round`, `PORTAL ... round by (x,y), n
+  longer, bend d deg, gain g`, and what it costs: `OCCL 1000 pumps: ... x ms each pump, at
+  most y` (1 to 2 ms expected). To hear: whether what is behind a house is still told from
+  what is before it. If it is too clear, make `M.OCC_ROUND` smaller or `M.OCC_MAT.house`
+  stronger.
 - **Snow, woods and houses in the reverb: measured offline, not heard yet (2026-12-22).**
   User: "what about the reverb? Snow swallows it, and snow hills would surely change it a
   lot -- can we model that? And the trees in woods, the surroundings in general?" On 34
@@ -1034,17 +1077,13 @@ Open:
   `M.WOOD_NEAR`), a lane too much (`M.HOUSE_EAVES`). Not in it: hills and mountains drawn far
   behind, market stalls, ships, water, people; a house is a plain box, so a porch or an
   L-shape is filled (in 8 to 18 of 100 rays nothing drawn stood where the box is).
-- **Houses muffle what is behind them: checked offline, not heard yet (2026-12-22).** Found
-  with the above: the muffling goes by the same rays, so in the towns only free-standing
-  walls and cliffs did it. A house between counts as two walls now (`M.house_between`: the
-  way runs through its box for 1 m or more, both ends outside), and the search for a way
-  round goes by the houses too; before a wide one all of its eight tries ran into it, so
-  what a house blocks is no try any more. Against the houses' drawn triangles, 3200 pairs
-  of places in 8 towns: with a house between, 23 of 100 were noticed before, 84 now. From
-  900 free places before 38 doors the door sounds walled off in 7. What this changes to the
-  ear: in a town much that is 10 to 25 m off now comes 9 dB quieter and dull. If that is too
-  much, `M.OCC_MAT.house` and `M.OCC_MORE` are the numbers. In a log: `OCCL ... 2 walls,
-  house` and `PORTAL ... round by`.
+- **Houses muffle what is behind them: heard once, reworked (2026-12-22, the entry above).**
+  Found with the reverb: the muffling goes by the same rays, so in the towns only
+  free-standing walls and cliffs did it. The search for a way round goes by the houses too
+  (`M.house_between`: the way runs through its box for 1 m or more, both ends outside);
+  before a wide one all of its eight tries ran into it, so what a house blocks is no try any
+  more. Against the houses' drawn triangles, 3200 pairs of places in 8 towns: with a house
+  between, 23 of 100 were noticed before, 84 now.
 - **What counts as a wall: by the user's log and offline, not tried in the game yet
   (2026-12-22).** User: "a wall sounded in front of me, but I could walk on; and when I
   walked back, the wall's sound was gone". The log (F_Snow_3_1, 17:30, (210,-3488)): a wall

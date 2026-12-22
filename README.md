@@ -283,11 +283,11 @@ game's gamepad options stays the game's.
   from above, later the higher the room. Between two parallel walls -- a corridor, a
   narrow alley -- the echoes run to and fro, ever weaker: a flutter whose rhythm is the
   way across and back. The echoes are strong, so the walls are easy to hear.
-- **Walls muffle the radar's sounds.** A sound with a wall between you and it comes
-  dull and quieter, more so through stone than through wood, and duller still behind
-  two walls or a house; low things like fences, tables and hedges don't count, and an open door
-  lets the sound through. So a muffled sound means you can't walk straight to it. It
-  never goes silent.
+- **Walls and houses muffle the radar's sounds.** A sound with a wall between you and it
+  comes dull and quieter, more so behind stone than behind wood, and the more the longer
+  the way round is: just past a corner hardly, deep behind a wall clearly. Low things like
+  fences, tables and hedges don't count, and an open door lets the sound through. So a
+  clearly muffled sound means you can't walk straight to it. It never goes silent.
 - **Sounds come round corners.** If there is a way round the wall nearby, past its end
   or through an opening, a hidden sound also comes from there, as real sound does: from
   the opening's direction, quieter for the longer way and duller the sharper it bends,

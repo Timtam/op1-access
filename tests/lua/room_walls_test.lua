@@ -351,8 +351,10 @@ test("the effect of walls, never silent", function()
     assert(g == 0.85 and fc == 5000, "a hedge")
     g, fc = M.occ_effect(2, "stone")
     assert(near(g, 0.325) and near(fc, 480), "two stone walls " .. g .. " " .. fc)
-    g, fc = M.occ_effect(2, "light")
-    assert(near(g, 0.55 * 0.65) and near(fc, 1100 * 0.6), "tree before a house: at least a wall")
+    g, fc = M.occ_effect(1.5, "stone")
+    assert(near(g, 0.5 * 0.65 ^ 0.5) and near(fc, 800 * 0.6 ^ 0.5), "a thicker one: between them " .. g .. " " .. fc)
+    g, fc = M.occ_effect(2, "house")
+    assert(g == 0.6 and fc == 1500, "nothing comes through a house, so its back wall takes no more")
     M.OCC_MORE = { g = 0.1, fc = 0.1 }
     g, fc = M.occ_effect(2, "stone")
     assert(g == 0.3 and fc == 400, "floored")
@@ -383,6 +385,20 @@ test("rays: open, one wall, a fence, an open door, two walls, a thick cliff, clo
     WORLD = { wall(500, 580, 600, "Stone_Wall") }
     w = M.occ_trace(0, 0, 82, obj)
     assert(w == 1, "an 80 thick wall: one")
+    WORLD = { wall(400, 610, 600, "Rock_Cliff") }
+    local mid
+    w, m, mid = M.occ_trace(0, 0, 82, obj)
+    assert(math.abs(w - 1.5) < 1e-6 and math.abs(mid - 505) < 1, "210 thick: one and a half, 5 m off: " .. w .. " " .. mid)
+    -- what lets a sound through before it or behind it is no second wall; nor are two of them
+    WORLD = { wall(300, 320, 600, "ObjMD_Grass_Wall_A"), wall(500, 700, 600, "Rock_Cliff") }
+    w, m = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1 and m == "stone", "a hedge before a cliff: the cliff, " .. w .. " " .. m)
+    WORLD = { wall(300, 500, 600, "Rock_Cliff"), wall(700, 720, 600, "ObjMD_Grass_Wall_A") }
+    w, m = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1 and m == "stone", "a hedge behind it: " .. w .. " " .. m)
+    WORLD = { { 300, 800, -500, 500, 0, 600, mesh = "", actor = "KSMapEditorBP_T_Desert_S_A_F_Collision_C_0" } }
+    w, m = M.occ_trace(0, 0, 82, obj)
+    assert(w == 1 and m == "light", "an invisible box of the level editor, 5 m deep: " .. w .. " " .. m)
     WORLD = { wall(50, 60, 600) }
     assert(M.occ_trace(0, 0, 82, { x = 120, y = 0, z = 0 }) == 0, "within 150: never muffled")
     -- the chest's own box at its spot: the rays stop 70 short of it
@@ -550,7 +566,7 @@ test("occ_step: the way round sounds, the part through the wall gets quieter", f
     local p = { GetAddress = function() return 0x7000 end }
     WORLD = { SHORT }
     ring(T)
-    local inrange, slotof = { [1] = { x = 1000, y = 0, z = 0, cat = "chest" } }, { [1] = 4 }
+    local inrange, slotof = { [1] = { x = 850, y = 0, z = 0, cat = "chest" } }, { [1] = 4 }
     M.occ_step(100, p, 0, 0, 82, inrange, slotof)
     local w = T.paths[4]
     assert(w and w.g > 0.5 and math.abs(w.y) > 300 and w.len > 1000, "the way sent")
@@ -572,6 +588,107 @@ test("occ_step: the way round sounds, the part through the wall gets quieter", f
     local n = T.paths.n
     M.occ_step(102, p, 0, 0, 82, far, { [1] = 2 })
     assert(T.paths[2] == nil or T.paths[2].g == 0, "beyond PORTAL_RANGE")
+end)
+
+test("how hidden: by how much longer the way round is", function()
+    local M = setup().M
+    assert(M.occ_deep(0) == 0 and M.occ_deep(-1) == 0 and M.occ_deep(150) == 1 and M.occ_deep(900) == 1, "0 to 1")
+    assert(M.occ_deep(nil) == 1 and M.occ_deep(false) == 1, "no way known: in full")
+    local last = 0
+    for way = 1, 150 do
+        local k = M.occ_deep(way)
+        assert(k > last and k - last < 0.06, "a little more with every bit: " .. way)
+        last = k
+    end
+    -- the direct sound: at the edge as in the open, a way on in between, far round in full
+    local function sound(...) return M.occ_sound(...) end
+    local g, fc, ga = sound(1, "stone", 0, 0, nil, 500, "chest")
+    assert(g == 1 and fc == 21000 and ga == 0, "at the wall's edge: open")
+    g, fc = sound(1, "stone", 25, 0, nil, 500, "chest")
+    assert(g < 0.8 and g > 0.6 and fc < 6000 and fc > 2000, string.format("a step behind it: %.2f %.0f", g, fc))
+    g, fc = sound(1, "stone", 200, 0, nil, 500, "chest")
+    assert(g == 0.5 and fc == 800, "deep behind it")
+    g, fc = sound(1, "stone", false, 0, nil, 500, "chest")
+    assert(g == 0.5 and fc == 800, "no way round it")
+    g, fc = sound(0, nil, nil, 200, nil, 500, "chest")
+    assert(g == 0.6 and fc == 1500, "deep behind a house")
+    g, fc = sound(1, "light", false, 200, nil, 500, "chest")
+    assert(g == 0.6 and fc == 1500, "a hedge and a house: the house")
+    -- the way round the corner: as much as the wall takes from the sound; not for far ones
+    local way = { x = 300, y = 300, cost = 900, extra = 100, bend = 0 }
+    g, fc, ga = sound(1, "stone", false, 0, way, 800, "chest")
+    assert(near(g, 0.5 * 0.6) and near(ga, 0.85), "hidden: from the corner")
+    g, fc, ga = sound(1, "stone", 0, 0, way, 800, "chest")
+    assert(g == 1 and ga == 0, "at the edge: from where it is")
+    g, fc, ga = sound(1, "light", false, 0, way, 800, "chest")
+    assert(g > 0.6 and ga < 0.45, "behind a hedge: mostly from where it is")
+    g, fc, ga = sound(1, "stone", false, 0, way, 1050, "chest")
+    assert(near(ga, 0.85 / 2) and near(g, 0.5 * 0.8), "10.5 m off: half of it")
+    g, fc, ga = sound(1, "stone", false, 0, way, 1200, "chest")
+    assert(ga == 0 and g == 0.5, "12 m off: none")
+    -- the shop's sound is all high up
+    g, fc = sound(1, "stone", false, 0, nil, 500, "shop")
+    assert(fc == 4000, "cut five times higher")
+end)
+
+test("the way round a wall the rays met: the smallest free bow, over it only outdoors", function()
+    local M = setup().M
+    M.occ_objs = true
+    WORLD = { SHORT }   -- 5 m off, its ends at y -300 and 300
+    local function round(y, sky)
+        local o = { x = 1000, y = y, z = 0 }
+        local w, _, mid = M.occ_trace(0, y, 82, o)
+        return w > 0 and M.wall_round(0, y, 82, o, mid, sky), w
+    end
+    local last = 0
+    for y = 299, 0, -20 do
+        local way = round(y)
+        assert(way and way >= last, "farther in, longer round: " .. y .. " " .. tostring(way))
+        assert(M.occ_deep(way) - M.occ_deep(last) < 0.3, "never much more at once: " .. y)
+        last = way
+    end
+    assert(round(299) < 2 and round(0) > 150, "1 off its end, in its middle")
+    assert(round(310) == false and select(2, round(310)) == 0, "past its end: no wall")
+    WORLD = { { 500, 520, -3000, 3000, 0, 600, mesh = "Stone_Wall" } }
+    assert(round(0) == false, "a long wall: none")
+    assert(round(0, true) == false, "nor over it, 6 m high")
+    WORLD = { { 500, 520, -3000, 3000, 0, 300, mesh = "Stone_Wall" } }
+    assert(round(0) == false and round(0, true) > 0 and round(0, true) < 30, "3 m high: over it, under the sky")
+end)
+
+test("occ_step: the searches take turns; who has just gone behind a wall waits for his", function()
+    local T = setup()
+    local M = T.M
+    M.occ_objs = true
+    local p = { GetAddress = function() return 0x7000 end }
+    local inrange, slotof = {}, {}
+    for i = 1, 7 do inrange[i], slotof[i] = { x = 1500, y = (i - 4) * 30, z = 0, cat = "exit" }, i - 1 end
+    WORLD = {}
+    M.occ_step(100, p, 0, 0, 82, inrange, slotof)
+    assert(#T.occl == 7 and T.occl[7].g == 1, "all open")
+    WORLD = { { 700, 720, -3000, 3000, 0, 600, mesh = "Stone_Wall" } }
+    local function muffled()
+        local n = 0
+        for i = 1, 7 do if M.occ_state.by[i].g < 1 then n = n + 1 end end
+        return n
+    end
+    M.occ_step(101, p, 0, 0, 82, inrange, slotof)
+    assert(muffled() == M.OCC_SEARCHES, "three looked up, the rest as they were: " .. muffled())
+    M.occ_step(101.1, p, 0, 0, 82, inrange, slotof)
+    assert(muffled() == 2 * M.OCC_SEARCHES, "the next three: " .. muffled())
+    M.occ_step(101.2, p, 0, 0, 82, inrange, slotof)
+    assert(muffled() == 7, "all: " .. muffled())
+    -- on: who waited longest first
+    local seen = {}
+    for k = 1, 3 do
+        M.occ_step(101.2 + k, p, 0, 0, 82, inrange, slotof)
+        for i = 1, 7 do if M.occ_state.by[i].searched == 101.2 + k then seen[i] = (seen[i] or 0) + 1 end end
+    end
+    for i = 1, 7 do assert(seen[i], "never again: " .. i) end
+    -- a wall that comes in range with its sound: muffled from the first look on
+    M.occ_reset()
+    M.occ_step(110, p, 0, 0, 82, inrange, slotof)
+    assert(muffled() == 7, "new ones: at once " .. muffled())
 end)
 
 -- ---------------------------------------------------------------- the room, measured
@@ -1533,40 +1650,124 @@ test("an alley between two houses that are only drawn is found", function()
         s and string.format("its mouth (%.0f,%.0f), half %.0f", s[1], s[2], s[4]) or "none")
 end)
 
-test("a house between muffles as two walls; at its door, under its eaves, past its corner none does", function()
+test("a house between muffles; at it, past its corner none does", function()
     local T = setup()
     local M = T.M
     WORLD = {}
     houses(T, { 600, 0, 230, 330, 800 })   -- its walls 4 to 8 m ahead of you, 3 m to each side
     ring(T)
-    local function walls(x, y, sx, sy)
-        local n, mat = M.occ_trace(sx or 0, sy or 0, 82, { x = x, y = y, z = 82 })
-        return n, mat
+    local function round(x, y, sx, sy)
+        local n, mat, _, way = M.occ_trace(sx or 0, sy or 0, 82, { x = x, y = y, z = 82 })
+        return way, n, mat
     end
-    local n, mat = walls(1200, 0)
-    assert(n == 2 and mat == "house", "behind it: " .. n .. " " .. tostring(mat))
-    local g, fc = M.occ_effect(n, mat)
-    assert(near(g, 0.55 * 0.65) and near(fc, 1100 * 0.6), "as two walls: " .. g .. " " .. fc)
-    assert(walls(350, 0) == 0 and walls(410, 0) == 0 and walls(600, 0) == 0, "before it, at its door, inside")
-    assert(walls(1200, 0, 420, 0) == 0, "you under its eaves")
-    assert(walls(1200, 1000) == 0, "past its corner")
-    -- (across the corner at (800, 300): the way in and out again within a metre)
-    local cut
-    for y = 300, 900, 5 do
-        local d = math.sqrt(1200 ^ 2 + y ^ 2)
-        local a, b = M.house_cross(M.houses.near[1], 0, 0, 1200 / d, y / d)
-        if a and b - a < 100 then cut = y break end
+    local way = round(1200, 0)
+    -- (round its corner at (400, 300), along its side, to (800, 300) and on)
+    assert(near(way, 2 * math.sqrt(400 ^ 2 + 300 ^ 2) + 400 - 1200), "behind it: " .. way)
+    assert(M.occ_deep(way) == 1, "in full")
+    assert(round(350, 0) == 0 and round(410, 0) == 0 and round(600, 0) == 0, "before it, at its door, inside")
+    assert(round(1200, 1000) == 0, "past its corner")
+    -- step by step behind it: always a little more, never a jump
+    local last, most = 0, 0
+    for y = 320, 0, -10 do
+        local k = M.occ_deep((round(1200, y, 0, y)))
+        assert(k >= last, "deeper: " .. y)
+        last, most = k, math.max(most, k - last)
     end
-    assert(cut and walls(1200, cut) == 0 and walls(1200, cut - 5) == 2, "a corner cut by less than a metre")
-    -- a hedge before it: still the house's two walls; a shed is too low to count
+    assert(last == 1 and most < 0.25, "at most at once: " .. most)
+    -- a hedge before it doesn't count for more; a shed is too low to count
     WORLD = { { 200, 220, -500, 500, 0, 400, mesh = "ObjMD_Grass_Wall_Short_B" } }
-    n, mat = walls(1200, 0)
-    g = M.occ_effect(n, mat)
-    assert(n == 2 and near(g, 0.55 * 0.65), "a hedge before it: " .. n .. " " .. tostring(mat))
+    local n, mat
+    way, n, mat = round(1200, 0)
+    local g = M.occ_sound(n, mat, false, way, nil, 1200, "building")
+    assert(n == 1 and mat == "light" and g == 0.6, "a hedge before it: " .. n .. " " .. tostring(mat) .. " " .. g)
     WORLD = {}
     houses(T, { 600, 0, 230, 330, 300 })
     ring(T)
-    assert(walls(1200, 0) == 0, "a low one")
+    assert(round(1200, 0) == 0, "a low one")
+end)
+
+test("at a house's door, under its eaves: its wall is behind you, not before you", function()
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    houses(T, { 600, 0, 230, 330, 800 })   -- its walls 4 to 8 m ahead, 3 m to each side
+    ring(T)
+    local function way(x, y, ox, oy, cat) return (M.houses_round(x, y, 82, { x = ox, y = oy, z = 82, cat = cat })) end
+    -- you 20 deep in its box: what is behind it is hidden nearly as from before it, what is
+    -- before it or beside you never
+    assert(way(390, 0, 1200, 0) == 200, "before its wall: " .. way(390, 0, 1200, 0))   -- (half of its 4 m)
+    assert(near(way(420, 0, 1200, 0), 200 * (1 - 20 / M.HOUSE_PORCH) ^ 2), "under its eaves: " .. way(420, 0, 1200, 0))
+    assert(way(420, 0, -500, 0) == 0 and way(420, 0, 100, 900) == 0 and way(420, 0, 390, 200) == 0, "what is before it")
+    assert(way(600, 0, 1200, 0) == 0 and way(600, 0, -500, 0) == 0, "in its yard")
+    local last, most = 1, 0
+    for x = 380, 560, 10 do
+        local k = M.occ_deep(way(x, 0, 1200, 0))
+        assert(k <= last, "less the deeper you go in: " .. x)
+        last, most = k, math.max(most, last - k)
+    end
+    assert(last == 0 and most < 0.25, "never at once: " .. most)
+    -- its door lies in its box, or right on the side of it: clear from before it, from behind
+    -- the house hidden; a person inside the box, at a counter, never
+    for _, x in ipairs({ 390, 399.5, 400, 400.5, 410 }) do
+        assert(way(0, 0, x, 0, "building") == 0 and way(200, 600, x, 0, "building") == 0, "the door from before: " .. x)
+        assert(M.occ_deep(way(1200, 0, x, 0, "building")) > 0.9, "the door from behind: " .. x)
+    end
+    assert(way(1200, 0, 410, 0, "npc") == 0 and way(1200, 0, 600, 0, "building") == 0, "a person; a door deep inside")
+    assert(M.occ_deep(way(500, 700, 410, 0, "building")) < 0.6, "from beside the house: a little")
+end)
+
+test("the way round a house: which corners, a neighbour in the way, over its roof", function()
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    local function way(x, y, ox, oy) return M.houses_round(x, y, 82, { x = ox, y = oy, z = 82 }) end
+    houses(T, { 600, 0, 230, 330, 2000 })   -- 4 to 8 m ahead, 3 m to each side, a tower
+    ring(T)
+    local w, by = way(0, 200, 1200, 200)
+    assert(#by == 1 and by[1][2] == 4 and by[1][3] == 1, "by its two corners on the right: " .. by[1][2] .. " " .. by[1][3])
+    w, by = way(0, 0, 700, 450)
+    assert(by[1][2] == 4 and by[1][3] == 4 and near(w, 500 + math.sqrt(300 ^ 2 + 150 ^ 2) - math.sqrt(700 ^ 2 + 450 ^ 2)), "round the one corner: " .. w)
+    -- another house against it on the right: round the left side; one on each side: over the roof
+    houses(T, { 600, 0, 230, 330, 2000 }, { 600, 660, 230, 330, 2000 })
+    ring(T)
+    w, by = way(0, 200, 1200, 200)
+    local len, i, j = M.house_round(M.houses.near[1], 0, 200, 1200, 200)
+    assert(i == 3 and j == 2 and near(len, 2 * math.sqrt(400 ^ 2 + 500 ^ 2) + 400), "round the left side: " .. len)
+    assert(by[1][2] == 3 and by[1][3] == 2 and near(w, 200), "half of what is cut at the most: " .. w)
+    -- (so a way that only just cuts the shut corner off is hardly longer)
+    assert(way(0, 200, 500, 310) < 40, "the shut corner cut off: " .. way(0, 200, 500, 310))
+    houses(T, { 600, 0, 430, 330, 400 }, { 600, 660, 430, 330, 400 }, { 600, -660, 430, 330, 400 })   -- low, 8 m deep
+    ring(T)
+    w, by = way(0, 0, 1200, 0)
+    local up = 400 * M.HOUSE_EAVES - 82 - M.ECHO_HEAD
+    assert(#by == 0 and near(w, 2 * math.sqrt(200 ^ 2 + up ^ 2) + 800 - 1200), "a row of houses: over the roof " .. w)
+    -- two houses one behind the other: both ways
+    houses(T, { 600, 0, 230, 330, 2000 }, { 1600, 0, 230, 330, 2000 })
+    ring(T)
+    w, by = way(0, 200, 2200, 200)
+    local w1 = way(0, 200, 1200, 200)
+    assert(#by == 2 and w > w1, "two of them: " .. w)
+end)
+
+test("a far door between two houses stays where it is while you walk past the gap", function()
+    -- (2026-12-22, Nordkamp: the tavern's door, 18 m off, clear on 40 units of the way only)
+    local T = setup()
+    local M = T.M
+    WORLD = {}
+    houses(T, { 700, 860, 330, 830, 900 }, { 700, -790, 330, 760, 900 })   -- a gap of a metre between them, 7 m off
+    ring(T)
+    local o = { x = 1800, y = 0, z = 82 }
+    local seen, last, most = 0, nil, 0
+    for y = -300, 300, 10 do
+        local w, mat, _, way = M.occ_trace(0, y, 82, o)
+        local g, fc = M.occ_sound(w, mat, nil, way, nil, 1800, "building")
+        if way == 0 then seen = seen + 1 end
+        local db = 20 * math.log(g, 10) + 3 * math.log(fc / 21000, 2)   -- (a bit for every octave cut)
+        if last then most = math.max(most, math.abs(db - last)) end
+        last = db
+    end
+    assert(seen > 2 and seen < 20, "in sight on a part of the way only: " .. seen)
+    assert(most < 2.5, "no jump: " .. most)
 end)
 
 test("the way round a house: by its corner, not through it", function()
@@ -1582,6 +1783,16 @@ test("the way round a house: by its corner, not through it", function()
     assert(way and math.abs(way.y) > 300, "round its side: " .. (way and string.format("(%.0f,%.0f)", way.x, way.y) or "none"))
     assert(not M.house_between(way.x, way.y, 82, o) and way.extra > 0, "free from there")
     assert(T.traces() - n <= 2, "the short ways into it cost no ray: " .. T.traces() - n)
+    -- round one corner: that corner, and it stays while you walk
+    local q = { x = 700, y = 400, z = 82 }
+    local _, _, _, longer, by = M.occ_trace(0, 0, 82, q)
+    assert(longer > 0 and #by == 1 and by[1][2] == by[1][3], "round one corner")
+    way = M.portal_find(0, 0, 82, q, nil, by)
+    assert(way and is(way.x, 500 - M.HOUSE_TURN) and is(way.y, 300 + M.HOUSE_TURN), "there: " .. way.x .. "," .. way.y)
+    ring(T, 30, 20)
+    _, _, _, longer, by = M.occ_trace(30, 20, 82, q)
+    local on = M.portal_find(30, 20, 82, q, way, by)
+    assert(on and is(on.x, way.x) and is(on.y, way.y), "the same a step on")
     -- twice as wide, and walled in on both sides: no way round
     houses(T, { 650, 0, 180, 3000, 800 })
     ring(T)

@@ -77,8 +77,17 @@ turns that section into the next version and uses it as the release notes.
   a hedge no longer hides what stands behind it.
 - Houses muffle what is behind them. The radar already did that for walls, but it didn't
   notice the houses in the towns, so a chest behind a house sounded as clear as one in
-  front of it. Now it comes dull and quieter, and if there is a way round the house, you
-  hear it from the corner as well.
+  front of it. Now it comes duller and quieter, and near a corner of the house you hear it
+  from that corner as well. A house's door sounds clear from the street and muffled from
+  behind the house.
+- A sound no longer seems to run away from you when something comes between. Muffling was
+  all or nothing: one step past the edge of a wall, and a door sounded as if it were several
+  times as far off, one step back and it was there again. Now it goes by how much longer
+  the way round is, as with real sound. Just past an edge you hardly notice it, deep behind
+  a wall clearly, and what is far off, where a house is soon passed, stays clear. So a sound
+  stays where it is while you walk by.
+- Invisible barriers no longer muffle like thick rock, and a shop behind a wall no longer
+  goes nearly silent.
 
 ### Battles
 
