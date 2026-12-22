@@ -7593,6 +7593,7 @@ local beacon_rescan_say = false -- speak the object count after the next rescan?
 local world_susp  = false    -- radar pump's scene guard (true during events/transitions)
 local function on_arrow_log(kname)
     bump_arrow_t = os.clock(); bump_arrow_key = kname
+    if M.press_spot then pcall(M.press_spot) end
     -- (after the key's own work: M.in_gt)
     if radar_pump then M.in_gt(function() pcall(radar_pump, "key") end) end
     do return end   -- superseded by the OnCursor* hooks (correct instance + event-driven)
@@ -8082,7 +8083,7 @@ local DOOR_CUE = 7
 -- Displacement is phase-immune: walking covers ~670 u/s, blocked is ~0.
 local KEYDIR = { UP_ARROW = "up", DOWN_ARROW = "down", LEFT_ARROW = "left", RIGHT_ARROW = "right" }
 local bump_px, bump_py, bump_pt          -- previous pump's position + time
-local bump_pass0    = nil                -- hold-streak window start
+local bump_pass0    = nil                -- hold-streak window start: {t, x, y}
 local bump_lastpass = 0.0                -- last pump that saw "pushing + not moving"
 local bump_inp_t    = 0.0                -- last time any pump saw movement input
 local bump_snap     = nil                -- press-synchronized check: {t, x, y, key}
@@ -8110,9 +8111,11 @@ local function bump_step()
     if inpMag > 0.5 then bump_inp_t = now end
 
     -- (1) press-synchronized check, DETERMINISTIC per tap: the keybind stamps every
-    -- arrow press; the next pump snapshots the position; a pump 0.15-0.8s later
+    -- arrow press and where you stood then (M.press_spot); a pump 0.15-0.8s later
     -- measures how far we actually got. A blocked press moves ~0 units. This does
     -- not depend on the input vector, whose mid-frame reads miss most taps.
+    -- (Until 2026-12-22 the place was the next pump's, up to 0.12 s after the press: a
+    -- quick tap was over by then, 37 units in Nordkamp, and thudded in the open.)
     if bump_arrow_t > bump_seen_press then
         bump_seen_press = bump_arrow_t
         -- only FRESH presses: a field press pumps at once (on_arrow_log), so it is seen
@@ -8120,7 +8123,8 @@ local function bump_step()
         -- load dialog) and must not thud when the field comes back.
         -- (not the walker's own "face the target" tap after Arrived: M.face_t)
         if now - bump_arrow_t < 0.35 and not (M.face_t and now - M.face_t < 1.0) then
-            bump_snap = { t = now, x = px, y = py, key = bump_arrow_key }
+            local at = M.press_at
+            bump_snap = { t = at and bump_arrow_t or now, x = at and at.x or px, y = at and at.y or py, key = bump_arrow_key }
         end
     elseif bump_snap then
         local age = now - bump_snap.t
@@ -8169,13 +8173,19 @@ local function bump_step()
     -- 25 u/s: pressed-against-wall is ~0 u/s, while even slow TAP-walking averages
     -- 100+ u/s (the old 120 u/s threshold made careful tapping read as "stuck")
     if inpMag > 0.5 and moved < 25 * dt then      -- pushing, but ~not moving
-        if (not bump_pass0) or (now - bump_lastpass > 0.45) then bump_pass0 = now end
+        -- (and still where the streak began: two quick taps in the open, each caught on its
+        -- first frame, looked like one long push against a wall; 2026-12-22)
+        local s = bump_pass0
+        if not s or now - bump_lastpass > 0.45 or (px - s.x) ^ 2 + (py - s.y) ^ 2 > 6 ^ 2 then
+            s = { t = now, x = px, y = py }
+            bump_pass0 = s
+        end
         bump_lastpass = now
         if now - bump_lastlog > 1.0 then
             bump_lastlog = now
-            log(string.format("BUMP stuck %.2fs inp=%.2f moved=%.0f dt=%.2f", now - bump_pass0, inpMag, moved, dt))
+            log(string.format("BUMP stuck %.2fs inp=%.2f moved=%.0f dt=%.2f", now - s.t, inpMag, moved, dt))
         end
-        if now - bump_pass0 >= 0.10 and now - bump_lastfire > 0.7 then
+        if now - s.t >= 0.10 and now - bump_lastfire > 0.7 then
             bump_fire(now, "hold")
         end
     end
@@ -20391,6 +20401,14 @@ M.wall_frame = function()
     if not (wall_on and audio_inited) or now - pump_lastt > 0.15 or now - (M.wall_t or 0) < 0.03 then return end
     if not M.fg_ok() then return end
     wall_step(true)
+end
+-- Where you stand as an arrow goes down (on_arrow_log), for bump_step: the pump's player, on
+-- the same terms as M.wall_frame.
+M.press_spot = function()
+    M.press_at = nil
+    if not (wall_on and audio_inited) or os.clock() - pump_lastt > 0.15 or not (M.fg_ok() and M.handle_ok(M.wall_p)) then return end
+    local x, y = read_actor_pos(M.wall_p.o)
+    if x then M.press_at = { x = x, y = y } end
 end
 do
     local okl = start_pump_loop()

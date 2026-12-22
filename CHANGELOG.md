@@ -61,6 +61,8 @@ turns that section into the next version and uses it as the release notes.
   that do stop you were missed. Now the mod tries out how far your character would get in
   each direction, the way the game itself moves them. Checked against that in seven
   areas, the ray was wrong on one side in eight, the new way on one in two hundred.
+- The thud for walking into a wall no longer sounds when you tap an arrow key quickly in
+  the open, and it comes up to a tenth of a second sooner when you do hit a wall.
 
 ### Battles
 

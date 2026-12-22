@@ -1014,6 +1014,11 @@ Open:
   each, at most y` (well under 1 ms expected), and at a bump `CHPROBE ... body=` beside the
   ray's `prof=`. To try: the southern wilds of Nordkamp (F_Snow_3_1) again, up from
   (210,-3488).
+- **The thud in the open: by the log and in a unit test, not tried yet (2026-12-22).** Two
+  ways to a thud with nothing in the way (Nordkamp, 17:41, `press up moved=0`): two quick
+  taps within 0.45 s passed for one long press that got nowhere, and a very short tap was
+  over before the pump had noted where it began. The place is noted at the key press itself
+  now (`M.press_spot`), and a held key counts from where the body last moved.
 - **The walls' sound: measured; how loud it should be is open (2026-12-22).** (User: a wall.flac,
   "much quieter than all the other sounds, so that it is pleasant to hear", "in a loop", the
   walls told apart "by the pitch alone", louder and quieter by the distance.) The shim loads
