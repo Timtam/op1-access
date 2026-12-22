@@ -215,8 +215,8 @@ numbers instead of by walking there.
   `-` the ray goes into an opening, `x` something stands before the front), and every
   ray of each space's own ring (where it ends, how squarely it meets its wall, whether it
   goes out through the mouth).
-- Per spot it prints the ring's free distances, its bounds (channel 1 in enclosed
-  contexts), the room's shape with the high ring, and the room: area, width, the assumed
+- Per spot it prints the ring's free distances, its bounds (in enclosed contexts by the
+  player's own profile, with the invisible walls), the room's shape with the high ring, and the room: area, width, the assumed
   height, the decay of lows, mids and highs, pre-delay, size and level.
 
 Example, the cathedral's nave in Heiligenbrück (2026-11-29, `RING_MAT=stone`):

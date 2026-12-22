@@ -45,11 +45,14 @@ local function seg_box(sx, sy, sz, ex, ey, ez, b)
     if axis then n[axis] = d[axis] > 0 and -1 or 1 end
     return t0, n
 end
+-- (b.unseen: an invisible wall, which channel 0 doesn't see, but the camera's channel 1 and
+-- the player's own profile, -1, do; b.follower: someone who walks along with you, who stops
+-- only the camera's)
 local function trace(sx, sy, sz, ex, ey, ez, ch)
     local best, bb, bn
     for _, b in ipairs(WORLD) do
         local t, n
-        if not (b.ch1 and ch ~= 1) then t, n = seg_box(sx, sy, sz, ex, ey, ez, b) end
+        if not (b.unseen and ch ~= 1 and ch ~= -1) and not (b.follower and ch ~= 1) then t, n = seg_box(sx, sy, sz, ex, ey, ez, b) end
         if t and (not best or t < best) then best, bb, bn = t, b, n end
     end
     if not best then return false end
@@ -620,13 +623,34 @@ end)
 
 test("an open side toward the camera (invisible wall) is no hall", function()
     local T = setup()
-    -- a hut with three walls on channel 0; the fourth only blocks channel 1 (invisible)
+    -- a hut with three walls on channel 0; the fourth only stops the player (invisible)
     local w = room_walls(-200, 200, -250, 250, 400, "Wood_Wall")
-    w[4].ch1 = true   -- (the x = 200 side: an invisible wall, only channel 1 sees it)
+    w[4].unseen = true   -- (the x = 200 side)
     WORLD = w
     local hut = measure(T, true, false, "wood")
-    -- without channel 1 the ray east runs 40 m: this stays a hut only through the bound
+    -- by channel 0 alone the ray east runs 40 m: this stays a hut only through the bound
     assert(hut.area < 60, "bounded: " .. hut.area)
+end)
+
+test("who walks along with you is no wall of the room", function()
+    -- (user logs 2026-12-21/22: an old man guided through houses and caves, a lone wall 60 to
+    -- 80 from the player in more than half of the rings)
+    local function room(cave, behind)
+        local T = setup()
+        WORLD = room_walls(-300, 300, -400, 400, 500, cave and "Rock_Cliff" or "Wood_Wall")
+        WORLD[4].unseen = not cave
+        if behind then WORLD[#WORLD + 1] = { -100, -40, -40, 40, 0, 170, mesh = "CharacterMesh0", follower = true } end
+        local r = measure(T, not cave, cave, cave and "rock" or "wood")
+        return r, T.M.echo.free[9], T.echoes[8]   -- (ray 9 of 16, index 8: straight behind)
+    end
+    for _, cave in ipairs({ false, true }) do
+        local what = cave and "cave" or "house"
+        local r0, free0, e0 = room(cave, false)
+        local r1, free1, e1 = room(cave, true)
+        assert(near(free0, 300) and near(free1, 300), what .. ": the wall behind, 3 m: " .. free0 .. " / " .. free1)
+        assert(near(e1.gain, e0.gain) and near(e1.delay, e0.delay), what .. ": its echo as without them")
+        assert(near(r1.area, r0.area) and near(r1.rtM, r0.rtM), what .. ": the same room")
+    end
 end)
 
 test("inside a house its room box bounds the ring (no front wall in the level)", function()
@@ -1007,7 +1031,7 @@ test("a ray that starts inside a volume is no wall; a room needs walls round you
     local T = setup()
     local M = T.M
     -- you inside an invisible volume (a level loading): every ray hits at once
-    WORLD = { { -60, 60, -60, 60, 0, 300, ch1 = true } }
+    WORLD = { { -60, 60, -60, 60, 0, 300, unseen = true } }
     M.env.inhouse, M.env.lv = false, { id = 21, reverb = true, kind = 2 }
     M.room_now = nil
     for _ = 1, 5 do ring(T) end

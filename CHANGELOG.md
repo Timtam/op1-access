@@ -52,8 +52,8 @@ turns that section into the next version and uses it as the release notes.
   `wall.flac` of your own in the `Assets` folder is played the same way.
 - The radar no longer hears walls where there are none. Someone who walks along with you,
   because you guide or allure them, counted as a wall close behind you wherever you went,
-  and after a battle or a new area as a wall on every side. Now only what really stops you
-  counts.
+  and after a battle or a new area as a wall on every side. In houses and caves they also
+  gave the radar's sounds an echo from close by. Now only what really stops you counts.
 
 ### Battles
 

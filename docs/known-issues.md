@@ -1017,8 +1017,12 @@ Open:
   bumps (`CHPROBE`) that channel nearly always had one more hit, 8 to 150 away, that stopped
   nobody, and once missed a wall that did; the capsule's own profile had every wall. The
   rays go by that profile now (`M.wall_at`), for the spoken scan (Ctrl+F4) as well, and one
-  that starts inside something says nothing. To see in a log while guiding someone:
-  `WALLTICK` without a wall behind you in the open.
+  that starts inside something says nothing. The room's rays for the walls you can't see had
+  the same fault: indoors 144 of 264 echo rings had one lone wall close by, 93 of them 60 to
+  80 away, against 4 of 225 outdoors, where nothing goes by that channel. They go by the
+  profile as well (`M.trace_body`); 16 rooms on four rebuilt levels, without a companion,
+  measure the same as before. To see in a log while guiding someone: `WALLTICK` without a
+  wall behind you in the open, and `ECHO` in a house without a lone near `x`.
 - **Doorways hardly wider than the body: offline only (2026-12-21).** Yvon's room upstairs
   (D_Mount_2_2) has one doorway, 100 wide in a wall 100 thick; the body is 84. The search
   goes on a grid of 130 from where the party stands, shifted by half a step where that

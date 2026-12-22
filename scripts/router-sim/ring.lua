@@ -14,8 +14,9 @@
 --   spaces beside the spot: main.lua's M.space_scan, each with its mouth and its sound, and
 --   the traces the scan took; RING_SPACE=2 also the fronts it swept and every ray of each
 --   space's own ring).
--- Per spot: the ring's free distances on channel 0, its bounds (channel 1 and the house box
--- in enclosed contexts), the room's shape (with the high ring), the room's numbers.
+-- Per spot: the ring's free distances on channel 0, its bounds (in enclosed contexts what
+-- stops the player, the invisible walls too, and the house box), the room's shape (with the
+-- high ring), the room's numbers.
 local function dirof(p)
     for i = #p, 1, -1 do
         local c = p:sub(i, i)
@@ -38,7 +39,7 @@ local world = World.load(world_path)
 local function lb(sx, sy, sz, ex, ey, ez, ch) return world.line_blocked(nil, nil, sx, sy, sz, ex, ey, ez, ch) end
 local shim = {
     Trace = function(_, sx, sy, sz, ex, ey, ez, ch)
-        local ok, hit, oh = lb(sx, sy, sz, ex, ey, ez, ch == 1 and "pawn" or 0)
+        local ok, hit, oh = lb(sx, sy, sz, ex, ey, ez, ch == -1 and "pawn" or 0)
         return ok, hit, oh and oh.Distance or 0
     end,
     TraceHit = function(_, sx, sy, sz, ex, ey, ez)

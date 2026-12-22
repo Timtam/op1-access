@@ -9935,6 +9935,14 @@ M.floor_mix_str = function(E)
     for k, v in ipairs(l) do l[k] = string.format("%s %.0f%%", v[1], v[2] * 100) end
     return table.concat(l, " ")
 end
+-- the walls that stop you, seen or not: a ray by the player capsule's own profile, as the wall
+-- radar's (M.wall_at) -> ok, hit, distance. Until 2026-12-22 by channel 1, the camera's, which
+-- also stops at who walks along with you: more than half of the rings in houses, caves and
+-- manors in three sessions' logs had one lone wall 60 to 80 from you, where the companion was,
+-- and an echo from there.
+M.trace_body = function(sx, sy, sz, ex, ey, ez)
+    return shim.Trace(M.tr_addr, sx, sy, sz, ex, ey, ez, -1, M.pawn_fidx or 0)
+end
 -- one ray of the high ring at height z: -> the wall's distance (or false: none), material,
 -- its height over floor_z (or false). Enclosed (house, cave, hall) the invisible walls count
 -- as well, and the house's room box.
@@ -9953,7 +9961,7 @@ M.echo_high_ray = function(sx, sy, ex, ey, z, enclosed, bx, floor_z)
         t = M.wall_top(mc, mn, top, hx, hy, floor_z)
     end
     if enclosed then
-        local ok1, hit1, d1 = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, 1)
+        local ok1, hit1, d1 = M.trace_body(sx, sy, z, ex, ey, z)
         if ok1 and hit1 and type(d1) == "number" and d1 > M.ECHO_INSIDE and (not d or d > d1 + M.ECHO_START + 50) then
             d, mat, t = d1 + M.ECHO_START, "wall", false
         end
@@ -9995,7 +10003,7 @@ M.echo_step = function(now, p, px, py, pz)
     local sidew = { 0, 0, 0, 0 }
     -- (how far each way is free, from here: M.portal_find looks for openings on these; the
     -- room's shape takes the bounds -- in a house or a cave a ray that finds no wall is traced
-    -- again on channel 1, which sees the invisible walls: an open side toward the camera
+    -- again by M.trace_body, which sees the invisible walls: an open side toward the camera
     -- isn't a hall)
     E.free, E.bound, E.hitmat, E.ringx, E.ringy = E.free or {}, E.bound or {}, E.hitmat or {}, px, py
     local hbox = (ctx == "house") and M.env.home_box or nil
@@ -10039,11 +10047,11 @@ M.echo_step = function(now, p, px, py, pz)
         end
         -- inside a house or a cave the walls you can't see count too: the levels leave a house's
         -- wall out toward the camera (an invisible one stands there), and the rays found the
-        -- street's hedges (2026-11-29: a small house in Heiligenbrueck measured 220 m2). Channel
-        -- 1 sees invisible walls; where it meets one first, that is the wall (and its echo).
-        -- The house's room box bounds it as well.
+        -- street's hedges (2026-11-29: a small house in Heiligenbrueck measured 220 m2).
+        -- M.trace_body sees invisible walls; where it meets one first, that is the wall (and
+        -- its echo). The house's room box bounds it as well.
         if enclosed then
-            local ok1, hit1, d1 = shim.Trace(M.tr_addr, sx, sy, z, ex, ey, z, 1)
+            local ok1, hit1, d1 = M.trace_body(sx, sy, z, ex, ey, z)
             if ok1 and hit1 and type(d1) == "number" and d1 > M.ECHO_INSIDE then
                 local db = d1 + M.ECHO_START
                 if not d or d > db + 50 then d, mat, cosi, top = db, "wall", 0.8, false end
