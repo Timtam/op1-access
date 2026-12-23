@@ -5,6 +5,18 @@ gets fixed, delete its entry (the commit message keeps the history).
 
 ## Speech and languages
 
+- **The end cards: in a unit test only.** After the last scene of a traveler's story the
+  game shows a drawing with the name and "Fin" painted on it (user, 2026-12-23: "a pop-up
+  that was not read", after Therion's). It comes in the tutorial's window (UITutorial_C,
+  UITutorialTemplate12_C), and the page has no text at all, so M.poll_tutorial had nothing
+  to say. Since then a page without text is told by UITutorial_C.TutorialType (@0x2C0):
+  38 to 45 are the eight cards, in the order of M.TRAVELERS; the mod says the name, "Fin"
+  and a description of its own (M.END_CARDS, written from the pictures ENDING_ENDCARD_00
+  to 07). Checked against the game's tables, its enum and its bytecode, not heard in the
+  game: each card comes once, at the end of its story. Any other page without text is said
+  as "A picture without text." and logged with its number (TUTORIAL picture ...).
+- **The credits are only named.** Their screen (StaffCreditWBP_C) is announced as "Staff
+  credits"; the names that run over it aren't read. Not seen in a session so far.
 - **English was heard only in a short session.** Since 7d483f2 the mod's own words follow
   the game's text language (Scripts/lang/<language>.po, docs/translations.md); de.po
   covers all texts (498 on 2026-11-18) and a whole German session logged no "I18N missing" line. Since

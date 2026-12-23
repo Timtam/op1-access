@@ -223,7 +223,7 @@ game's.
 - Dialogue is read with the speaker's name, story scenes and tutorials too, a tutorial
   with its page (“Page 1 of 3”). When a story page or a tutorial has waited 20 seconds
   for a key, the mod says which one goes on (“Continue with Enter”); a letter says at once
-  that Backspace closes it.
+  that Backspace closes it. The drawing at the end of a traveler's story is described.
 - Travel banter: when the game offers a talk between your travelers, the mod says its
   prompt with the key it shows (“Press L to hear travel banter”: L by default, P is
   the world map; on a gamepad the Menu button; in the game's keyboard options the row

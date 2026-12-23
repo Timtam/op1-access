@@ -3616,20 +3616,11 @@ do
     local last_tut, tut_t, tut_hinted
     M.poll_tutorial = function()
         local w, cls = M.get_active_screen()
-        if cls ~= "UITutorial_C" then last_tut = nil; return end
-        local tmpl; pcall(function() tmpl = w.NowPageTemplate end)
-        if not tmpl then return end
-        local arr; pcall(function() arr = tmpl.PageText end)
-        if not arr or not arr.ForEach then return end
-        local parts = {}
-        pcall(function() arr:ForEach(function(_, v)
-            local o = v; pcall(function() if v.get then o = v:get() end end)
-            local s; pcall(function() local g = o:GetText(); if g then s = g:ToString() end end)
-            if s and s ~= "" then parts[#parts + 1] = s end
-        end) end)
-        if #parts == 0 then return end
-        local say = M.join_text(parts)
+        if cls ~= "UITutorial_C" then last_tut, M.tut_bare_t = nil, nil; return end
         local now = os.clock()
+        local say = M.tutorial_text(w)
+        if say then M.tut_bare_t = nil else say = M.tutorial_picture(w, now) end
+        if not say then return end
         if say ~= last_tut then
             -- the page, at once ("Page 1 of 3."); its key only when nothing was pressed for
             -- a while (M.HINT_DELAY)
@@ -3641,6 +3632,58 @@ do
             speak(M.tutorial_key(w))
         end
     end
+end
+-- the page's texts in one line, or nil when it has none
+M.tutorial_text = function(w)
+    local tmpl; pcall(function() tmpl = w.NowPageTemplate end)
+    if not tmpl then return nil end
+    local arr; pcall(function() arr = tmpl.PageText end)
+    if not arr or not arr.ForEach then return nil end
+    local parts = {}
+    pcall(function() arr:ForEach(function(_, v)
+        local o = v; pcall(function() if v.get then o = v:get() end end)
+        local s; pcall(function() local g = o:GetText(); if g then s = g:ToString() end end)
+        if s and s ~= "" then parts[#parts + 1] = s end
+    end) end)
+    return #parts > 0 and M.join_text(parts) or nil
+end
+-- THE END CARDS (user 2026-12-23: the first traveler's story was done, "and there was a
+-- pop-up that was not read"). After the last scene of a traveler's story the game shows a
+-- drawing in the tutorial's window: the name in the top left corner, "Fin" in the bottom
+-- right one, both part of the picture -- the page has no text at all (TutorialPageTable:
+-- STAFFROLL_END_CARD_<NAME>, template 12, every PageText None). It comes once and is not
+-- in the menu's list of tutorials. Which one: UITutorial_C.TutorialType (@0x2C0), 38 to 45
+-- in the order of M.TRAVELERS, as the pictures ENDING_ENDCARD_00 to 07 are numbered (the
+-- cooked enum ETUTORIAL_TYPE against TutorialListTable; the window's bytecode plays the
+-- save sound for exactly these eight). So the mod says what stands on the card and then
+-- what the drawing shows; the people on it are told by their sprites (Evc<XXX>_<Name>).
+M.TUT_TMPL, M.TUT_TYPE, M.END_CARD = 0x298, 0x2C0, 38
+M.END_CARDS = {
+    [0] = N_("Olberic and the boy Philip stand face to face in their mountain village, each with a sword held upright. The villagers are watching."),
+    N_("Tressa is at home with her parents. Beaming, she shows them a gemstone. Her father sits at the table with a mug, her mother stands smiling by the fireplace. Tressa's feathered hat lies on the table."),
+    N_("By candlelight in the library, Cyrus has fallen asleep over his books, the quill still in his hand. Therese stands behind his chair and smiles down at him."),
+    N_("Primrose sits by the water, her hair blowing in the wind, and holds out her open hands. Petals drift through the air, and a gull flies through the rays of sunlight."),
+    N_("At night in the forest, H'aanit kneels at the campfire and puts wood under a pan of food. Z'aanta sits beside it with a bowl, laughing. Between them lie Hägen, a bone in his mouth, and Linde, asleep."),
+    N_("Therion walks away through a rocky gorge with a smile, his scarf blowing in the wind. Behind him Cordelia waves goodbye, Heathcote at her side."),
+    N_("Ophilia and Lianna kneel side by side in the snow and smile at a small patch of flowers. Behind them stand the cathedral and a tall mountain."),
+    N_("Alfyn looks after a sick girl who is asleep in bed: with one hand he lays a cloth on her forehead, in the other he holds a bottle of medicine. Nina wrings out another cloth, and Zeph grinds medicine in a mortar by the bed."),
+}
+-- A page that is a picture and nothing else -> what to say, or nil: no page there, or not
+-- for long yet (M.tut_bare_t: a page is filled in one go, so this is only to be sure).
+-- A picture the mod doesn't know is at least named as one.
+M.tutorial_picture = function(w, now)
+    local a = shim and shim.Peek and M.addr_of(w)
+    if not a or a == 0 or not M.live_ptr(w, M.TUT_TMPL) then M.tut_bare_t = nil; return nil end
+    M.tut_bare_t = M.tut_bare_t or now
+    if now - M.tut_bare_t < 0.3 then return nil end
+    local t = shim.Peek(a + M.TUT_TYPE, "u8")
+    local i = t and math.floor(t) - M.END_CARD
+    if M.tut_bare_logged ~= t then
+        M.tut_bare_logged = t
+        log(string.format("TUTORIAL picture without text: type %s, card %s", tostring(t), tostring(i and M.END_CARDS[i] and M.TRAVELERS[i])))
+    end
+    if i and M.END_CARDS[i] then return M.TRAVELERS[i] .. ". Fin. " .. trf("Picture: %s", tr(M.END_CARDS[i])) end
+    return tr("A picture without text.")
 end
 -- KEY HINTS COME LATE (user 2026-11-24: said every time, "Continue with Enter" and the
 -- like were too much). A tutorial, a story page or a letter that waits for a key says

@@ -129,6 +129,13 @@ turns that section into the next version and uses it as the release notes.
 - A way through several passages that you stopped goes on as the key you press says:
   Backspace walks, Shift + Backspace guides. It used to go on the way it had begun.
 
+### Story
+
+- The picture at the end of a traveler's story is read. After the last scene the game shows
+  a drawing with only the traveler's name and “Fin” on it. It has no text a screen reader
+  could get at, so the mod said nothing until you closed it. Now it says the name, “Fin”
+  and what the drawing shows, for all eight travelers.
+
 ### Battles
 
 - The battle names the right character for the game's extra actions. Patience
