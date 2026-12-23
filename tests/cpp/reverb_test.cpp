@@ -338,9 +338,19 @@ int main() {
             }
             check(up && law && std::fabs(last - 1.5) < 1e-3, "  slower with every metre, 1.5 s at the range", last, 1.499, 1.501);
         }
-        check(std::fabs(every(500, 0.19) - radar::ping_cycle(500, 100, 2500, FAST, SLOW) / 48000.0) < 1e-6 &&
-              std::fabs(every(100, 0.19) - 0.24) < 1e-3, "a short sound (a person's) goes by the law, never before its end",
-              every(100, 0.19), 0.2399, 0.2401);
+        // a person's short sound: at its fastest where the law has it, 1.2 m, and no farther;
+        // from there on out slower than the law, more so on the last metres
+        auto law = [&](float d) { return radar::ping_cycle(d, 100, 2500, FAST, SLOW) / 48000.0; };
+        check(std::fabs(every(115, 0.19) - 0.24) < 1e-3 && every(130, 0.19) > 0.25, "a person's (0.19 s): at its fastest within 1.2 m",
+              every(130, 0.19), 0.25, 0.30);
+        check(every(300, 0.19) > 1.15 * law(300) && every(300, 0.19) / every(120, 0.19) > 2.0, "  twice as slow at 3 m (times)",
+              every(300, 0.19) / every(120, 0.19), 2.0, 3.0);
+        double prev = 0.0;
+        bool up = true;
+        for (float d = 50.0f; d <= 3000.0f; d += 10.0f) { const double e = every(d, 0.19); if (e < prev - 1e-9) up = false; prev = e; }
+        check(up && std::fabs(prev - 1.5) < 1e-3, "  slower with every metre, 1.5 s at the range", prev, 1.499, 1.501);
+        check(std::fabs(radar::ping_cycle(500, 100, 2500, FAST, SLOW, (int)(0.24 * 48000)) / 48000.0 - law(500)) < 1e-6,
+              "without a zone of its own (the walls' tone): the plain law", law(500), 0.5, 0.7);
         check(std::fabs(every(100, 2.0) - 2.05) < 1e-3 && std::fabs(every(2400, 2.0) - 2.05) < 1e-3,
               "one longer than the slowest pace: one after the other", every(2400, 2.0), 2.049, 2.051);
         check(radar::send_falloff(400, 550, 6.0206f) == 1.0f && std::fabs(radar::send_falloff(1100, 550, 6.0206f) - 0.5f) < 1e-4 &&

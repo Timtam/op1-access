@@ -250,6 +250,7 @@ int main(int argc, char** argv) {
             std::snprintf(what, sizeof(what), "%s: one ping right after the other beside it (s)", names[k]);
             check(std::fabs(beside - least) < 0.005, what, beside, least, least);
             if (c != 2) check(std::fabs(at18 - least) < 0.005, "  and up to 1.8 m", at18, least, least);
+            else check(at18 > beside * 1.3 && at3 > beside * 2.0, "  a person: 1.2 m, twice as slow at 3 m (times)", at3 / beside, 2.0, 3.0);
             check(at3 > beside * 1.35 && at5 > beside * 1.6, "  clearly slower from 3 m on (times)", at3 / beside, 1.35, 9.0);
             check(at8 > at5 && at20 > at8 && at20 < 1.51, "  still slower farther off, at most 1.5 s", at20, 1.0, 1.51);
             check(guide <= at18 + 0.005 && guide10 < 0.88 && guide5 < 0.88, "  the guide: never fewer than one in 0.87 s", std::max(guide5, guide10), 0.2, 0.88);

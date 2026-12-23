@@ -65,9 +65,10 @@ turns that section into the next version and uses it as the release notes.
   3.3, because a sound never starts again before it has ended, so on the last metres
   nothing changed any more. Now every sound comes at its fastest only within 1.8 m, one
   right after the other, and the pauses grow quickly from there on: a chest comes every
-  0.8 seconds beside you, every 1.1 from 3 m and every 1.3 from 5 m. People were like that
-  already (1.2 m) and stay as they are. The guide (Shift + Backspace) follows the same rule
-  but never pauses that long, since you steer by it.
+  0.8 seconds beside you, every 1.1 from 3 m and every 1.3 from 5 m. People already came at
+  their fastest only within 1.2 m; their pauses now grow quicker from there on as well, so
+  from 3 m they come half as often as beside you. The guide (Shift + Backspace) follows the
+  same rule but never pauses that long, since you steer by it.
 - The radar no longer hears walls where there are none. Someone who walks along with you,
   because you guide or allure them, counted as a wall close behind you wherever you went,
   and after a battle or a new area as a wall on every side. In houses and caves they also

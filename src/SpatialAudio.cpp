@@ -62,8 +62,8 @@ constexpr int    PING_SLOW = (int)(1.50 * SR);   // cycle length when far (slow 
 constexpr int    CUE_MAX   = (int)(0.13 * SR);   // max ping (cue) duration
 constexpr float  PING_NEAR = 100.0f;             // distance (units) at/below which an object pings fastest
                                                  // (slowest at the edge of its range, g_objRange)
-constexpr float  PING_WITHIN = 180.0f;           // the same for a sound too long for that pace (RadarLaw.h):
-                                                 // before a chest you stand 160 from its middle
+constexpr float  PING_WITHIN = 180.0f;           // the same, at the most, for a sound too long for that pace
+                                                 // (RadarLaw.h): before a chest you stand 160 from its middle
 constexpr int    PING_STAGGER = 4000;            // per-slot phase offset so pings don't all align
 constexpr int    LOOP_STAGGER = (int)(0.37 * SR); // the same for the loops: where each slot's begins
 constexpr int    PING_MINGAP  = (int)(0.05 * SR); // min silence after a loaded cue before it repeats
@@ -822,10 +822,10 @@ void render_block() {
                 // (2026-11-29: by the distance's ratio, the same factor per doubling --
                 // it was linear, the same change for every metre near or far; RadarLaw.h)
                 // Never repeat a loaded cue faster than it can fully play -> no clipping
-                // even for long sounds. Those are at that fastest pace only within
+                // even for long sounds. An object is at that fastest pace only within
                 // PING_WITHIN (2026-12-23; a chest was from 8.4 m in).
                 const int least = cueBuf ? cueBufLen + PING_MINGAP : 0;
-                int cycleLen = radar::ping_cycle(S.rateDist, pNear, pFar, PING_FAST, slow, least, PING_WITHIN);
+                int cycleLen = radar::ping_cycle(S.rateDist, pNear, pFar, PING_FAST, slow, least, wall ? 0.0f : PING_WITHIN);
                 if (cycleLen < 2) cycleLen = 2;
                 // THE PING CLOCK runs on per source. It was (clock + slot offset) MODULO the
                 // cycle, and walking changes the cycle every block: the remainder jumped,

@@ -17699,9 +17699,9 @@ end
 -- points are the old one's). Paused with the radar (menus, scenes, battles): nav_tick.
 M.GUIDE_SLOT = BEACON_HARDCAP - 1   -- (the last object slot: beacon_step leaves it to the guide)
 NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T, NV.GUIDE_FAR = 90, 350, 3.0, 1000
--- Its pings: you steer by them, so never fewer than one in 0.87 s (what the radar's law gives
--- a person 10 m off, the farthest the guide ever sounds); a chest 5 m off on the radar pings
--- every 1.3 s. shim.AudioSetPings: from how far on, the seconds
+-- Its pings: you steer by them, so never fewer than one in 0.87 s (as many as before the
+-- radar's grew rarer a few metres off, 2026-12-23: a chest 5 m off pings every 1.3 s there).
+-- shim.AudioSetPings: from how far on, the seconds
 NV.GUIDE_PINGS = { NV.GUIDE_FAR, 0.87 }
 -- the sound of a target (an entry of the navigator's list): its category's, a marker's by
 -- what it stands for (M.minimap_markers' cue)

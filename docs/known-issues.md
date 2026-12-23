@@ -1056,15 +1056,16 @@ Open:
 - **How fast the radar pings: fastest only right beside a thing. By the tests, not heard yet
   (2026-12-23).** User: "the zone around objects in which they ping fastest is quite large.
   Can we make it smaller, so that the last metres tell clearly when you really stand
-  close?" A ping waits until the last one's sound has ended, so a long sound was at its
-  fastest from the distance on where the law asks for more: chest 8.4 m, building 6,
-  passage 5, shop 3.3-3.6 (person 1.2). Now (src/RadarLaw.h `ping_cycle`) such a sound
-  reaches its fastest pace at `PING_WITHIN` = 1.8 m -- before a chest you stand 1.6 from its
-  middle -- and slows from there on, 1.8 times per doubling at first, then less and less,
-  to 1.5 s at the radar's edge. Rendered (radar_render_test.cpp), seconds from ping to ping
-  at 1.8 / 3 / 5 / 8 / 20 m: chest 0.78 1.10 1.33 1.45 1.50, building 0.64 0.92 1.18 1.36
-  1.50, passage 0.58 0.84 1.11 1.31 1.50, shop 0.48 0.71 0.96 1.20 1.49. People stay on the
-  law: 0.31 0.42 0.57 0.76 1.31. The guide has a pace of its own (`shim.AudioSetPings`,
+  close?", then "and what about people?" A ping waits until the last one's sound has ended,
+  so a long sound was at its fastest from the distance on where the law asks for more: chest
+  8.4 m, building 6, passage 5, shop 3.3-3.6 (person 1.2). Now (src/RadarLaw.h `ping_cycle`)
+  such a sound reaches its fastest pace at `PING_WITHIN` = 1.8 m -- before a chest you stand
+  1.6 from its middle -- a person's still at 1.2, and each slows from there on, 1.8 times
+  per doubling at first (it was 1.5 all the way), then less and less, to 1.5 s at the
+  radar's edge. Rendered (radar_render_test.cpp), seconds from ping to ping at 1.8 / 3 / 5 /
+  8 / 20 m: chest 0.78 1.10 1.33 1.45 1.50, building 0.64 0.92 1.18 1.36 1.50, passage 0.58
+  0.84 1.11 1.31 1.50, shop 0.48 0.71 0.96 1.20 1.49, person 0.34 0.51 0.72 0.96 1.44
+  (before: 0.31 0.42 0.57 0.76 1.31). The guide has a pace of its own (`shim.AudioSetPings`,
   `NV.GUIDE_PINGS`): never fewer than one ping in 0.87 s, as you steer by it.
   - To hear: whether "right beside it" is clear now; whether places 3-8 m away, up to 1.8
     times rarer than before, come often enough to walk toward. The numbers to turn:

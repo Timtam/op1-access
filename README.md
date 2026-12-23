@@ -240,7 +240,8 @@ game's.
   near changes it much, a step toward something far away little, and far things are quiet.
   Only right beside a thing, within 1.8 m (people 1.2 m), does its sound come at its
   fastest, one right after the other: a chest every 0.8 seconds there, every 1.1 from 3 m,
-  every 1.3 from 5 m and every 1.5 from far away.
+  every 1.3 from 5 m and every 1.5 from far away; a person four times a second there, twice
+  from 3 m.
   Chests, exits, buildings and shops are equally loud at the same distance; people are
   quieter, as a town has many of them. Something right beside you sounds right beside you: on your own floor a thing's height
   doesn't count (another floor still comes from above or below), the last metre makes it
