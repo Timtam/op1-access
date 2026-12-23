@@ -1023,11 +1023,11 @@ msgstr "反击"
 
 #: main.lua:5650
 msgid "critical up"
-msgstr "会心上升"
+msgstr "暴击上升"
 
 #: main.lua:5650
 msgid "criticals continue"
-msgstr "持续会心"
+msgstr "持续暴击"
 
 #: main.lua:5651
 msgid "dark enchant"
@@ -1083,7 +1083,7 @@ msgstr "法术集中"
 
 #: main.lua:5654
 msgid "spell criticals"
-msgstr "法术可触发会心"
+msgstr "法术可触发暴击"
 
 #: main.lua:5655
 msgid "elemental defense up"
@@ -1147,7 +1147,7 @@ msgstr "混乱"
 
 #: main.lua:5659
 msgid "critical down"
-msgstr "会心下降"
+msgstr "暴击下降"
 
 #: main.lua:5659
 msgid "blinded"

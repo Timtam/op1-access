@@ -247,15 +247,15 @@ msgstr "Hauptmenü"
 
 #: main.lua:733
 msgid "Items"
-msgstr "Gegenstände"
+msgstr "Objekte"
 
 #: main.lua:734
 msgid "Abilities"
-msgstr "Fähigkeiten"
+msgstr "Fertigkeiten"
 
 #: main.lua:735
 msgid "Jobs"
-msgstr "Berufe"
+msgstr "Laufbahnen"
 
 #: main.lua:736
 msgid "Tutorials"
@@ -267,7 +267,7 @@ msgstr "Aufzeichnungen"
 
 #: main.lua:738
 msgid "Other"
-msgstr "Sonstiges"
+msgstr "Verschiedenes"
 
 #: main.lua:739
 msgid "Equipment"
@@ -279,7 +279,7 @@ msgstr "Charakterstatus"
 
 #: main.lua:741
 msgid "Job status"
-msgstr "Berufsstatus"
+msgstr "Laufbahnstatus"
 
 #: main.lua:743
 msgid "Save and load"
@@ -463,7 +463,7 @@ msgstr "%s, ausgerüstet von %s"
 
 #: main.lua:2328
 msgid "Game over"
-msgstr "Game over"
+msgstr "Spiel vorbei"
 
 #: main.lua:2492
 msgid "Shop"
@@ -1001,7 +1001,7 @@ msgstr "Schild %s"
 
 #: main.lua:5649
 msgid "abilities hit all"
-msgstr "Fähigkeiten treffen alle"
+msgstr "Fertigkeiten wirken auf alle"
 
 #: main.lua:5649
 msgid "attacks hit all"
@@ -1013,7 +1013,7 @@ msgstr "Ausweichen erhöht"
 
 #: main.lua:5650
 msgid "BP boost"
-msgstr "BP-Bonus"
+msgstr "BP-Steigerung"
 
 #: main.lua:5650
 msgid "counter"
@@ -1037,7 +1037,7 @@ msgstr "Schadensschutz"
 
 #: main.lua:5651
 msgid "elemental evasion up"
-msgstr "Elementar-Ausweichen erhöht"
+msgstr "elementares Ausweichen erhöht"
 
 #: main.lua:5651
 msgid "fire enchant"
@@ -1049,7 +1049,7 @@ msgstr "Gesundheit erhöht"
 
 #: main.lua:5652
 msgid "accuracy up"
-msgstr "Treffsicherheit erhöht"
+msgstr "Genauigkeit erhöht"
 
 #: main.lua:5652
 msgid "ice enchant"
@@ -1061,7 +1061,7 @@ msgstr "unverwundbar"
 
 #: main.lua:5653
 msgid "items hit all"
-msgstr "Gegenstände treffen alle"
+msgstr "Objekte wirken auf alle"
 
 #: main.lua:5653
 msgid "light enchant"
@@ -1069,7 +1069,7 @@ msgstr "Licht-Verzauberung"
 
 #: main.lua:5653
 msgid "elemental attack up"
-msgstr "Elementarangriff erhöht"
+msgstr "elementarer Angriff erhöht"
 
 #: main.lua:5654
 msgid "spells continue"
@@ -1085,7 +1085,7 @@ msgstr "kritische Zauber"
 
 #: main.lua:5655
 msgid "elemental defense up"
-msgstr "Elementarabwehr erhöht"
+msgstr "elementare Verteidigung erhöht"
 
 #: main.lua:5655
 msgid "physical attack up"
@@ -1093,7 +1093,7 @@ msgstr "physischer Angriff erhöht"
 
 #: main.lua:5655
 msgid "physical defense up"
-msgstr "physische Abwehr erhöht"
+msgstr "physische Verteidigung erhöht"
 
 #: main.lua:5656
 msgid "provoke"
@@ -1161,19 +1161,19 @@ msgstr "verängstigt"
 
 #: main.lua:5660
 msgid "accuracy down"
-msgstr "Treffsicherheit gesenkt"
+msgstr "Genauigkeit gesenkt"
 
 #: main.lua:5660
 msgid "elemental attack down"
-msgstr "Elementarangriff gesenkt"
+msgstr "elementarer Angriff gesenkt"
 
 #: main.lua:5660
 msgid "elemental defense down"
-msgstr "Elementarabwehr gesenkt"
+msgstr "elementare Verteidigung gesenkt"
 
 #: main.lua:5661
 msgid "abilities sealed"
-msgstr "Fähigkeiten versiegelt"
+msgstr "Fertigkeiten versiegelt"
 
 #: main.lua:5661
 msgid "physical attack down"
@@ -1181,7 +1181,7 @@ msgstr "physischer Angriff gesenkt"
 
 #: main.lua:5661
 msgid "physical defense down"
-msgstr "physische Abwehr gesenkt"
+msgstr "physische Verteidigung gesenkt"
 
 #: main.lua:5662
 msgid "poisoned"
@@ -1348,7 +1348,7 @@ msgstr "Sieg. %s %s, %s ERF, %s LBP"
 #: main.lua:6350
 #, lua-format
 msgid "Items: %s"
-msgstr "Gegenstände: %s"
+msgstr "Objekte: %s"
 
 #: main.lua:6389
 msgid "weak"
@@ -2290,7 +2290,7 @@ msgstr "Hier ginge Eingabe an %s, nicht ans Objekt"
 
 #: main.lua:19209
 msgid "No prompt at this item"
-msgstr "Keine Aktionsanzeige an diesem Gegenstand"
+msgstr "Keine Aktionsanzeige an diesem Objekt"
 
 #: main.lua:19944
 msgid "Hold Backspace to skip"

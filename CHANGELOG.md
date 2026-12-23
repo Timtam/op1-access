@@ -213,6 +213,11 @@ turns that section into the next version and uses it as the release notes.
   party in battle and in the main menu, what someone gets back, what a skill costs and the
   result after a victory. In English and Chinese the skills screen called the job points by
   their German name, LBP; now it says JP.
+- More German words follow the game. Skills are “Fertigkeiten” and items “Objekte” (the
+  mod said “Fähigkeiten” and “Gegenstände”), jobs are “Laufbahnen”, and the effects in
+  battle are named after the stats of the status screen: “physische Verteidigung”,
+  “elementarer Angriff”, “elementare Verteidigung” and “Genauigkeit”. In Chinese the effects
+  on critical hits use the game's word as well.
 
 ## [0.3.0] - 2026-12-20
 

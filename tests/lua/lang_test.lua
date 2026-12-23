@@ -63,6 +63,18 @@ test("German: the values are called as the game calls them, GP, FP, BP, LBP and 
     assert(seen > 10, "only " .. seen .. " values found")
 end)
 
+test("German: skills, items, jobs and stats by the game's words", function()
+    -- the game has Fertigkeiten, Objekte, Laufbahnen, Genauigkeit, elementarer Angriff and
+    -- physische / elementare Verteidigung; it uses none of these for them
+    local bad = {}
+    each(cats.de, function(id, s)
+        for _, w in ipairs({ "Fähigkeit", "Gegenst", "Beruf", "[Aa]bwehr", "Treffsicher", "Elementarangriff" }) do
+            if s:find(w) then bad[#bad + 1] = id .. " -> " .. s end
+        end
+    end)
+    none(bad)
+end)
+
 test("Chinese: the same letters as in English", function()
     local bad = {}
     each(cats.zh_cn, function(id, s)
