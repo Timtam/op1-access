@@ -1053,6 +1053,25 @@ Open:
 
 ## Navigation
 
+- **The markers on the radar: by the tests, not heard yet (2026-12-23).** User, on the
+  `marker.flac` they had made for the guide: "you can use it for markers in general, on the
+  radar too." Everything in the navigator's marker list rings with that bell now (cue 13,
+  `M.beacon_marks`): save points, the story's spots, boss fights and objects to examine,
+  which were silent on the radar, and, on top of their own sound, marked people, hidden items
+  and the exit toward the objective. Two icons on one thing are one bell, a hidden item
+  already taken has none. The bell follows the radar's rules for places: 25 m, your floor,
+  walls muffle it (one takes 2 to 6 dB, more than from a chest's sound, less than from a
+  person's). With more than 28 things in range the markers go first. The number said on arrival
+  ("23 objects here") leaves them out. The list is made with every rescan, once more by the
+  watch (`M.marker_watch`, every 2 s) after it -- a new area's icons often come 1.3 to 2 s
+  late -- and whenever an icon or a story bubble comes or goes. In a log: `BEACON 3 markers:
+  save point (x,y) | ...`.
+  - To hear: whether a person and the bell at one place are clear, and whether a town with
+    many side stories gets too busy. If so, only the bell could sound there: leave out in
+    `beacon_step` what a marker is on.
+  - Found on the way: after a hitch of more than 0.2 s right before a rescan, a slot that
+    nothing took any more rang on where it had been. `beacon_rescan` quiets all of them first.
+
 - **Where an exit sounds from: by the level files, the logs and the tests, not heard yet
   (2026-12-23).** Found while putting the map markers on the radar. An exit sounded from its
   actor's root, which the walker gave up for the trigger box on 2026-11-18. Of the game's
@@ -1091,14 +1110,13 @@ Open:
   everything without a radar sound -- all map markers, a passage, a step through a doorway.
   The three guides in the logs of 2026-12-22 led to a building, a hidden item (a marker)
   and an inn in a house: door, exit, door. Now the target's own sound goes along with the
-  request (`NV.guide_req`, `NV.guide_cue`) through every leg, a passage plan's too. A
-  marker sounds like what its icon is pinned to (`cue` in `M.minimap_markers`): a hidden
-  item like a chest, a person like a person, an exit like an exit. A save point, a story
-  spot, a boss fight and an object to examine have no radar sound: `marker.flac` (cue 13), a
-  bell of the user's own since the same day (451, 1253 and 2342 Hz, ringing for 0.55 s; the
-  first was a struck bar at 880 Hz made of four sines and a click). People play at the places' level
-  (cue 14, `npc.flac` again): on the radar they are 8 dB under them at your ear. In a log:
-  `GUIDE start ... cat=door sound=shop`.
+  request (`NV.guide_req`, `NV.guide_cue`) through every leg, a passage plan's too. A map
+  marker has the markers' bell, `marker.flac` (cue 13), whatever it is on; for the first hours
+  only what is silent by itself had it, a hidden item sounded like a chest and a marked person
+  like a person. The bell is the user's own since the same day (451, 1253 and 2342 Hz, ringing
+  for 0.55 s; the first was a struck bar at 880 Hz made of four sines and a click). People play
+  at the places' level (cue 14, `npc.flac` again): on the radar they are 8 dB under them at
+  your ear. In a log: `GUIDE start ... cat=door sound=shop`.
   - Found on the way: a plan through passages, stopped and resumed, went on as it had
     begun (`V.guide`), so Shift + Backspace walked and Backspace guided. The key decides now
     (`NV.via_resume`).

@@ -8235,7 +8235,7 @@ local NAV_CLASSES = {
     { cls = "KSFieldNPCCharacter_C", name = "npc" },       -- townsfolk (moves -> read live)
     -- minimap markers (M.minimap_markers): the story NPCs the objective points at, other
     -- marked NPCs, and the exit glowing green toward the objective. No class to scan
-    -- (cls = nil): the beacon / probe loops skip it.
+    -- (cls = nil): the radar has them from M.beacon_marks, the probe loop skips them.
     { markers = true,                name = "marker" },
 }
 local function read_actor_pos(obj)
@@ -8594,12 +8594,10 @@ local beacon_slotof = {}   -- stable beacon_objs index -> shim slot (declick: on
 -- fastest from 8.4 m in, a building from 6, a passage from 5, a shop from 3.3.)
 local BEACON_RANGE   = 2500     -- fixed audible radius (world units, each direction)
 local BEACON_HARDCAP = 28       -- object beacons use slots 0..27; 28..31 reserved for wall radar
-local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- category -> shim cue/freq
+local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4, marker = 13 }  -- category -> shim cue/freq
 -- THE GUIDE's sound for each kind of target (NV.guide_cue, Shift+Backspace): the radar's own,
 -- but people as loud as the places (cue 14, npc.* once more: on the radar they are ~11 dB
--- under them, being many in a town; here only one sound plays), and "marker" (cue 13,
--- marker.*) for what a map marker stands for without a radar sound of its own: a save point,
--- the story's spots, boss fights, objects to examine.
+-- under them, being many in a town; here only one sound plays).
 M.GUIDE_CUE = { chest = 0, exit = 1, npc = 14, building = 3, shop = 4, marker = 13 }
 
 -- Custom cue assets: drop chest/exit/npc/building/shop/wall .flac|.mp3|.wav into the
@@ -8609,7 +8607,7 @@ M.GUIDE_CUE = { chest = 0, exit = 1, npc = 14, building = 3, shop = 4, marker = 
 local ASSET_DIR = M.mod_dir_abs() .. "Assets\\"   -- (Mods\OP1Access\ or ue4ss\Mods\OP1Access\)
 local CUE_FILE  = { [0] = "chest", [1] = "exit", [2] = "npc", [3] = "building", [4] = "shop", [5] = "wall", [6] = "bump", [7] = "door",
                     [8] = "pathaction", [9] = "talk", [10] = "wall", [11] = "wall", [12] = "wall",
-                    [13] = "marker", [14] = "npc" }   -- (the guide's: M.GUIDE_CUE)
+                    [13] = "marker", [14] = "npc" }   -- (14: the guide's people, M.GUIDE_CUE)
 local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep files small
 -- THE OBJECTS' LEVELS (2026-12-16, user: "can it be that the passages' sounds aren't heard
 -- as far as the chests'?"). They were: the shim scaled every cue to the same PEAK, and with
@@ -8621,7 +8619,7 @@ local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep 
 -- one-shots (bump, door, ...) keep a peak of 0.9. The shim also cuts the files' silence
 -- after the sound (up to a second): a cue never starts again before its end, so it held
 -- passages, buildings and shops at one ping in ~1.6 s whatever the distance.
--- (13, 14: the guide's marker and people, as loud as the places at your ear, rendered 1.5 m
+-- (13, 14: the markers' bell and the guide's people, as loud as the places at your ear, rendered 1.5 m
 -- off: chest -15.3 LUFS, exit -15.0, building -15.3, shop -18.2; the marker's bell -15.7 (the
 -- user's since 2026-12-23; the first one, of one tone in the ear's best range, needed 3 dB
 -- less), people -17.1, on the radar -23.6. npc.flac's short click gets no louder, its peak
@@ -8668,7 +8666,7 @@ local function load_cues()
                 if type(sec) == "number" and type(filesec) == "number" and type(lufs) == "number" and type(gdb) == "number" then
                     log(string.format("CUE %s <- %s: %.2f s of %.2f, %.1f LUFS %+.1f dB%s%s", CUE_FILE[ct], ext, sec, filesec,
                         lufs, gdb, CUE_LUFS[ct] and string.format(" (to %.1f)", CUE_LUFS[ct]) or " (peak)",
-                        w and string.format(", loop %s, pitch x%.2f", w.name, w.pitch) or (ct >= 13 and ", the guide's" or "")))
+                        w and string.format(", loop %s, pitch x%.2f", w.name, w.pitch) or (ct == 14 and ", the guide's" or "")))
                 else
                     log("CUE " .. CUE_FILE[ct] .. " <- " .. ext)
                 end
@@ -9004,9 +9002,53 @@ learn_talk_npc = function(ox, oy)
         end
     end
 end
+-- THE MARKERS ON THE RADAR (2026-12-23; the user on the marker.flac they made: "you can use it
+-- for markers in general, on the radar too"). Everything in the navigator's marker list
+-- (M.minimap_markers) rings with the markers' bell from where it is: a save point, the spot the
+-- story's goal lies at, a boss fight, an object to examine -- all silent here until then --, and
+-- what has a sound of its own: a person with the story's bubble, a hidden item's chest, the exit
+-- toward the objective. Those keep it, the bell comes on top: you hear a person and that the
+-- story marks them, as one sees the person and the bubble. A thing with two icons has one bell,
+-- a hidden item you have taken none (its icon stays on the map).
+-- In beacon_objs they follow the objects, of which there are beacon_objs.n (the number said on
+-- arrival). Made with every rescan, by M.marker_watch once more right after it (in the logs a
+-- new area's icons often came 1.3 to 2 s behind the rescan) and whenever the minimap's icons or
+-- the bubbles change; the ones still there keep their entry then, and with it their slot.
+M.beacon_marks = function()
+    if not beacon_objs.n then return end   -- (no rescan yet)
+    local ok, ms = pcall(M.minimap_markers)
+    if not ok then log("BEACON markers not read: " .. tostring(ms)); return end
+    local by, names = {}, {}
+    for idx = beacon_objs.n + 1, #beacon_objs do
+        local o = beacon_objs[idx]
+        o.gone, by[o.key] = true, o   -- (till it turns up again below)
+    end
+    for _, m in ipairs(ms) do
+        local a = 0
+        if m.actor then pcall(function() a = m.actor:GetAddress() end) end
+        local key = a ~= 0 and a or string.format("%.0f,%.0f", m.x, m.y)
+        local o = by[key]
+        if not o then
+            -- (on: what of its actor counts here -- a chest may be opened, an exit has a box)
+            o = { actor = m.actor, cat = "marker", key = key, x = m.x, y = m.y, on = m.on, gone = true,
+                  h = m.actor and M.handle(m.actor) or nil, addr = m.on == "chest" and a or nil }
+            by[key] = o
+            beacon_objs[#beacon_objs + 1] = o
+        end
+        if o.gone then
+            o.gone = nil
+            names[#names + 1] = string.format("%s (%.0f,%.0f)", tostring(m.label), m.x, m.y)
+        end
+    end
+    local s = string.format("BEACON %d markers%s", #names, #names > 0 and ": " .. table.concat(names, " | ") or "")
+    if s ~= M.marks_logged then M.marks_logged = s; log(s) end
+end
 local function beacon_rescan()
     beacon_objs = {}
     beacon_slotof = {}
+    -- (quiet first: what sounds is the old list's. The pumps while the rescan was pending did
+    -- it already, but after a hitch there may have been none, and a slot nobody takes rang on)
+    for i = 0, BEACON_HARDCAP - 1 do pcall(function() shim.AudioSetSource(i, false, 0, 0, 0, 0) end) end
     if M.occ_reset then M.occ_reset() end   -- (the walls were kept by beacon index)
     for _, c in ipairs(NAV_CLASSES) do
         -- (the kept lists: after a scene or transition they were dropped, so this scans
@@ -9041,7 +9083,10 @@ local function beacon_rescan()
             end
         end
     end
-    log(string.format("BEACON rescan: %d objects %.3f", #beacon_objs, os.clock()))
+    beacon_objs.n = #beacon_objs
+    M.beacon_marks()
+    if M.MW then M.MW.marks = nil end   -- (the watch looks again)
+    log(string.format("BEACON rescan: %d objects, %d markers %.3f", beacon_objs.n, #beacon_objs - beacon_objs.n, os.clock()))
 end
 local function beacon_step()   -- driven by radar_pump while beacon_on
     -- pending post-door rescan: silence everything, re-enumerate the NEW area's
@@ -9056,7 +9101,8 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
         end
         beacon_rescan_at = nil
         beacon_rescan()
-        if beacon_rescan_say and #beacon_objs > 0 then
+        local n = beacon_objs.n   -- (without the markers: most are on one of them)
+        if beacon_rescan_say and n > 0 then
             -- only when the AREA changed: an NPC dialogue is a "scene" too, and
             -- "23 objects here" after every conversation was noise. Changed = the
             -- player is far from where exploring stopped (M.idle_from, set by the
@@ -9067,11 +9113,10 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
             local o = M.idle_from
             local far = not (o and x) or math.sqrt((x - o.x) ^ 2 + (y - o.y) ^ 2) > 600
             -- (after a load always: M.load_resay, set when a confirmed load's fade came up)
-            if far or #beacon_objs ~= o.n or M.load_resay then
+            if far or n ~= o.n or M.load_resay then
                 -- (the player's radar off -- the game's O, M.radar_poll: said along, as
                 -- nothing pings)
-                speak(M.radar_off and trf("%d objects here, radar off", #beacon_objs)
-                    or trf("%d objects here", #beacon_objs))
+                speak(M.radar_off and trf("%d objects here, radar off", n) or trf("%d objects here", n))
             end
         end
         beacon_rescan_say = false
@@ -9116,7 +9161,10 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
             -- out (e.g. on focus-loss) that call faults at UObjectBase::IsA, which pcall
             -- CANNOT catch -> it crashes the game. read_actor_pos goes through the shim's
             -- SEH-guarded ActorLoc, so a dead actor just yields nil and we skip it.
-            local ox, oy, oz = read_actor_pos(o.actor)
+            local ox, oy, oz
+            if o.gone then ox = nil                        -- (a marker that went: M.beacon_marks)
+            elseif o.actor then ox, oy, oz = read_actor_pos(o.actor)
+            else ox, oy, oz = o.x, o.y, pz end             -- (one on nothing: its icon has no height)
             -- AN OPENED CHEST IS SILENT (player report 2026-11-24: its sound went on after
             -- it was opened, so walking past one didn't tell whether it was worth a detour).
             -- Its IsOpenFlag, read raw each round (it flips as you open it); after the
@@ -9139,7 +9187,7 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
             -- the box; fixed, so found once -- with a look first whether its memory still holds
             -- it, as this reads more than its place
             local b = nil
-            if ox and o.cat == "exit" then
+            if ox and (o.cat == "exit" or o.on == "exit") then
                 if o.box == nil then
                     local okb, eb = false, nil
                     if M.handle_ok(o.h) then okb, eb = pcall(M.exit_spot, o.actor) end
@@ -9154,12 +9202,16 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
                 local level
                 if b then level = pz >= b.from and pz <= b.to else level = math.abs((oz or pz) - pz) <= LEVEL_THRESH end
                 if d2 <= r2 and level then
-                    near[#near + 1] = { idx = idx, d2 = d2, x = ox, y = oy, z = oz, cat = o.cat }
+                    near[#near + 1] = { idx = idx, d2 = d2, x = ox, y = oy, z = oz, cat = o.cat, mark = o.cat == "marker" }
                 end
             end
         end
-        -- more in range than slots (the range grew to 1500): the nearest ones sound
-        table.sort(near, function(a, b) return a.d2 < b.d2 end)
+        -- more in range than slots (the range grew to 1500): the markers, few as they are, and
+        -- the nearest of the others sound
+        table.sort(near, function(a, b)
+            if a.mark ~= b.mark then return a.mark end
+            return a.d2 < b.d2
+        end)
         local inrange = {}
         for k = 1, math.min(#near, BEACON_HARDCAP) do inrange[near[k].idx] = near[k] end
         -- free slots whose object left range; remember which slots stay used
@@ -12488,7 +12540,7 @@ local function nav_build_list()
                     -- (h: the actor's handle -- gone, the list is stale: NV.list_stale)
                     NV.list[#NV.list + 1] = { actor = m.actor, h = m.actor and M.handle(m.actor) or nil,
                         pos = { x = m.x, y = m.y, z = m.z },
-                        cat = c.name, name = m.label, walkcat = m.walkcat, cue = m.cue, known = true,
+                        cat = c.name, name = m.label, walkcat = m.walkcat, known = true,
                         d = math.sqrt((m.x - px) ^ 2 + (m.y - py) ^ 2) }
                 end
             end
@@ -17742,10 +17794,11 @@ NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T, NV.GUIDE_FAR = 90, 350, 3.0, 1000
 -- radar's grew rarer a few metres off, 2026-12-23: a chest 5 m off pings every 1.3 s there).
 -- shim.AudioSetPings: from how far on, the seconds
 NV.GUIDE_PINGS = { NV.GUIDE_FAR, 0.87 }
--- the sound of a target (an entry of the navigator's list): its category's, a marker's by
--- what it stands for (M.minimap_markers' cue)
+-- the sound of a target (an entry of the navigator's list): its category's. So a marker's is
+-- the bell whatever it is on, as on the radar (for the first hours of 2026-12-23 a marked person
+-- sounded like a person here, a hidden item like a chest)
 NV.guide_cue = function(t)
-    return M.GUIDE_CUE[t and (t.cue or t.cat)] or M.GUIDE_CUE.marker
+    return M.GUIDE_CUE[t and t.cat] or M.GUIDE_CUE.marker
 end
 NV.guide_begin = function(pts, label, pre)
     local cue = NV.guide_req
@@ -20233,24 +20286,28 @@ M.marker_watch = function(px, py)
     W.t = now
     local rm = M.get_radarmap(30)
     if not rm then return end
-    local cur, list, sig = {}, {}, {}
+    local cur, list, sig, all = {}, {}, {}, {}
     pcall(function()
         rm.RadarIconList:ForEach(function(_, v)
             local w = v:get()
             if not (w and w:IsValid()) then return end
-            local t, vis, reg, x, y = 0, false, "", nil, nil
+            local t, vis, green, reg, x, y = 0, false, false, "", nil, nil
             pcall(function() t = w.IconParam.IconType end)
             pcall(function() vis = w.IconParam.IsVisibility end)
             if type(t) == "number" and t ~= 0 then
                 local sk = t .. (vis and "" or "h")   -- h = hidden on the map
                 sig[sk] = (sig[sk] or 0) + 1
             end
-            if not M.MW_KINDS[t] then return end
+            if type(t) ~= "number" or t == 0 or not vis or M.MARKER_SKIP[t] then return end
+            if t == 15 then pcall(function() green = w.IsGreen end) end
+            if t == 15 and not green then return end
             pcall(function() reg = w.IconParam.RegistObjectName:ToString() end)
             pcall(function() x = w.IconParam.Position.X; y = w.IconParam.Position.Y end)
-            if not vis or not x then return end
+            if not x then return end
             local key = t .. "|" .. ((reg ~= "" and reg ~= "None") and reg
                 or string.format("%d,%d", math.floor(x / 100), math.floor(y / 100)))
+            all[#all + 1] = key   -- (everything M.minimap_markers lists, also a save point's icon)
+            if not M.MW_KINDS[t] then return end
             local ic = { key = key, type = t, x = x, y = y }
             cur[key] = ic
             list[#list + 1] = ic
@@ -20288,7 +20345,19 @@ M.marker_watch = function(px, py)
         end
     end
     for _, ic in ipairs(list) do
-        if ic.emo then local sk = "e" .. ic.emo; sig[sk] = (sig[sk] or 0) + 1 end
+        if ic.emo then
+            local sk = "e" .. ic.emo
+            sig[sk] = (sig[sk] or 0) + 1
+            all[#all + 1] = ic.key
+        end
+    end
+    -- an icon or a bubble came or went, or the radar has just looked around anew: so do its
+    -- bells (a rescan on its way makes them by itself)
+    table.sort(all)
+    local marks = table.concat(all, " ")
+    if marks ~= W.marks then
+        W.marks = marks
+        if M.beacon_marks and not beacon_rescan_at then M.beacon_marks() end
     end
     -- one log line whenever the minimap's icons change (type x count, "h" = not shown;
     -- "e15" a story bubble): shows what the game changed live, e.g. a chest 2 -> 4 when opened
@@ -20473,7 +20542,7 @@ M.minimap_markers = function(pz)
     -- kept the player's height -- the exit is 1117 higher -- and the walker said "No route
     -- found", while the exit category reached it (user log 2026-11-28). An exit counts
     -- from its box or its actor, whichever is nearer (M.exit_box_dist).
-    local byname, npcs, events, chests, pool = {}, {}, {}, {}, { chest = {}, exit = {}, npc = {}, event = {} }
+    local byname, npcs, events, chests, exits, pool = {}, {}, {}, {}, {}, { chest = {}, exit = {}, npc = {}, event = {} }
     local specs = { { "KSFieldNPCCharacter_C", "npc" }, { "TreasureBoxBP_C", "chest" },
                     { "LevelTrigger_C", "exit" } }
     for _, ic in ipairs(icons) do   -- (each FindAllOf stalls the game 45-80 ms: only if needed)
@@ -20500,6 +20569,7 @@ M.minimap_markers = function(pz)
                     if spec[2] == "npc" then pcall(function() npcs[o:GetAddress()] = true end) end
                     if spec[2] == "chest" then pcall(function() chests[o:GetAddress()] = true end) end
                     if spec[2] == "event" then pcall(function() events[o:GetAddress()] = true end) end
+                    if spec[2] == "exit" then pcall(function() exits[o:GetAddress()] = true end) end
                 end
             end
         end)
@@ -20577,11 +20647,9 @@ M.minimap_markers = function(pz)
         -- a story event's spot: the walker walks INTO it (walkcat "event")
         local walkcat = (ic.type == 14 or ic.type == 15) and "exit" or nil
         if events[aaddr] then label, walkcat = trf("%s place", kind), "event" end
-        -- what it stands for, for the guide's sound (NV.guide_cue): a hidden item is a chest, a
-        -- marked person a person -- not a save point's book, which is one to the game (types 1, 16)
-        local cue = (ic.type == 5 and "chest") or (exitish and "exit")
-            or (npcs[aaddr] and ic.type ~= 1 and ic.type ~= 16 and "npc") or nil
-        out[#out + 1] = { actor = actor, x = x, y = y, z = z, label = label, walkcat = walkcat, cue = cue }
+        -- (on: for the radar, M.beacon_marks)
+        local on = (chests[aaddr] and "chest") or (exits[aaddr] and "exit") or nil
+        out[#out + 1] = { actor = actor, x = x, y = y, z = z, label = label, walkcat = walkcat, on = on }
     end
     return M.emotion_markers(M.event_markers(out))
 end
@@ -20903,7 +20971,7 @@ M.emotion_markers = function(out)
         if not have[b.addr] then
             have[b.addr] = true
             local label = M.bubble_label(b)
-            out[#out + 1] = { actor = b.o, x = b.x, y = b.y, z = b.z, label = label, cue = "npc" }
+            out[#out + 1] = { actor = b.o, x = b.x, y = b.y, z = b.z, label = label }
             said[#said + 1] = string.format("%s (%d at %.0f,%.0f,%.0f)", label, b.em, b.x, b.y, b.z)
         end
     end
@@ -21628,7 +21696,7 @@ radar_pump = function(src)
             WS.idle_reason = (menu_open or talk_open) and "menu" or "scene"
             -- where + with how many objects exploring stopped: the post-scene rescan
             -- only announces the count if the area changed in between
-            M.idle_from = WS.px and { x = WS.px, y = WS.py, n = #beacon_objs } or nil
+            M.idle_from = WS.px and { x = WS.px, y = WS.py, n = beacon_objs.n or 0 } or nil
             pcall(beacon_deactivate_all)
             wall_blocked, M.wall_seen = {}, {}
             for _, slot in ipairs(WALL_SLOT) do

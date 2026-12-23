@@ -3,10 +3,10 @@
 // scripts/build-shim.cmd). It checks the walls' sound (2026-12-22, user: "much quieter than
 // all the other sounds", "it is to run on in a loop, differ between the walls by the pitch
 // alone, and get louder and quieter by how far they are") with the levels and pitches
-// main.lua gives them and the sounds the mod ships -- and the guide's two sounds of its own
-// (2026-12-23, Shift+Backspace: a map marker's, people as loud as the places) and how fast
-// everything pings by its distance (2026-12-23, user: "the zone around objects in which they
-// ping fastest is quite large"):
+// main.lua gives them and the sounds the mod ships -- and how loud the map markers' bell is
+// (2026-12-23, on the radar and for the guide, Shift+Backspace) and the guide's people (as loud
+// as the places) and how fast everything pings by its distance (2026-12-23, user: "the zone
+// around objects in which they ping fastest is quite large"):
 //   radar_render_test.exe <main.lua> <Assets folder>
 #define MA_NO_WASAPI   // (miniaudio's silent device only)
 #define MA_NO_DSOUND
@@ -197,14 +197,15 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 5; ++c) quietest = std::min(quietest, object[c] = loudest(c));
         check(quietest - by[0][2] > 10.0, "1.5 m: under the quietest object's sound by (dB)", quietest - by[0][2], 10.0, 60.0);
 
-        // THE GUIDE (Shift+Backspace) plays the target's own sound: a marker's like the places',
-        // a person's louder than the radar's (there people are 11 dB under the places)
+        // A MARKER'S BELL is as loud as the places, on the radar and for the guide. THE GUIDE
+        // (Shift+Backspace) plays a person louder than the radar (there people are 11 dB under
+        // the places)
         if (!SA_LoadCue(13, (assets + "marker.flac").c_str(), markerLufs, 1.0f, 0, nullptr)) { std::printf("FAIL no marker.flac\n"); ++g_fail; }
         if (!SA_LoadCue(14, (assets + "npc.flac").c_str(), guideNpcLufs, 1.0f, 0, nullptr)) { std::printf("FAIL no npc.flac for the guide\n"); ++g_fail; }
         const double marker = loudest(13), person = loudest(14);
         std::printf("     1.5 m off: chest %.1f, exit %.1f, building %.1f, shop %.1f, marker %.1f, person %.1f, the radar's person %.1f LUFS\n",
                     object[0], object[1], object[3], object[4], marker, person, object[2]);
-        check(std::fabs(marker - object[0]) < 1.0, "the guide to a marker: as loud as to a chest (dB over it)", marker - object[0], -1.0, 1.0);
+        check(std::fabs(marker - object[0]) < 1.0, "a marker's bell: as loud as a chest (dB over it)", marker - object[0], -1.0, 1.0);
         check(person > object[2] + 5.0, "the guide to a person: louder than the radar's people by (dB)", person - object[2], 5.0, 11.0);
         check(std::fabs(person - object[0]) < 3.0, "  and not far from the places (dB over the chest)", person - object[0], -3.0, 3.0);
     }

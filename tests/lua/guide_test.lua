@@ -176,12 +176,15 @@ test("out of the house you are in: the target's sound to the door", function()
     assert(NV.goal.cat == "door" and said[1]:find("Leaving the building first", 1, true), said[1])
 end)
 
-test("a map marker: what it stands for, else the markers' own sound", function()
-    guided({ cat = "marker", cue = "chest", key = "m", x = 800, y = 0, z = 0 }, CH.chest, "a hidden item")
-    reset(); guided({ cat = "marker", cue = "npc", key = "m", x = 800, y = 0, z = 0 }, CH.npc, "a marked person")
-    reset(); guided({ cat = "marker", cue = "exit", walkcat = "exit", key = "m", x = 800, y = 0, z = 0 }, CH.exit)
-    reset(); guided({ cat = "marker", key = "m", x = 800, y = 0, z = 0 }, CH.marker, "a save point")
+-- (2026-12-23, the user on their marker.flac: "du kannst sie auch generell für markierungen
+-- benutzen" -- for some hours a marked person had sounded like a person, a hidden item like a chest)
+test("a map marker: the bell, whatever it is on", function()
+    guided({ cat = "marker", key = "m", x = 800, y = 0, z = 0 }, CH.marker, "a save point, a hidden item")
+    reset(); guided({ cat = "marker", walkcat = "exit", key = "m", x = 800, y = 0, z = 0 }, CH.marker, "an exit")
     reset(); guided({ cat = "marker", walkcat = "event", key = "m", x = 800, y = 0, z = 0 }, CH.marker, "a boss fight")
+    reset()
+    doors[900] = { door = door, how = "room" }
+    guided({ cat = "marker", key = "m", name = "Byron, side story", x = 900, y = -300, z = 0 }, CH.marker, "a person in a house")
 end)
 
 test("plain Backspace walks, without a sound", function()
@@ -286,7 +289,7 @@ test("the guide pings often however far, also after a pause; an older shim does 
 end)
 
 -- the minimap: one icon of each kind, on an actor
-test("the minimap's markers tell what they stand for", function()
+test("the minimap's markers tell the radar which are chests and exits", function()
     local function actor(name, a, x) return { name = name, a = a, x = x, y = 0, z = 0,
         IsValid = function() return true end, GetAddress = function(s) return s.a end,
         GetFName = function(s) return { ToString = function() return s.name end } end,
@@ -318,20 +321,14 @@ test("the minimap's markers tell what they stand for", function()
     M.passage_label = function() return nil end
     M.exit_box_dist = nil
     local out = M.minimap_markers(0)
-    local want = { "nil", "chest", "npc", "exit", "nil", "npc", "chest" }
+    local want = { "nil", "chest", "nil", "exit", "nil", "nil", "nil" }   -- (the last one lies on nothing)
     assert(#out == #want, #out .. " markers")
     for i, m in ipairs(out) do
-        assert(tostring(m.cue) == want[i], string.format("%s: stands for %s, expected %s", m.label, tostring(m.cue), want[i]))
+        assert(tostring(m.on) == want[i], string.format("%s: on %s, expected %s", m.label, tostring(m.on), want[i]))
     end
+    assert(out[2].actor == chest and out[4].actor == way and not out[7].actor and out[7].x == 9000)
     assert(out[3].label == "Byron, side story", out[3].label)
     assert(out[5].walkcat == "event" and out[4].walkcat == "exit", "walked into")
-end)
-
-test("the people with a story bubble stand for people", function()
-    local fn = assert(source:match("\n(M%.emotion_markers = function%(.-\nend)\n"))
-    assert(fn:find('label = label, cue = "npc"', 1, true), "no cue on the bubbles' markers")
-    -- (and the navigator's list takes a marker's along)
-    assert(source:find("walkcat = m.walkcat, cue = m.cue", 1, true), "the list drops the markers' cue")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

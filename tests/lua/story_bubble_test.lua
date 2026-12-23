@@ -45,6 +45,7 @@ local function grab(name)
 end
 assert(load(assert(source:match("(M%.EMOTION_OFF = 0x%x+)\n"), "no M.EMOTION_OFF"), "=off", "t", env))()
 assert(load(assert(source:match("(M%.EMOTION_KIND = %b{})"), "no M.EMOTION_KIND"), "=kind", "t", env))()
+assert(load(assert(source:match("\n(M%.MARKER_SKIP = %b{})"), "no M.MARKER_SKIP"), "=skip", "t", env))()
 for _, n in ipairs({ "M.npc_emotion", "M.bubble_people", "M.bubble_label", "M.emotion_markers",
                      "M.fa_kept", "M.marker_watch" }) do grab(n) end
 
@@ -138,11 +139,14 @@ test("M.fa_kept: only this level's list, only the objects still alive", function
 end)
 
 -- the minimap: Oren's objective icon
+local icons = { { type = 6, x = -1370, y = 1500, reg = "KSFieldNPCCharacter_C_33" } }
 local rm = { RadarIconList = { ForEach = function(self, fn)
-    local w = { IconParam = { IconType = 6, IsVisibility = true, Position = { X = -1370, Y = 1500 },
-        RegistObjectName = { ToString = function() return "KSFieldNPCCharacter_C_33" end } } }
-    function w:IsValid() return true end
-    fn(1, { get = function() return w end })
+    for i, ic in ipairs(icons) do
+        local w = { IsGreen = ic.green or false, IconParam = { IconType = ic.type, IsVisibility = not ic.hidden,
+            Position = { X = ic.x, Y = ic.y }, RegistObjectName = { ToString = function() return ic.reg or "None" end } } }
+        function w:IsValid() return true end
+        fn(i, { get = function() return w end })
+    end
 end } }
 M.get_radarmap = function() return rm end
 M.nav_dir = function() return "up left" end
@@ -225,6 +229,62 @@ test("another level: its bubbles there at the first list are no news", function(
     check()
     check()
     assert(#said == 0, "said: " .. table.concat(said, " / "))
+end)
+
+-- THE RADAR'S BELLS (M.beacon_marks, 2026-12-23: the markers ring on the radar) follow what the
+-- watch sees: made anew as soon as something the marker list takes comes or goes, and only then
+local made = 0
+M.beacon_marks = function() made = made + 1 end
+local function bells(what, want)
+    made = 0
+    check()
+    assert(made == want, string.format("%s: made %d times, expected %d", what, made, want))
+end
+
+test("the radar's bells follow the icons, also those the watch doesn't speak of", function()
+    keep(people)
+    check()
+    bells("nothing new", 0)
+    icons[2] = { type = 16, x = 10, y = 20 }
+    bells("a save point's icon", 1)
+    bells("still there", 0)
+    icons[2].hidden = true
+    bells("hidden on the map", 1)
+    icons[2] = { type = 15, x = 500, y = 600 }
+    bells("an exit that isn't green", 0)
+    icons[2].green = true
+    bells("green: the way to the objective", 1)
+    icons[2] = nil
+    bells("gone", 1)
+    for t in pairs(M.MARKER_SKIP) do
+        icons[2] = { type = t, x = 700, y = 800 }
+        bells("type " .. t .. ", which the marker list leaves out", 0)
+    end
+    icons[2] = nil
+end)
+
+test("the radar's bells follow the bubbles, and stay while the list of people is missing", function()
+    local em = mem[0x1000]
+    mem[0x1000] = 8
+    bells("the keeper's bubble gone", 1)
+    mem[0x1000] = 15
+    bells("back", 1)
+    M.fa_cache = {}
+    bells("no list of people", 0)
+    keep(people)
+    bells("the list again", 0)
+    mem[0x1000] = em
+end)
+
+test("a rescan on its way makes the bells itself; after it one more look", function()
+    env.beacon_rescan_at = clock + 5
+    icons[2] = { type = 16, x = 10, y = 20 }
+    bells("a new icon with a rescan pending", 0)
+    env.beacon_rescan_at, M.MW.marks = nil, nil      -- (beacon_rescan)
+    bells("the rescan done", 1)
+    bells("looked again", 0)
+    icons[2] = nil
+    bells("gone", 1)
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

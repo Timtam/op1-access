@@ -69,6 +69,12 @@ turns that section into the next version and uses it as the release notes.
   their fastest only within 1.2 m; their pauses now grow quicker from there on as well, so
   from 3 m they come half as often as beside you. The guide (Shift + Backspace) follows the
   same rule but never pauses that long, since you steer by it.
+- The markers of the map are on the radar, with a sound of their own: a bell. Save points,
+  the spots the story sends you to, boss fights and objects to examine were silent there, and
+  you only found them in the navigator's list. A person the story marks, a hidden item and
+  the exit toward the objective keep their own sound, and the bell on top tells you that they
+  are marked. A marker that comes up while you walk around rings within two seconds, and a
+  hidden item you have taken is silent. The sound is `marker.flac` in the `Assets` folder.
 - Exits sound from the place where you walk into them. The radar went by the game's exit
   object, which can stand elsewhere: the way from Steingrad up to the Steingrad-Höhen
   sounded 11 m off, and 35 of the game's 416 exits more than 1.5 m. Another 22 were silent
@@ -114,10 +120,9 @@ turns that section into the next version and uses it as the release notes.
 - The guide (Shift + Backspace) sounds like the target you chose. It took its sound from the
   next stop on the way: for everything inside a house that was the house's door, and every
   map marker sounded like an exit, so you heard a door wherever you went. Now a chest sounds
-  like a chest and an inn like a shop from the first step, through doors and passages too.
-  Hidden items sound like chests and marked people like people. Save points, story spots,
-  boss fights and objects to examine have a new sound, a bell (`marker.flac`). People
-  are louder than on the radar, where many of them sound at once.
+  like a chest and an inn like a shop from the first step, through doors and passages too,
+  and everything from the marker list like the markers' new bell. People are louder than on
+  the radar, where many of them sound at once.
 - The guide is heard on long straight ways as well. Its sound was at the next turn, and more
   than 19 m away every radar sound fades out, 25 m away it is gone. Now it comes from there,
   but never sounds farther off than 10 m.

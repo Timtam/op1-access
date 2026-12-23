@@ -235,18 +235,21 @@ game's.
 - **The radar** is on whenever you can walk around, and quiet in menus, scenes and
   battles; like the game, it also goes silent while another window is in front.
   Chests, exits, people, buildings and shops each have their own sound, which comes
-  from where the thing is (Steam Audio, 3D), within 25 m. Every time the distance halves,
-  a sound gets 9 dB louder, and it repeats faster the nearer it is. A step toward something
-  near changes it much, a step toward something far away little, and far things are quiet.
+  from where the thing is (Steam Audio, 3D), within 25 m. The markers (below) ring with a
+  bell: save points, story spots, boss fights. On a marked person, a hidden item or the exit
+  toward the objective you hear the bell on top of the thing's own sound. Every time the
+  distance halves, a sound gets 9 dB louder, and it repeats faster the nearer it is. A step
+  toward something near changes it much, a step toward something far away little, and far
+  things are quiet.
   Only right beside a thing, within 1.8 m (people 1.2 m), does its sound come at its
   fastest, one right after the other: a chest every 0.8 seconds there, every 1.1 from 3 m,
   every 1.3 from 5 m and every 1.5 from far away; a person four times a second there, twice
   from 3 m.
-  Chests, exits, buildings and shops are equally loud at the same distance; people are
-  quieter, as a town has many of them. Something right beside you sounds right beside you: on your own floor a thing's height
-  doesn't count (another floor still comes from above or below), the last metre makes it
-  louder still, and its echoes are weaker than a far thing's, as in a real room. An
-  opened chest is silent.
+  Chests, exits, buildings, shops and markers are equally loud at the same distance; people
+  are quieter, as a town has many of them. Something right beside you sounds right beside you:
+  on your own floor a thing's height doesn't count (another floor still comes from above or
+  below), the last metre makes it louder still, and its echoes are weaker than a far thing's,
+  as in a real room. An opened chest is silent.
 - **The walls** within 4.5 m ahead, behind and to both sides each have a steady, very quiet
   sound without a break. It is the same sound at four pitches: ahead the highest, then
   right, then left, behind the lowest. The nearer the wall, the louder it gets. A side
@@ -344,13 +347,11 @@ game's.
 - **The guide** (Shift + Backspace) plans the same route but lets you walk: one sound,
   the target's own, plays at the route's next point and moves on as you reach it, so you
   can walk straight at it; the other radar sounds pause meanwhile. A chest in a house
-  sounds like a chest all the way, also on the way to the house's door. A map marker
-  sounds like what it stands for, a hidden item like a chest, a marked person like a
-  person; save points, story spots and boss fights have a bell of their own. On a long
-  straight way the sound comes from the right direction, but never from farther than 10 m,
-  so it stays audible. Far off the route for a few seconds, it plans again from where you
-  are; at the end you hear “Arrived”. At a shut door it stops at the door: open it, then
-  press Shift + Backspace again.
+  sounds like a chest all the way, also on the way to the house's door, and a target from
+  the marker list like the markers' bell. On a long straight way the sound comes from the
+  right direction, but never from farther than 10 m, so it stays audible. Far off the route
+  for a few seconds, it plans again from where you are; at the end you hear “Arrived”. At a
+  shut door it stops at the door: open it, then press Shift + Backspace again.
 
 ### Path actions
 
