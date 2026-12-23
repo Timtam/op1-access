@@ -28,9 +28,6 @@ gets fixed, delete its entry (the commit message keeps the history).
   dialogue, the character select, one battle and the game over. Not heard in English:
   the tavern, path-action screens, event menus. Other languages say English until
   someone adds a .po.
-- **Some German words are guesses at the game's own terms**: "Speer" for the polearm
-  weakness (the user says "Lanze"), "EXP" and "JP" in the battle result, "HP", "SP" and
-  "BP" kept as they are, "Wege-Aktion" from the tutorials. Each is one line in de.po.
 - **The speech history keeps the dialogue lines from the pump's PollTalk**: two lines
   within one pump would keep only the last (the shim keeps one line; lines come a key
   press apart, so it wasn't seen). Navigator and menu lines were checked by ear (comma,

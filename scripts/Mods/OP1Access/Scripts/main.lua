@@ -4908,7 +4908,7 @@ M.poll_menu_list = function()
         sig = string.format("C%X:%s:%s", addr or 0, tostring(ccur), tostring(title))
         say = (title or trf("Tab %d", ccur + 1)) .. (ntab > 1 and trf(", tab %d of %d", ccur + 1, ntab) or "")
         if scr == "abilities" then
-            -- the traveler's job, LBP and the next skill's price (the list header)
+            -- the traveler's job, job points and the next skill's price (the list header)
             local hd
             pcall(function()
                 hd = (which == "sub") and owner.SubJobAbilityListHeaderWidget or owner.MainJobAbilityListHeaderWidget
@@ -4916,9 +4916,9 @@ M.poll_menu_list = function()
             if hd then
                 local job, jp, cost = M.wtext(hd.TextMainJobName), M.wtext(hd.JobPoint), M.wtext(hd.AcquisitionJP)
                 if job and not M.placeholder(job) then say = say .. ", " .. job end
-                if jp and not M.placeholder(jp) and not jp:match("^9999") then say = say .. ", " .. jp .. " LBP" end
+                if jp and not M.placeholder(jp) and not jp:match("^9999") then say = say .. ", " .. trf("%s JP", jp) end
                 if cost and not M.placeholder(cost) and not cost:match("^9999") then
-                    say = trf("%s, next skill %s LBP", say, cost)
+                    say = trf("%s, next skill %s JP", say, cost)
                 end
             end
             -- the support-skill rows, as the "help" line after the header

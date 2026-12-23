@@ -839,12 +839,12 @@ msgstr "%s, Stufe %s"
 #: main.lua:4801
 #, lua-format
 msgid "%s, HP %s of %s"
-msgstr "%s, HP %s von %s"
+msgstr "%s, GP %s von %s"
 
 #: main.lua:4802
 #, lua-format
 msgid "%s, SP %s of %s"
-msgstr "%s, SP %s von %s"
+msgstr "%s, FP %s von %s"
 
 #: main.lua:4870 main.lua:5011
 msgid "Locked skill"
@@ -855,9 +855,14 @@ msgstr "Gesperrte Fertigkeit"
 msgid "Tab %d"
 msgstr "Reiter %d"
 
+#: main.lua:4919
+#, lua-format
+msgid "%s JP"
+msgstr "%s LBP"
+
 #: main.lua:4921
 #, lua-format
-msgid "%s, next skill %s LBP"
+msgid "%s, next skill %s JP"
 msgstr "%s, nächste Fertigkeit %s LBP"
 
 #: main.lua:4994 main.lua:20628
@@ -940,7 +945,7 @@ msgstr "Dunkelheit"
 #: main.lua:5255
 #, lua-format
 msgid "%s SP"
-msgstr "%s SP"
+msgstr "%s FP"
 
 #: main.lua:5257
 #, lua-format
@@ -1100,7 +1105,7 @@ msgstr "Reflexion"
 
 #: main.lua:5656
 msgid "HP regeneration"
-msgstr "HP-Regeneration"
+msgstr "GP-Regeneration"
 
 #: main.lua:5656
 msgid "auto revive"
@@ -1112,7 +1117,7 @@ msgstr "Tempo erhöht"
 
 #: main.lua:5657
 msgid "SP regeneration"
-msgstr "SP-Regeneration"
+msgstr "FP-Regeneration"
 
 #: main.lua:5657
 msgid "lightning enchant"
@@ -1250,7 +1255,7 @@ msgstr "%s hat das Kampffeld verlassen"
 #: main.lua:5920
 #, lua-format
 msgid "%s, HP %s of %s, SP %s of %s, BP %d"
-msgstr "%s, HP %s von %s, SP %s von %s, BP %d"
+msgstr "%s, GP %s von %s, FP %s von %s, BP %d"
 
 #: main.lua:5923
 #, lua-format
@@ -1338,7 +1343,7 @@ msgstr "%s erreicht Stufe %s"
 #: main.lua:6342
 #, lua-format
 msgid "Victory. %s %s, %s EXP, %s JP"
-msgstr "Sieg. %s %s, %s EXP, %s JP"
+msgstr "Sieg. %s %s, %s ERF, %s LBP"
 
 #: main.lua:6350
 #, lua-format
@@ -1359,11 +1364,11 @@ msgstr "Bruch"
 
 #: main.lua:6398
 msgid "HP"
-msgstr "HP"
+msgstr "GP"
 
 #: main.lua:6398
 msgid "SP"
-msgstr "SP"
+msgstr "FP"
 
 #: main.lua:6398
 msgid "BP"
@@ -1397,7 +1402,7 @@ msgstr "Kein Gruppenmitglied %d"
 #: main.lua:6650
 #, lua-format
 msgid "HP %d of %d"
-msgstr "HP %d von %d"
+msgstr "GP %d von %d"
 
 #: main.lua:6650
 msgid "critical"
@@ -1406,7 +1411,7 @@ msgstr "kritisch"
 #: main.lua:6656
 #, lua-format
 msgid "SP %d of %d"
-msgstr "SP %d von %d"
+msgstr "FP %d von %d"
 
 #: main.lua:6675
 msgid "No problems in the party"

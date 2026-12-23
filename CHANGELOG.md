@@ -208,6 +208,11 @@ turns that section into the next version and uses it as the release notes.
   “swept away” right after the name, and Tab names them right after the fallen ones. The
   same goes for travelers dragged away (“Drag Below” and the like), who come back once
   the enemy that took them is broken or defeated.
+- In German the values have the names the game gives them: GP, FP, LBP and ERF. The mod
+  said HP, SP, JP and EXP, so a skill came out as “FP stehlen, 30 SP”. This concerns the
+  party in battle and in the main menu, what someone gets back, what a skill costs and the
+  result after a victory. In English and Chinese the skills screen called the job points by
+  their German name, LBP; now it says JP.
 
 ## [0.3.0] - 2026-12-20
 

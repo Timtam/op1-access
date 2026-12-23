@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OP1 Access\n"
-"POT-Creation-Date: 2026-12-23 21:09\n"
+"POT-Creation-Date: 2026-12-23 21:26\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -855,9 +855,14 @@ msgstr ""
 msgid "Tab %d"
 msgstr ""
 
+#: main.lua:4919
+#, lua-format
+msgid "%s JP"
+msgstr ""
+
 #: main.lua:4921
 #, lua-format
-msgid "%s, next skill %s LBP"
+msgid "%s, next skill %s JP"
 msgstr ""
 
 #: main.lua:4994 main.lua:20628

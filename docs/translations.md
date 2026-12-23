@@ -20,7 +20,10 @@ to German. English needs no file. The languages shipped are listed in the README
 2. Open `lang/fr.po` in [Poedit](https://poedit.net) (or any text editor that saves
    UTF-8) and translate. Keep the `%s` and `%d` codes: each one is a name or a number the
    mod fills in, in the same order. Entries marked as plural have two forms ("1 target",
-   "2 targets").
+   "2 targets"). Use the game's own words for its things, since the player hears both: the
+   German game says GP, FP, LBP and ERF for HP, SP, JP and EXP
+   (`tests/lua/lang_test.lua` checks these), and it has its own words for skills, items,
+   jobs and the characters' stats.
 3. Copy the `.po` file into the game's `Mods\OP1Access\Scripts\lang` folder and start the
    game. An entry left empty or marked fuzzy stays English. The log (`UE4SS.log`) lists
    every English text spoken without a translation as `I18N missing: ...`, once each.

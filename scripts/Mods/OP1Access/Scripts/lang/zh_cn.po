@@ -857,10 +857,15 @@ msgstr "技能未解锁"
 msgid "Tab %d"
 msgstr "标签页 %d"
 
+#: main.lua:4919
+#, lua-format
+msgid "%s JP"
+msgstr "%s JP"
+
 #: main.lua:4921
 #, lua-format
-msgid "%s, next skill %s LBP"
-msgstr "%s，习得下个技能需要 %s LBP"
+msgid "%s, next skill %s JP"
+msgstr "%s，习得下个技能需要 %s JP"
 
 #: main.lua:4994 main.lua:20628
 msgid "on hand"

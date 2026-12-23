@@ -367,7 +367,7 @@ out.
 - Title screen, character select, save and load (also at save points), the options and
   the game over screen.
 - The main menu: its categories (the ones you can't open yet say so), the inventory with
-  counts, descriptions and whom an item is for, the skills (learning them with their LBP
+  counts, descriptions and whom an item is for, the skills (learning them with their JP
   costs; equipping support skills: each traveler's four slots, the learned ones with
   their descriptions, and the key to take one off), the equipment with what a piece would
   change, the tutorials and
