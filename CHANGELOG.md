@@ -83,6 +83,21 @@ turns that section into the next version and uses it as the release notes.
   around it.
 - The walker finds the way where the only free lane between a table and a wall lies beside
   its grid, as in a house in Stillschnee.
+- The walker takes only ways your character really fits through. It planned with thin lines,
+  and those pass beside the posts of narrow stairs, through railings and under a cave's low
+  roof over a ramp. There it stood and pushed. Now it tries such steps with your character's
+  real size first, and goes through the middle of narrow gaps, open doorways and stairs. On
+  the ways to the game's chests and back it got stuck more than 50 times before, now three
+  times, and then it gets on after a moment.
+- When the walker gets stuck and can't tell on what, it no longer plans the same way again and
+  again. The second time at the same spot it remembers that there is no way on, and goes
+  around. The step aside it takes first goes to the side with more room.
+- In the game's 18 largest areas the search for a way no longer ends with “search limit
+  reached” before it has looked everywhere it can.
+- Every chest and every hidden item of the game has been checked: all 886 of them, outside
+  the game, on the shapes of its areas, from the nearest way in to the chest and back. All
+  but one can be reached and opened. That one lies in the pit in Yvon's birthplace, which only
+  the story gets you out of.
 - The walker gets you out of tight corners. In the Verlassene Kathedrale you could stand
   between an opened chest, a torch and the church's door, where the only gap is hardly
   wider than your character. The walker missed it, tried a narrower one behind the chest

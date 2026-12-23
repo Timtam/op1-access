@@ -33,21 +33,48 @@ test("a route across the doorway gets its middle line: 70 before, the centre, 70
     local raw = { { x = -2300, y = -1360 }, { x = -2170, y = -1360, z = -460 }, { x = -2040, y = -1350, z = -460 },
                   { x = -1910, y = -1340, z = -460 }, { x = -1700, y = -1300 } }
     local out = NV.through_open_doors(raw, { DOOR })
-    assert(#out == #raw + 3, "three points more: " .. #out)
-    at(out[3], -2040, -1350, "the cell before the doorway")
-    at(out[4], -2070, -1400, "70 before the plane")
-    at(out[5], -2000, -1400, "the doorway's centre")
-    at(out[6], -1930, -1400, "70 behind it")
-    at(out[7], -1910, -1340, "then on to the next cell")
+    assert(#out == #raw + 2, "its three for the cell in it: " .. #out)
+    at(out[2], -2170, -1360, "the cell before the doorway")
+    at(out[3], -2070, -1400, "70 before the plane")
+    at(out[4], -2000, -1400, "the doorway's centre")
+    at(out[5], -1930, -1400, "70 behind it")
+    at(out[6], -1910, -1340, "then on to the next cell")
+end)
+
+test("a cell just on the doorway's plane, in its frame: the middle line all the same", function()
+    -- (2026-12-23, the academy's study: neither the step to that cell nor the one from it counted
+    -- as going through, and the walk stood at the frame)
+    local raw = { { x = -2260, y = -1440 }, { x = -2130, y = -1440, z = -460 }, { x = -2000, y = -1440, z = -460 },
+                  { x = -1870, y = -1440, z = -460 }, { x = -1740, y = -1440 } }
+    for _, back in ipairs({ false, true }) do
+        local way = raw
+        if back then way = { raw[5], raw[4], raw[3], raw[2], raw[1] } end
+        local out = NV.through_open_doors(way, { DOOR })
+        local s = back and -1 or 1
+        assert(#out == 7, "the points: " .. #out)
+        at(out[2], -2000 - 130 * s, -1440, "the cell before")
+        at(out[3], -2000 - 70 * s, -1400, "70 before the plane")
+        at(out[4], -2000, -1400, "the centre")
+        at(out[5], -2000 + 70 * s, -1400, "70 behind")
+        at(out[6], -2000 + 130 * s, -1440, "the cell behind")
+    end
+end)
+
+test("the walk's own ends stay, however near to the doorway", function()
+    local raw = { { x = -2030, y = -1420 }, { x = -1960, y = -1420 } }
+    local out = NV.through_open_doors(raw, { DOOR })
+    assert(#out == 5, "the points: " .. #out)
+    at(out[1], -2030, -1420, "where you stand")
+    at(out[5], -1960, -1420, "the target")
 end)
 
 test("from the other side: the points in walking order", function()
     local raw = { { x = -1700, y = -1400 }, { x = -1940, y = -1420, z = -460 }, { x = -2070, y = -1420, z = -460 },
                   { x = -2300, y = -1450 } }
     local out = NV.through_open_doors(raw, { DOOR })
-    at(out[3], -1930, -1400, "70 before the plane, on the walk's side")
-    at(out[4], -2000, -1400, "the centre")
-    at(out[5], -2070, -1400, "70 behind")
+    at(out[2], -1930, -1400, "70 before the plane, on the walk's side")
+    at(out[3], -2000, -1400, "the centre")
+    at(out[4], -2070, -1400, "70 behind")
 end)
 
 test("a leg crossing the plane far beside the doorway, or a floor away, is left alone", function()

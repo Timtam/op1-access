@@ -75,20 +75,6 @@ test("from inside the pub: out through the doorway", function()
     assert(not bad, "through the wall " .. tostring(bad) .. ": " .. cells)
 end)
 
-test("a straight step through the wall stays a step (dear): the only way still found", function()
-    -- no doorway: the pub's wall closed, the target behind it -- "not reachable" would be
-    -- wrong where the profile's wall is something the character can pass after all
-    local W = World.load({
-        box(3, -1500, 1500, -1500, 1500, -100, 0),
-        box(2, 0, 40, -1500, 1500, 0, 400),
-    })
-    local NV = Router.new(source, W)
-    local res, node, R = Router.search(NV, -300, 0, 0, 400, 0, 0)
-    assert(res == "found", "no route: pops " .. tostring(R.pops))
-    local cells = Router.cells(NV, R, node)
-    assert(cells:find("S"), "the step through the wall is marked S: " .. cells)
-end)
-
 -- NV.wall_line: the learned wall's ends
 local fn = source:match("(NV%.wall_line = function%(.-\nend)\n")
 assert(fn, "no NV.wall_line in main.lua")
@@ -591,6 +577,136 @@ test("the way to a shifted grid's start: as wide as the body, and on your floor"
     end
 end)
 
+-- THE BODY DECIDES where the lines leave a doubt (2026-12-23; NV.route_slice). Until then a
+-- straight step through a wall only the character's own profile sees was a step, dear, and most
+-- of the walks to the game's chests that got stuck on their way did so at one.
+local function level(...)
+    return World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0), ... })
+end
+local function way(W, x, y, tx, ty, tf, opts)
+    local NV = Router.new(source, W, opts)
+    local res, node, R = Router.search(NV, x, y, 0, tx, ty, tf or 0)
+    local cells, pts
+    if res == "found" then cells, pts = Router.cells(NV, R, node) end
+    return cells, pts, R, NV, node
+end
+
+test("no straight step through a wall only the character's own profile sees", function()
+    -- (the pub's wall closed, no doorway, the target behind it)
+    local W = level(box(2, 0, 40, -1500, 1500, 0, 400))
+    local cells, _, R = way(W, -300, 0, 400, 0)
+    assert(not cells, "through the wall: " .. tostring(cells))
+    assert((R.nthru or 0) > 0, "the body not asked")
+    -- (a shim that can't push the body: a dear step, as before)
+    cells = way(W, -300, 0, 400, 0, 0, { nobody = true })
+    assert(cells and cells:find("S"), "without pushes: " .. tostring(cells))
+end)
+
+test("the profile's line blocked, but the body gets over: a step, a dear one", function()
+    -- a stile right across: two steps of 40 up and two down; the line at the knee meets its top
+    local cells = way(level(box(2, -40, 80, -1500, 1500, 0, 40), box(2, 0, 40, -1500, 1500, 0, 80)), -300, 0, 400, 0)
+    assert(cells and cells:find("S"), "no way over the stile, or not marked S: " .. tostring(cells))
+end)
+
+test("a step grazing a post: beside the grid's line, where the body goes straight through", function()
+    -- two walls only the profile sees, 86 apart, their middle 28 off the grid's line: along
+    -- that the body, 80 wide, runs into the first one's corner
+    local W = level(box(2, 0, 40, -1500, -15, 0, 400), box(2, 0, 40, 71, 1500, 0, 400))
+    local cells, _, R, NV, node = way(W, -300, 0, 400, 0)
+    assert(cells, "no way through the gap")
+    local pts = Follow.points(NV, R, node)
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        if (a.x - 20) * (b.x - 20) < 0 then
+            local y = a.y + (b.y - a.y) * (20 - a.x) / (b.x - a.x)
+            assert(math.abs(y - 28) <= 4, string.format("through the gap at y %.0f: %s", y, cells))
+        end
+    end
+    local ok, how = walked(W, NV, node, R)
+    assert(ok, how .. ": " .. cells)
+end)
+
+test("past a post it would slide round: a line it goes straight along first", function()
+    -- a post on its edge, up to 2 beside the grid's line, between two walls: pushed along that
+    -- line the body slides 42 aside round it, and so through
+    local post = { 2, -20, 60, -78, 2, 0, 400, { 0.70711, 0.70711, 0, 15.556, -0.70711, 0.70711, 0, -12.728,
+        0.70711, -0.70711, 0, 69.296, -0.70711, -0.70711, 0, 41.012, 0, 0, -1, 0, 0, 0, 1, 400 } }
+    local W = level(post, box(3, 0, 40, -1500, -60, 0, 400), box(3, 0, 40, 100, 1500, 0, 400))
+    local cells, pts, R, NV, node = way(W, -300, 0, 400, 0)
+    assert(cells, "no way past the post")
+    local aside
+    local n = node
+    while n and n.k ~= R.startk do
+        if n.body then aside = n end
+        n = R.came[n.k]
+    end
+    assert(aside and aside.pre and math.abs(aside.oy - 44) < 8, "not straight past it, after a step aside: " .. cells)
+end)
+
+test("a step aside goes through the middle of a gap, as far as 20 to each side show it", function()
+    -- a gap 134 wide between two walls only the profile sees: 44 aside the body fits, 8 beside
+    -- the first one's end
+    local W = level(box(2, 0, 40, -1500, -4, 0, 400), box(2, 0, 40, 130, 1500, 0, 400))
+    local cells, _, R, NV, node = way(W, -300, 0, 400, 0)
+    assert(cells, "no way through the gap")
+    local pts = Follow.points(NV, R, node)
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        if (a.x - 20) * (b.x - 20) < 0 then
+            local y = a.y + (b.y - a.y) * (20 - a.x) / (b.x - a.x)
+            assert(y > 48 and y < 78, string.format("through the gap at y %.0f: %s", y, cells))
+        end
+    end
+    assert(walked(W, NV, node, R), "stuck: " .. cells)
+end)
+
+-- D_Sea_2_1's low passage (2026-12-23): up a ramp under a slanted rock. At the ramp's top 162
+-- are left over the grid's line, for a body 160 high that rests on the ramp by its round foot's
+-- side; 44 beside it, 14 more
+local function passage(more)
+    local a, b, c = 0.226, 0.32, 217 + (more or 0)
+    local l = math.sqrt(a * a + b * b + 1)
+    return level({ 3, 0, 200, -110, 110, -100, 100, { -0.44721, 0, 0.89443, 0, 1, 0, 0, 200, 0, 1, 0, 110, 0, -1, 0, 110, 0, 0, -1, 100 } },
+        box(3, 200, 1500, -1500, 1500, -100, 100),
+        box(3, 0, 200, -1500, -110, 0, 500), box(3, 0, 200, 110, 1500, 0, 500),
+        { 3, 0, 200, -110, 110, 0, 500, { a / l, b / l, -1 / l, -c / l, 0, 0, 1, 500, -1, 0, 0, 0, 1, 0, 0, 200, 0, 1, 0, 110, 0, -1, 0, 110 } })
+end
+test("up a slope under a low rock: where there is room for the head", function()
+    local W = passage()
+    local cells, pts, R, NV, node = way(W, -190, 0, 700, 0, 100)
+    assert(cells, "no way through")
+    local ok, how = walked(W, NV, node, R)
+    assert(ok, how .. ": " .. cells)
+    -- (the body by itself: stopped on the line, free beside it and under a higher rock; down
+    -- again it is free too)
+    assert(not NV.body_way(nil, {}, 70, 0, 35, 1, 0, 130), "under the rock")
+    assert(NV.body_way(nil, {}, 70, 50, 35, 1, 0, 130), "beside it")
+    NV = Router.new(source, passage(20))
+    assert(NV.body_way(nil, {}, 70, 0, 35, 1, 0, 130), "under a higher one")
+end)
+
+-- a terrace 99 up behind a railing 74 high (Goldstade's: T_Sea_M_B): the floor over the
+-- railing lies between the two, as a stair's does
+local function terrace(...)
+    return level(box(3, 0, 40, -1500, 1500, 0, 74), box(3, 40, 1500, -1500, 1500, 0, 99), ...)
+end
+test("a railing before a terrace is no stair: up the stairs beside it", function()
+    local cells, pts = way(terrace(box(3, -80, 40, 500, 800, 0, 33), box(3, -40, 40, 500, 800, 0, 66)), -300, 0, 400, 0, 99)
+    assert(cells, "no way up")
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        assert((a.x - 20) * (b.x - 20) >= 0 or (a.y > 460 and b.y > 460), "over the railing: " .. cells)
+    end
+end)
+test("...but where there is no other way, a dear step after all: better stuck once than none", function()
+    local cells, _, R = way(terrace(), -300, 0, 400, 0, 99)
+    assert(cells and cells:find("S"), "no way, or not marked S: " .. tostring(cells))
+    assert((R.nthru or 0) > 0, "the body not asked")
+    -- (the same at a step slid aside: the railing in a gap 86 wide, 22 off the grid's line)
+    cells = way(terrace(box(3, -20, 60, -1500, -21, 0, 400), box(3, -20, 60, 65, 1500, 0, 400)), -300, 0, 400, 0, 99)
+    assert(cells and cells:find("S~22"), "slid: " .. tostring(cells))
+end)
+
 -- ALL FOUR GRIDS AT ONCE (2026-12-23, Flammhuld: from in front of a house's door to the
 -- tavern's no way, though the way back was found). A grid's columns lie 130 apart, shifted
 -- ones 65 beside them; a passage 100 wide lets the body (80) through on one of the four only.
@@ -966,6 +1082,26 @@ test("a chest 200 under a terrace: its own floor is the goal, not the terrace ov
     assert(NV.target_floor(nil, {}, 0, 0, 0, true) == 0 and not NV.floor_at(nil, {}, 0, 0, 0), "the chest's floor")
     local res, node, R = Router.search(NV, -600, 0, 200, 0, 0, 0, nil, true)
     assert(res == "found" and node.z < 100, "it ends on the terrace: " .. tostring(node and node.z))
+end)
+
+test("a chest behind a wall: a cell where the body has no room is none it opens from", function()
+    -- (D_Cliff_3_2: a cell 5 from the wall on a ledge over the chest; the body stops 40 from the
+    -- wall, and from there nothing opens. The walk stood there, against it)
+    local t = { box(3, 0, 1500, -1500, 1500, -300, 0), box(3, -1500, 0, -1500, 1500, -300, -200),
+        box(3, -40, -5, -1500, 1500, -200, 200), Router.chest(-140, -80, -200) }
+    local NV = Router.new(source, World.load(t))
+    local R = NV.route_job("walk", -140, -80, -200, 520, 0, 82)
+    R.legchk = true
+    local function cell(x) return NV.chest_cell(R, nil, nil, { x = (x - 520) / 130, y = 0, z = 0, k = "c" }) end
+    assert(select(1, NV.opens_from(nil, nil, NV.CHEST_BOXES, 0, 0, 0, -140, -80, -200, 60)), "it doesn't reach over the wall")
+    assert(not cell(0), "5 from the wall")
+    -- (25 from a table that is in the way of nothing: there, only a little aside)
+    t = { box(3, -1500, 1500, -1500, 1500, -300, 0), box(3, 225, 300, -1500, 1500, 0, 100), Router.chest(0, 0, 0) }
+    NV = Router.new(source, World.load(t))
+    R = NV.route_job("walk", 0, 0, 0, 1000, 0, 82)
+    R.legchk = true
+    assert(NV.chest_cell(R, nil, nil, { x = -800 / 130, y = 0, z = 0, k = "c" }) and math.abs(R.opens.x - 185) < 4,
+        "beside the table: " .. tostring(R.opens and R.opens.x))
 end)
 
 -- (the offline world: D_Plain_3_Job lies on a volume two million wide, a minute to load)

@@ -9530,19 +9530,39 @@ M.wall_push = function(ksl, p, d, px, py, pz, len, out)
     local x, y, z = px, py, pz
     local felt, reach = 0, 225              -- how far since the ground was felt; how far to push at once
     local fall = 0                          -- how steeply the way on goes down (height a unit)
+    -- FOR THE ROUTER the pushes follow a slope, up as well, in short steps, and with your head
+    -- as high as it is there (you rest on your round foot's side). A level push up a ramp
+    -- leads under a low roof your body, which rises with the ground, sticks at: in D_Sea_2_1
+    -- a passage where 162 are left over the ramp, in D_Plain_3_Job a beam
+    local over, gz = 0, z
+    local function along(g)
+        g = math.max(-1.2, math.min(1.2, g))
+        if math.abs(g) < 0.05 then g = 0 end
+        fall, reach, over = g, g ~= 0 and 30 or 225, g ~= 0 and B.r * (math.sqrt(1 + g * g) - 1) + 2 or 0
+    end
+    if out then
+        local hit, _, nx, ny, nz, up, deep = M.body_sweep(x, y, z + lift, x, y, z + lift - B.step - 25, r, hh)
+        if hit and not deep and up >= B.walk and math.abs(nz - up) < 0.05 then along(-(nx * d.dx + ny * d.dy) / nz) end
+    end
     local function ground()
+        local s = felt
         felt = 0
         local _, hit, oh = line_blocked(ksl, p, x, y, z + 20, x, y, z - 400, "pawn")
         if hit and oh.Distance > 1 then z = z + 20 - oh.Distance + B.hh + 2 end
+        if out then
+            if s >= 15 then along((z - gz) / s) end
+            gz = z
+        end
     end
     -- The body s on along (ux, uy), down by dz a unit -> how far it got, and what stopped it
     -- (nx, ny: the level way out of it) if that wasn't ground it walks up; or nil: it is in
     -- something.
     local function push(ux, uy, s, dz)
-        if felt > 30 then ground() end
+        if felt > (fall ~= 0 and 10 or 30) then ground() end
         local hit, dist, nx, ny, nz, up, deep
         for try = 1, 3 do
-            hit, dist, nx, ny, nz, up, deep = M.body_sweep(x, y, z + lift, x + ux * s, y + uy * s, z + lift + dz * s, r, hh)
+            local c = z + lift + over / 2
+            hit, dist, nx, ny, nz, up, deep = M.body_sweep(x, y, c, x + ux * s, y + uy * s, c + dz * s, r, hh + over / 2)
             if not (hit and deep) then break end
             -- (by a hair, or in the edge it has just walked off: out of it, then on)
             if try == 3 or (deep > 12 and nx * ux + ny * uy < 0.1) then return nil end
@@ -9561,6 +9581,7 @@ M.wall_push = function(ksl, p, d, px, py, pz, len, out)
             return push(ux, uy, 60, fall)
         end
         if not hit then return a end
+        if out and nz < -0.7 then return a, -ux, -uy end        -- (a roof: no way on under it)
         local l = math.max(math.sqrt(nx * nx + ny * ny), 0.001)
         nx, ny = nx / l, ny / l
         local face = up < B.walk and math.abs(nz - up) < 0.05   -- (a wall's, a too steep slope's; else an edge)
@@ -13455,13 +13476,14 @@ local function nav_walk_begin_path(pts, label)
     -- Shift+Backspace: the route goes to THE GUIDE instead (NV.guide_begin), no walking
     if NV.guide_req then NV.guide_begin(pts, label, pre); return end
     -- how close to come to each waypoint before turning to the next: 40 on a straight
-    -- run, 22 at a real turn -- turning 40 early cut the inside corner into the wall
+    -- run, 22 at a real turn -- turning 40 early cut the inside corner into the wall --, 12 at
+    -- the side step before a narrow place (22 beside its line your body stands at a post)
     for i = 2, #pts - 1 do
         local ax, ay = pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y
         local bx, by = pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y
         local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
         local turn = (la > 1 and lb > 1) and ((ax * bx + ay * by) / (la * lb) < 0.85)
-        pts[i].reach = turn and 22 or 40
+        pts[i].reach = turn and (pts[i].close and 12 or 22) or 40
     end
     NV.path = pts
     NV.wp = 2
@@ -14203,7 +14225,7 @@ local function nav_route_finish(goalnode)
         for i = #chain, 1, -1 do
             local nd = chain[i]
             local par = R.came[nd.k]
-            local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
+            local w = nd.w
             local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
             if par and par.x ~= nd.x and par.y ~= nd.y then
                 t = t .. "x"
@@ -14237,7 +14259,7 @@ local function nav_route_finish(goalnode)
     end
     for i = #chain, 1, -1 do   -- (z = the cell's floor, for NV.nudge_wp; ox/oy: a slid step)
         local pre = chain[i].pre   -- the side step before entering a narrow passage
-        if pre then raw[#raw + 1] = { x = pre.x, y = pre.y, z = pre.z } end
+        if pre then raw[#raw + 1] = { x = pre.x, y = pre.y, z = pre.z, close = true } end
         raw[#raw + 1] = { x = R.px + chain[i].x * NV.STEP + (chain[i].ox or 0),
                           y = R.py + chain[i].y * NV.STEP + (chain[i].oy or 0), z = chain[i].z }
     end
@@ -14453,7 +14475,11 @@ NV.DIRS8 = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1
 -- until the stuck check re-routed. 8 short knee-high pawn-profile rays; each hit
 -- closer than 50 pushes the point away by the difference (at most 60 in all), and
 -- only if the way from the old spot to the new one is clear.
-NV.nudge_wp = function(wp)
+-- (2026-12-23: and only where your body gets as near to the new spot as to the old one, and
+-- from there to the next point nxt: in Stillschnee the point on the landing before the pub's
+-- door was pushed 60 on toward the door, and the way there, slanted now, ran into the post of
+-- the stairs. Else half as far, or not at all.)
+NV.nudge_wp = function(wp, px, py, pz, nxt)
     wp.nudged = true
     if not wp.z then return end
     local p = get_player_obj(); if not p then return end
@@ -14476,9 +14502,24 @@ NV.nudge_wp = function(wp)
     if m < 4 then return end
     if m > 60 then sx, sy = sx * 60 / m, sy * 60 / m end
     local ok, hit = line_blocked(ksl, p, wp.x, wp.y, z, wp.x + sx, wp.y + sy, z, NV_TRACE)
-    if ok and not hit then
-        log(string.format("NAVWALK wp nudged (%.0f,%.0f) by (%.0f,%.0f)", wp.x, wp.y, sx, sy))
-        wp.x, wp.y = wp.x + sx, wp.y + sy
+    if not ok or hit then return end
+    -- (how far off the body ends, there and on to the next point; 0 without the shim's pushes)
+    local function off(x, y)
+        if not M.body_native then return 0, 0 end
+        local a, b = 0, 0
+        if px then a = select(2, NV.body_to(p, px, py, pz - (M.pfoot or 82), x, y)) end
+        if nxt then b = select(2, NV.body_to(p, x, y, wp.z, nxt.x, nxt.y)) end
+        return a, b
+    end
+    local a0, b0 = off(wp.x, wp.y)
+    for k = 1, 2 do
+        local x, y = wp.x + sx / k, wp.y + sy / k
+        local a, b = off(x, y)
+        if a <= a0 + 5 and b <= b0 + 5 then
+            log(string.format("NAVWALK wp nudged (%.0f,%.0f) by (%.0f,%.0f)", wp.x, wp.y, sx / k, sy / k))
+            wp.x, wp.y = x, y
+            return
+        end
     end
 end
 
@@ -14604,8 +14645,11 @@ NV.area_bounds = function()
         NV.abox.x1, NV.abox.y1))
     return NV.abox
 end
--- traces for a whole-area search: ~24 a cell of its box (a cell costs 10-20 to explore),
--- 40000 at least, 300000 at most (the walk does ~50000 a second, nav_route_step)
+-- traces for a whole-area search: 24 a cell of its box (a cell you can stand on takes about
+-- 32, measured 2026-12-23 from 353 ways into the game's levels; most of a box is none), 40000
+-- at least, 300000 at most: the walk does about 19000 a second (nav_route_step). In 18 levels,
+-- all of them large fields, that isn't enough to be through; there the search goes on over
+-- all four grids, with three times as many (NV.route_shift)
 NV.whole_traces = function(R)
     local cells = (R.maxx - R.minx + 1) * (R.maxy - R.miny + 1)
     return math.max(40000, math.min(300000, cells * 24))
@@ -14720,32 +14764,44 @@ end
 -- came, walked on -- and the next search from inside the doorway found no way and sent it
 -- back to the same door: "An der Tür. Öffnen, dann wieder Rücktaste" at a door with
 -- nothing to open. Now the walk goes on through: its waypoints get the doorway's middle
--- line, 70 before the doorway plane, its centre, 70 behind it (no floor: not nudged).
+-- line, 70 before the doorway plane, its centre, 70 behind it (no floor: not nudged) --
+-- instead of the search's own points that near to it, beside its middle by up to half a cell
+-- (2026-12-23: they came first, and in the frame; and with one just on the plane the middle
+-- line was left out: in the academy's study the walk stood at the frame).
 -- raw: the waypoints { x, y [, z] }; doors: the open doors the route crossed
 -- ({ cx, cy, cz, nx, ny }) -> the waypoints with those points in
 NV.through_open_doors = function(raw, doors)
     if not doors or #doors == 0 or #raw < 2 then return raw end
     local out, done = { raw[1] }, {}
+    local function at(dd, x, y)   -- before (-) or behind its plane, how far beside its middle
+        return (x - dd.cx) * dd.nx + (y - dd.cy) * dd.ny, math.abs((x - dd.cx) * dd.ny - (y - dd.cy) * dd.nx)
+    end
+    local function near(dd, q)
+        local s, off = at(dd, q.x, q.y)
+        return math.abs(s) < 70 and off < 160
+    end
+    local thru = nil   -- the doorway gone through last
     for j = 2, #raw do
         local a, b = raw[j - 1], raw[j]
         for di, dd in ipairs(doors) do
             if not done[di] then
-                local sa = (a.x - dd.cx) * dd.nx + (a.y - dd.cy) * dd.ny
-                local sb = (b.x - dd.cx) * dd.nx + (b.y - dd.cy) * dd.ny
-                local mx, my = (a.x + b.x) / 2, (a.y + b.y) / 2
-                local off = math.abs((mx - dd.cx) * dd.ny - (my - dd.cy) * dd.nx)
+                local sa, sb = at(dd, a.x, a.y), at(dd, b.x, b.y)
+                local _, off = at(dd, (a.x + b.x) / 2, (a.y + b.y) / 2)
                 local z = a.z or b.z
-                if sa * sb < 0 and off < 160 and not (z and dd.cz and math.abs(z - dd.cz) > 300) then
+                if (sa < 0) ~= (sb < 0) and off < 160 and not (z and dd.cz and math.abs(z - dd.cz) > 300) then
                     done[di] = true
+                    while #out > 1 and near(dd, out[#out]) do out[#out] = nil end
                     local s = (sa < 0) and -1 or 1   -- (the side the walk comes from)
                     out[#out + 1] = { x = dd.cx + dd.nx * 70 * s, y = dd.cy + dd.ny * 70 * s }
                     out[#out + 1] = { x = dd.cx, y = dd.cy }
                     out[#out + 1] = { x = dd.cx - dd.nx * 70 * s, y = dd.cy - dd.ny * 70 * s }
+                    thru = dd
                     break
                 end
             end
         end
-        out[#out + 1] = b
+        if thru and not (j < #raw and near(thru, b)) then thru = nil end
+        if not thru then out[#out + 1] = b end
     end
     return out
 end
@@ -14819,8 +14875,10 @@ end
 -- start (<= 3 cells; at the study's chest 3 the first one had no open step) tries the
 -- next shift -- cheap; one that explored an area goes on over all four grids (NV.route_halves).
 NV.SHIFTS = { { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
--- (why: "box" = out of cells, "cap" = out of traces / time. The whole area out of traces:
--- a shifted grid starts without the traces done so far and can't get further.)
+-- (why: "box" = out of cells, "cap" = out of traces / time. The whole area out of traces, as
+-- in the 18 largest fields: all four grids go on from there, their own one's traces hold, and
+-- the new ones go toward the target first; R.part: its own grid wasn't through. A shifted one
+-- would start without the traces done so far and get no further.)
 -- From you to a shifted start: does the body get there? (2026-12-23, the Verlassene
 -- Kathedrale: until then one line, from 137 over the floor, had to be clear, and the new
 -- floor was held against the height of your middle, 82 over yours. It passed 29 beside a
@@ -14849,9 +14907,13 @@ NV.shift_leg_ok = function(R, ksl, p, base, bf, ax, ay, az)
 end
 NV.route_shift = function(R, why)
     R.near = NV.near_leg(R)
-    if R.whole and why == "cap" then return nil end
     -- a grid that got anywhere: from the same start over all four
-    if not R.halves and (R.pops or 0) > 3 then return NV.route_halves(R) end
+    if not R.halves and (R.pops or 0) > 3 then
+        local W = NV.route_halves(R)
+        W.part = why == "cap" or nil
+        return W
+    end
+    if R.whole and why == "cap" then return nil end
     if R.halves then
         -- ...and that found nothing: a start it didn't come by is left (NV.covered), if any.
         -- Not for the search without people or from your trail: one start each.
@@ -15280,7 +15342,9 @@ end
 -- it, its back 120 deep: no cell within one of its middle was free but one outside the house.
 -- One in Stromfurt between a bed and a table opens only across the bed's corner. A hidden item
 -- in Klarach lies behind a hedge: "Arrived" 168 from it, on the wrong side.) The walk ends
--- there (R.opens, nav_route_finish), not on the straight line to its middle.
+-- there (R.opens, nav_route_finish), not on the straight line to its middle. From where your
+-- body stands at that cell, that is (NV.body_at): in D_Cliff_3_2 a cell lay 5 from a wall with
+-- the chest behind it, your body stops 40 from it, and from there nothing opens.
 NV.chest_cell = function(R, ksl, p, best)
     local boxes = NV.boxes_of(R.legchk)
     local wx = R.px + best.x * NV.STEP + (best.ox or 0)
@@ -15291,6 +15355,13 @@ NV.chest_cell = function(R, ksl, p, best)
     R.traces = R.traces + 2
     local fx, fy, need = NV.opens_from(ksl, p, boxes, wx, wy, nf, R.ox, R.oy, R.oz, 60)
     if not fx then return false end
+    local bx, by = NV.body_at(wx, wy, nf)
+    if not bx then return false end
+    if bx ~= wx or by ~= wy then
+        wx, wy = bx, by
+        fx, fy, need = NV.opens_from(ksl, p, boxes, wx, wy, nf, R.ox, R.oy, R.oz, 60)
+        if not fx then return false end
+    end
     local on = need > 0 and need + 10 or 0
     R.opens = { x = wx + fx * on, y = wy + fy * on, z = nf, tight = true }
     return true
@@ -15813,16 +15884,51 @@ end
 -- The body held on the way (ux, uy) (of length 1) from (x, y) on the floor f for len, as if
 -- you held an arrow key that way (M.wall_push: along what it touches, up and down slopes and
 -- steps) -> how far aside it comes out (toward (uy, -ux)) and the floor there; nil: something
--- stops it, or leads it away. R (or nil): the job its pushes count for, as traces.
+-- stops it (nil, nil, after how much of the way), or leads it away. R (or nil): the job its
+-- pushes count for, as traces.
+NV.STRAIGHT = 12   -- no more than that far aside: straight along
 NV.body_way = function(R, p, x, y, f, ux, uy, len)
     if not M.body_native then return nil end
     local foot, out = M.pfoot or 82, {}
     if R then R.traces = R.traces + 4 end
     local hd = M.wall_push(nil, p, { dx = ux, dy = uy }, x, y, f + foot, len + M.BODY.r, out)
-    if hd or not out.x or not M.body_native then return nil end
+    if hd or not out.x or not M.body_native then return nil, nil, hd and math.max(0, hd - M.BODY.r) end
     local s = (out.x - x) * uy - (out.y - y) * ux
     if math.abs(s) > NV.STEP / 2 then return nil end
     return s, out.z - foot
+end
+-- where your body stands on the floor f when it is to stand at (x, y): there, or as far aside
+-- as what it would be in pushes it (within 45); nil: no room (not asked without the shim's
+-- pushes)
+NV.body_at = function(x, y, f)
+    if not M.body_native then return x, y end
+    local B = M.BODY
+    local lift = (B.step - 3) / 2
+    local z, qx, qy = f + (M.pfoot or 82) + lift, x, y
+    for _ = 1, 4 do
+        local hit, _, nx, ny, _, _, deep = M.body_sweep(qx, qy, z, qx, qy, z - 1, B.r - 2, B.hh - 2 - lift)
+        if not hit or not deep then return qx, qy end
+        qx, qy = qx + nx * (deep + 0.5), qy + ny * (deep + 0.5)
+        if (qx - x) ^ 2 + (qy - y) ^ 2 > 45 * 45 or nx == 0 and ny == 0 then return nil end
+    end
+    return nil
+end
+-- does your body get straight from (x, y) on the floor f to within 30 of (tx, ty)? Pushed a
+-- cell at a time, and from where it slid to on toward the target, as the walk steers
+-- -> the floor there | nil (nor without the shim's pushes); how far off it ends (0: there)
+NV.body_to = function(p, x, y, f, tx, ty)
+    local l
+    for _ = 1, 40 do
+        local dx, dy = tx - x, ty - y
+        l = math.sqrt(dx * dx + dy * dy)
+        if l < 30 then return f, 0 end
+        dx, dy = dx / l, dy / l
+        local a = math.min(l, NV.STEP)
+        local s, fe, on = NV.body_way(nil, p, x, y, f, dx, dy, a)
+        if not s then return nil, l - (on or 0) end
+        x, y, f = x + dx * a + dy * s, y + dy * a - dx * s, fe
+    end
+    return nil, l
 end
 -- is there room for your body on the floor f at (x, y)? (not asked without the shim's pushes)
 NV.body_fits = function(x, y, f)
@@ -15854,30 +15960,58 @@ NV.body_step = function(R, ksl, p, best, d, nx, ny)
         if R.stepin then return math.abs(zb - fa) <= NV.RISE_FREE and zb or nil end
         return NV.rise_ok(R, ksl, p, best, ax, ay, bx, by, zb) and zb or nil
     end
-    for i, s in ipairs({ s0, 0, 22, -22, 44, -44 }) do
-        local zb = (i == 1 or math.abs(s - s0) > 5) and floor_at(s)
-        if zb then
-            local x, y, ok = ax, ay, true
+    -- the step s aside: first there (own: the walker stands there already), then on
+    -- -> the offset, its floor, where it comes out, whether straight along | nil
+    local function try(s, own)
+        local zb = floor_at(s)
+        if not zb then return nil end
+        local x, y = ax, ay
+        if not own then
+            local w = s > s0 and 1 or -1
+            local off = NV.body_way(R, p, ax, ay, fa, qx * w, qy * w, math.abs(s - s0))
+            if not off or math.abs(off) > 5 then return nil end
+            x, y = ax + qx * (s - s0), ay + qy * (s - s0)
+        end
+        local off, fe = NV.body_way(R, p, x, y, fa, d[1], d[2], NV.STEP - a0)
+        local e = off and s + off
+        if not e or math.abs(e) > NV.STEP / 2 or math.abs(fe - zb) > NV.FLOOR_SAME then return nil end
+        if math.abs(e) < 3 then e = 0 end   -- (as good as the grid's own line)
+        zb = floor_at(e)
+        if not zb then return nil end
+        return { qx * e, qy * e, pre = not own and { x = x, y = y, z = fa } or nil, body = true }, zb, e,
+            math.abs(off) <= NV.STRAIGHT
+    end
+    -- (one it goes straight along first: past a post it slides round, the walk, which comes a
+    -- little off the line and has eight directions, may stand; Stillschnee, the pub's stairs)
+    local slid, slidz = nil, nil
+    local tries = { s0, 0, 22, -22, 44, -44, 60, -60 }
+    local i = 0
+    while tries[i + 1] do
+        i = i + 1
+        local s = tries[i]
+        local so, zb, e, straight
+        if i == 1 or math.abs(s - s0) > 5 then so, zb, e, straight = try(s, i == 1) end
+        if straight then
             if i > 1 then
-                local w = s > s0 and 1 or -1
-                local off = NV.body_way(R, p, ax, ay, fa, qx * w, qy * w, math.abs(s - s0))
-                ok = off ~= nil and math.abs(off) <= 5
-                x, y = ax + qx * (s - s0), ay + qy * (s - s0)
-            end
-            local off, fe
-            if ok then off, fe = NV.body_way(R, p, x, y, fa, d[1], d[2], NV.STEP - a0) end
-            local e = off and s + off
-            if e and math.abs(e) <= NV.STEP / 2 and math.abs(fe - zb) <= NV.FLOOR_SAME then
-                if math.abs(e) < 3 then e = 0 end   -- (as good as the grid's own line)
-                zb = floor_at(e)
-                if zb then
-                    R.nbody = (R.nbody or 0) + 1
-                    return { qx * e, qy * e, pre = i > 1 and { x = x, y = y, z = fa } or nil, body = true }, zb
+                -- (in the middle of the gap, as far as 20 to each side show it: the walk
+                -- comes up to 12 off the line)
+                local lo, hi = s, s
+                while hi < s + 20 and select(4, try(hi + 10)) do hi = hi + 10 end
+                while lo > s - 20 and select(4, try(lo - 10)) do lo = lo - 10 end
+                if lo + hi ~= 2 * s then
+                    local so2, zb2, _, ok = try((lo + hi) / 2)
+                    if ok then so, zb = so2, zb2 end
                 end
             end
+            R.nbody = (R.nbody or 0) + 1
+            return so, zb
+        elseif so and not slid then
+            slid, slidz = so, zb
+            table.insert(tries, i + 1, e)   -- (straight along where it slid to)
         end
     end
-    return nil
+    if slid then R.nbody = (R.nbody or 0) + 1 end
+    return slid, slidz
 end
 NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local used = 0
@@ -15888,7 +16022,7 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local sk = R.slcache and (best.k .. ":" .. bo_x .. "," .. bo_y .. ">" .. nx .. "," .. ny)
     if sk then
         local c = R.slcache[sk]
-        if c then return true, c[1], c[2], 0 end
+        if c then return c[3] or true, c[1], c[2], 0 end
         if c == false then return nil, nil, nil, 0 end
     end
     local ax, ay = R.px + best.x * NV.STEP + bo_x, R.py + best.y * NV.STEP + bo_y
@@ -15913,6 +16047,7 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
         end
         return true
     end
+    local doubt, doubtz = nil, nil   -- (a slid step over a rise the body doesn't get over)
     for _, s in ipairs(tries) do
         local bx, by = cx + qx * s, cy + qy * s
         local zb, u = NV.ground_at(R, ksl, p, bx, by, best.z)
@@ -15955,10 +16090,21 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
                 -- without people: it is there to name who stands in a narrow way.)
                 if okp and hitp and R.nopeople and NV.stepin_person_at(R, fx, fy, bx, by, fz) then hitp = false end
                 if okp and not hitp then
-                    if s ~= 0 then R.slides = (R.slides or 0) + 1 end
                     local so = { qx * s, qy * s, pre = pre }
-                    if sk then R.slcache[sk] = { so, zb } end
-                    return true, so, zb, used
+                    local fa = pre and pre.z or NV.node_floor(R, best)
+                    local up = true
+                    if M.body_native and not R.stepin and math.abs(zb - fa) > NV.RISE_FREE then   -- (as in route_slice)
+                        local t0, l = R.traces, math.sqrt((bx - fx) ^ 2 + (by - fy) ^ 2)
+                        up = NV.body_way(R, p, fx, fy, fa, (bx - fx) / l, (by - fy) / l, l) ~= nil or not M.body_native
+                        used = used + (R.traces - t0)
+                    end
+                    if up then
+                        if s ~= 0 then R.slides = (R.slides or 0) + 1 end
+                        if sk then R.slcache[sk] = { so, zb } end
+                        return true, so, zb, used
+                    elseif not doubt then
+                        doubt, doubtz = so, zb
+                    end
                 end
             end
         end
@@ -15966,8 +16112,10 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local t0 = R.traces
     local so, zb = NV.body_step(R, ksl, p, best, d, nx, ny)
     used = used + (R.traces - t0)
-    if sk then R.slcache[sk] = so and { so, zb } or false end
-    if so then return true, so, zb, used end
+    local kind = true
+    if not so and doubt then so, zb, kind = doubt, doubtz, "wall" end
+    if sk then R.slcache[sk] = so and { so, zb, kind } or false end
+    if so then return kind, so, zb, used end
     return nil, nil, nil, used
 end
 
@@ -16178,6 +16326,42 @@ NV.route_slice = function(R, budget, itercap, deadline)
                             end
                             R.ecache[ekey] = w
                         end
+                        -- THE BODY DECIDES (2026-12-23) where the lines leave a doubt: at a straight
+                        -- step that grazes a wall ("soft") or goes through one only the body's
+                        -- profile sees ("wall"), and at a rise. Lines pass where a post stands
+                        -- beside narrow stairs, and the floor over a railing in between looks
+                        -- like a stair's (NV.rise_ok): most of the walks to the game's chests
+                        -- that got stuck on their way did so at such a step. The body is pushed
+                        -- that way (NV.body_way); where it doesn't get through, a little aside
+                        -- (NV.body_step). Else no step where its profile's line is blocked as
+                        -- well, and where only the body is, a dear one ("wall"): better a way
+                        -- that may get stuck than none. Each way of the step for itself: down a
+                        -- ledge isn't up it.
+                        local aside, asidez = nil, nil
+                        if w and type(w) ~= "number" and not diag and not R.stepin and M.body_native
+                            and (w ~= true or math.abs(zb - NV.node_floor(R, best)) > NV.RISE_FREE) then
+                            local bk = "b" .. ekey
+                            local thru = R.ecache[bk]   -- "straight" | "slid" | "no"
+                            if thru == nil then
+                                local t0 = R.traces
+                                local off, fe = NV.body_way(R, p, R.px + best.x * NV.STEP, R.py + best.y * NV.STEP,
+                                    NV.node_floor(R, best), d[1], d[2], NV.STEP)
+                                budget = budget - (R.traces - t0)
+                                if off and math.abs(fe - zb) > NV.FLOOR_SAME then off = nil end
+                                thru = off and (math.abs(off) <= NV.STRAIGHT and "straight" or "slid")
+                                    or (M.body_native and "no" or "straight")
+                                R.ecache[bk] = thru
+                            end
+                            if thru == "slid" or thru == "no" and w ~= "wall" then
+                                local t0 = R.traces
+                                aside, asidez = NV.body_step(R, ksl, p, best, d, nx, ny)
+                                budget = budget - (R.traces - t0)
+                            end
+                            if thru == "no" then
+                                R.nthru = (R.nthru or 0) + 1
+                                w = w ~= "wall" and "wall"
+                            end
+                        end
                         -- a diagonal passage (above): on level ground only -- its two ends
                         -- and the floor halfway within 45 of each other (a way along a floor
                         -- between walls, not a climb between two ledges: on the mountain
@@ -16225,7 +16409,9 @@ NV.route_slice = function(R, budget, itercap, deadline)
                             local dd = R.doors[w]
                             if not dd or math.sqrt((dd.x - R.ox) ^ 2 + (dd.y - R.oy) ^ 2) <= 100 then w = false end
                         end
-                        if w then
+                        if aside then
+                            cand[#cand + 1] = { nx, ny, asidez, key3(nx, ny, zlayer(R, asidez)), true, false, aside }
+                        elseif w then
                             if w == true and not diag then open4[d[1] .. "," .. d[2]] = true end
                             cand[#cand + 1] = { nx, ny, zb, nk, w, diag, nil, tight }
                         elseif not diag then
@@ -16362,7 +16548,7 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         local h = math.max(hx, hy) + 0.41421 * math.min(hx, hy)
                         NV.heap_push(R.open, { x = c[1], y = c[2], z = c[3], k = nk, g = ng, f = ng + 1.2 * h,
                             ox = slid and so[1] or nil, oy = slid and so[2] or nil, pre = so and so.pre or nil,
-                            body = so and so.body or nil,
+                            body = so and so.body or nil, w = c[5],
                             ev = best.ev or (evhit and evhit.ev) or nil })
                     end
                 end
@@ -16573,8 +16759,9 @@ local function nav_route_step()
     -- Up to 8000 traces per tick, but at most 40 ms of it: this runs on the game thread
     -- (the pump, every 100 ms), and you stand waiting meanwhile -- the picture stutters, the
     -- sound doesn't. Until 2026-11-16 8 ms: the 105-cell route on the Maiya path waited
-    -- 2.8 s and computed for 0.24 s of it; now ~50000 traces a second (a whole-area search
-    -- takes up to 300000). Through UE4SS's own trace call 110 traces took ~10 ms; the
+    -- 2.8 s and computed for 0.24 s of it; now ~50000 traces a second of computing, four
+    -- tenths of the time (a whole-area search takes up to 300000, over all four grids three
+    -- times that more). Through UE4SS's own trace call 110 traces took ~10 ms; the
     -- shim's are ~9 times cheaper.
     local t0 = os.clock()
     local res, node = NV.route_slice(R, 8000, 30000, t0 + 0.040)
@@ -16617,8 +16804,8 @@ local function nav_route_step()
             return
         end
         -- the whole area ran out of traces, not of cells: nothing proven (nav_route_finish)
-        -- (all four grids at once: its own grid had run out of cells before)
-        R.capped = (node == "cap" and not R.goal_ppl and not R.halves) or nil
+        -- (all four grids at once: unless its own grid had run out of cells before)
+        R.capped = (node == "cap" and not R.goal_ppl and (not R.halves or R.part)) or nil
         nav_route_finish(nil); return
     end
     -- a long search says so, and again every 10 s
@@ -17246,7 +17433,7 @@ NV.bg_step = function()      -- nav_tick, only while no walk or route runs
     end
     if res then
         NV.bg = nil
-        if res == "fail" and why == "cap" and job.R.whole and not job.R.halves then
+        if res == "fail" and why == "cap" and job.R.whole and (not job.R.halves or job.R.part) then
             -- the whole area ran out of traces, not of cells: nothing proven. No verdict;
             -- the next list build checks it again
             log(string.format("REACH %s %s: search limit reached (traces=%d, pops=%d, %.1fs), no verdict",
@@ -17446,7 +17633,16 @@ NV.learn_wall = function(p, px, py, pz, look)
         pcall(function() if type(info.Distance) == "number" then d = info.Distance end end)
     else
         stop = M.body_native and vl > 20 and NV.body_stop(p, px, py, pz, vx, vy, math.min(90, vl))
-        if not stop then return false end
+        if not stop then
+            -- THE SAME PLACE AGAIN, and neither the ray nor the pushes know why: the second
+            -- time a wall is learned right before you all the same, or the same route comes
+            -- five times over
+            local a, t = NV.stood, os.clock()
+            NV.stood = { x = px, y = py, vx = vx, vy = vy, t = t }
+            if not (a and t - a.t < 30 and (a.x - px) ^ 2 + (a.y - py) ^ 2 < 40 * 40
+                and a.vx * vx + a.vy * vy > 0.7) then return false end
+            stop = 0
+        end
         d = stop + M.BODY.r
     end
     local cx, cy = px + vx * d, py + vy * d
@@ -18479,7 +18675,7 @@ nav_drive = function()   -- per FRAME from the tick hooks: steer by holding arro
         local dd = math.sqrt((wp.x - px) ^ 2 + (wp.y - py) ^ 2)
         if not wb or wb.i ~= NV.wp or wb.path ~= NV.path then
             if NV.wp < #NV.path and not wp.nudged and NV.nudge_wp then
-                pcall(NV.nudge_wp, wp)
+                pcall(NV.nudge_wp, wp, px, py, pz, NV.path[NV.wp + 1])
                 dd = math.sqrt((wp.x - px) ^ 2 + (wp.y - py) ^ 2)
             end
             NV.wpbest = { i = NV.wp, path = NV.path, d = dd, t = now, ax = px, ay = py }
@@ -18845,16 +19041,16 @@ local function nav_walk_watch()   -- cancel/stuck/door supervision while walking
             if vl > 1 then vx, vy = vx / vl, vy / vl end
         end
         local cands = { { -vy, vx }, { vy, -vx } }
-        local pick = nil
+        local pick, room = cands[1], 0      -- (to the side with more room)
         local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
         if ksl then
             for _, c in ipairs(cands) do
-                local ok, hit = line_blocked(ksl, p, px, py, pz + 30,
+                local ok, hit, oh = line_blocked(ksl, p, px, py, pz + 30,
                     px + c[1] * 170, py + c[2] * 170, pz + 30, NV_TRACE)
-                if ok and not hit then pick = c; break end
+                local r = ok and (hit and (type(oh.Distance) == "number" and oh.Distance or 0) or 170) or 0
+                if r > room + 1 then pick, room = c, r end
             end
         end
-        pick = pick or cands[1]
         local u  = pick[1] > 0.38
         local dn = pick[1] < -0.38
         local r  = pick[2] > 0.38

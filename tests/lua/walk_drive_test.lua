@@ -124,6 +124,27 @@ test("no way to a target: no straight one either, over the wall between (Leismü
     assert(not S.heard("direct") and S.heard("Not reachable, no route found"), report(S, "a way"))
 end)
 
+test("the whole area out of traces: on over all four grids; those out too: nothing proven", function()
+    -- (the 18 largest fields: more ground than the search's traces reach. A wall across the
+    -- level, its gap 100 wide, 65 beside your grid's lines)
+    local function go(gap, traces)
+        local t = { box(-2000, 2000, -4000, 4000, -100, 0), box(-420, -400, -4000, gap and 245 or 0, 0, 300),
+            box(-420, -400, gap and 345 or 0, 4000, 0, 300) }
+        local S = Drive.new(source, World.load(t))
+        assert(S.place(-900, 100, 0), "no room to begin")
+        S.NV.whole_traces = function() return traces end
+        S.to({ x = 0, y = 100, z = 0 })
+        ends(S, 90, "with " .. traces)
+        return S, table.concat(S.logged, "\n")
+    end
+    local S, log = go(true, 3000)
+    assert(S.heard("Arrived") and S.searches == 1, report(S, "no way through the gap"))
+    assert(log:find("all four grids at once", 1, true), "not over all four grids:\n" .. log)
+    for traces, says in pairs({ [3000] = "No route found, search limit reached", [300000] = "Not reachable, no route found" }) do
+        S, log = go(false, traces)
+        assert(S.heard(says) and log:find("all four grids at once", 1, true), report(S, traces .. " traces"))
+    end
+end)
 test("a search that found nothing: straight on where the body gets, but on its floor, past no learned wall and no exit", function()
     local function failed(set)
         local S, NV, env = walk("chest", 900, 900)
@@ -151,6 +172,43 @@ test("a search that found nothing: straight on where the body gets, but on its f
         assert(not ok, report(S, name .. ": straight on"))
     end
 end)
+test("a waypoint is pushed off a wall only as far as your body gets", function()
+    -- (2026-12-23, Stillschnee: the point on the landing before the pub's door was pushed 60 on
+    -- toward the door, and the way there, slanted now, ran into the post of the stairs)
+    local function nudged(post)
+        local _, NV = walk(nil, -1000, 0, { box(260, 400, 15, 60, 0, 300), post })
+        local wp = { x = 260, y = 0, z = 0 }
+        NV.nudge_wp(wp, -60, 0, 82, { x = 260, y = -600 })
+        return wp.y
+    end
+    local y = nudged(nil)
+    assert(y < -50, "nothing in the way: " .. y)
+    for _, x in ipairs({ 170, 190, 200 }) do           -- (straight on past a post, slanted into it)
+        y = nudged(box(x, x + 20, -400, -41, 0, 300))
+        assert(y > -32, "into the post at " .. x .. ": " .. y)
+    end
+end)
+test("a step aside before a narrow place: close to its spot, then on", function()
+    -- (two walls only your body's profile sees, 84 apart, their middle 28 beside the way)
+    local function pawn(y0, y1)
+        local b = box(280, 320, y0, y1, 0, 400)
+        b[1] = 2
+        return b
+    end
+    local S, NV = walk(nil, 650, 0, { pawn(-2000, -14), pawn(70, 2000) })
+    local near
+    S.each = function(b)
+        for i, q in ipairs(NV.path or {}) do
+            if q.close then
+                assert(q.reach == 12, "its reach " .. tostring(q.reach))
+                if NV.wp > i and not near then near = math.sqrt((b.x - q.x) ^ 2 + (b.y - q.y) ^ 2) end
+            end
+        end
+    end
+    ends(S, 40, "the gap")
+    assert(S.heard("Arrived") and S.searches == 1, report(S, "stuck"))
+    assert(near and near < 16, "how near it came: " .. tostring(near))
+end)
 test("a wall the search didn't have: learned where it stops you, a step aside, another way", function()
     -- (the way leads straight through it, as one over cells a gate had left open before)
     local S, NV, env = walk("chest", -900, 0, { box(-420, -400, -300, 300, 0, 300) })
@@ -170,6 +228,37 @@ test("something no trace sees: four new ways, then interrupted", function()
     local S = walk("chest", -900, 0, nil, { box(-600, -580, -1900, 1900, 0, 300) })
     ends(S, 60, "the unseen wall")
     assert(S.searches == 5 and S.heard("Walk interrupted, backspace to resume") and not S.heard("Arrived"), report(S, "how it ended"))
+end)
+test("stuck where no check sees why: the second time a wall is learned there all the same", function()
+    -- (D_Sea_2_1's low passage, 2026-12-23: nothing learned, no room to step aside, the same way
+    -- five times. Here a passage 100 wide, shut by something no trace sees)
+    local S, NV = walk(nil, -900, 0, { box(-800, -300, -600, -50, 0, 300), box(-800, -300, 50, 600, 0, 300) },
+        { box(-560, -540, -50, 50, 0, 300) })
+    ends(S, 60, "the shut passage")
+    assert(S.heard("Arrived") and S.searches == 3 and #NV.walls.list == 1, report(S, #NV.walls.list .. " walls learned"))
+    -- (another place, or a while later: a first time again)
+    for name, q in pairs({ ["60 on"] = { 60, 1 }, ["40 s later"] = { 0, 40 }, ["the same"] = { 5, 2 } }) do
+        S, NV = walk(nil, -900, 0, nil, nil)
+        local env = S.env
+        env.nav_walk_begin_path({ { x = -900, y = 0 }, { x = 0, y = 0 } }, "straight")
+        assert(not NV.learn_wall(S.me, -500, 0, 82), "learned at once")
+        S.clock = S.clock + q[2]
+        local again = NV.learn_wall(S.me, -500 + q[1], 0, 82)
+        assert((again == true) == (name == "the same"), name .. ": " .. tostring(again))
+    end
+end)
+test("a step aside goes to the side with more room", function()
+    -- (stuck in front of something unseen, between a wall that touches you and one 100 off)
+    for _, m in ipairs({ 1, -1 }) do
+        local S, NV = walk(nil, -900, 0, { box(-800, -500, m * 55 - 10, m * 55 + 10, 0, 300), box(-800, -500, -m * 160 - 10, -m * 160 + 10, 0, 300) },
+            { box(-600, -580, -400, 400, 0, 300) })
+        NV.route = nil
+        S.env.nav_walk_begin_path({ { x = -900, y = 0 }, { x = 0, y = 0 } }, "straight")
+        local far = 0
+        S.each = function(b) if NV.unwedge then far = math.max(far, -m * b.y) end end
+        S.run(4)
+        assert(far > 60, report(S, string.format("the near wall at %d: %.0f to the other side", m * 45, far)))
+    end
 end)
 test("stuck beside its chest, on the way round to its front: it opens from there, a step ahead", function()
     local S, NV, env = walk("chest", 400, 190, { box(-60, -40, 120, 400, 0, 300) })

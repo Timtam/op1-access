@@ -426,10 +426,12 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   game.** "Unreachable chest" is the report the user makes most often, so all of the game's
   734 chests and 152 hidden items were walked to on the rebuilt collision, from where the game
   puts you as you come in, opened, and walked back from (`scripts/router-sim/chests.lua`,
-  `docs/router-sim.md`).
-  One is out of reach from every way in: D_Mount_2_2 chest 02 lies in the pit in Yvon's
-  birthplace, which only the story gets you out of; from inside it the way is found. What was
-  wrong:
+  `docs/router-sim.md`). With ff9f5bb 727 of the chests and 148 of the hidden items were opened
+  and left again, now it is 733 and all 152. One is out of reach from every way in: D_Mount_2_2
+  chest 02 lies in the pit in Yvon's birthplace, which only the story gets you out of; from
+  inside it the way is found. From 21 other ways in there is none to a chest that another one
+  leads to, and rightly: the body let loose there doesn't get to it either (parts of a dungeon
+  joined only through another level). What was wrong:
   - *The way ended at the chest's middle*, or up to a cell from it, with a clear line there. A
     chest's solid reaches 120 behind its spot and 50 to each side: from behind, that line ran
     into the chest itself. Zeph's house in Klarach (TrsrBx_River_TS_03 in a niche open only
@@ -471,6 +473,44 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   - *Half a step where no whole one is clear* (Stillschnee, House_A, a hidden item behind a
     table): over all four grids the way changed grids only along clear whole steps. Now half
     a step may be clear by itself (`NV.half_clear`).
+  - *Stuck on the way*, which was most of what was left: 29 of the walks there and back, 37
+    times (35 and 51 with ff9f5bb). The lines a step is checked by pass beside the posts of narrow stairs, through a
+    railing and under a low roof over a ramp; the body doesn't. Now the body decides where the
+    lines leave a doubt (`NV.route_slice`, "THE BODY DECIDES"): at a step that grazes a wall,
+    goes through one only the body's profile sees, or climbs, it is pushed that way first
+    (`NV.body_way`). Where it doesn't get through, a little aside (`NV.body_step`: first where
+    it goes straight on, and through the middle of a gap); else no step, or, where only the
+    pushes say no, a dear one (`S` in `ROUTE cells`): a way that may get stuck beats none. 14 of
+    the 1,794 walks have such a step, and one got stuck at it.
+  - *Low roofs over a slope* (D_Sea_2_1, D_Plain_3_Job): pushed level, the body gets up a ramp
+    under a rock where, rising with the ground, it sticks. For the router the pushes now follow
+    the slope 30 at a time, with the head as high as it is there -- you rest on your round
+    foot's side (`M.wall_push`, `over`). The wall radar's pushes are as before.
+  - *Beside the line.* A waypoint is pushed off a wall only as far as the body gets, there and
+    on to the next one (`NV.nudge_wp`; Stillschnee, the landing before the pub's door). The
+    spot of a side step is walked to within 12, before 22, and there the body stood at the post.
+    An open doorway is gone through along its middle, no longer over the search's own points in
+    its frame (`NV.through_open_doors`; the study in Atlasdam). And a way to a chest ends only
+    where the body has room (`NV.body_at`; D_Cliff_3_2, a cell 5 from a wall).
+  - *The same way five times* (D_Sea_2_1): neither the ray nor the pushes knew what stopped the
+    walk, so no wall was learned. The second time at the same place one is, all the same
+    (`NV.stood` in `NV.learn_wall`). And the step aside goes to the side with more room, no
+    longer to the first free one.
+  - *The largest fields.* A search over the whole area has at most 300,000 traces, and 18 levels,
+    all of them fields, take more to get through (F_Snow_2_3 941,000). There it ended with
+    "search limit reached". Now it goes on over all four grids, as one does that is through
+    (`NV.route_shift`, `R.part`), with three times as many. In the logs of 866 walks no search
+    has come near the limit yet (60,000 at most).
+
+  Left: three walks that get stuck once, learn the wall there and arrive on the next way.
+  F_Cliff_2_1 chest 02, a diagonal that is free for every line; D_Cliff_3_1_A chest 04, between
+  two invisible walls; T_Plain_L_C HdnPnt 04, a dear step, the only way on its grid.
+
+  Ordinary walks between house doors, exits and chests, ff9f5bb against now: 706 in the towns,
+  899 in the dungeons, 721 in the fields. 11 more are found. Five no longer are; they begin in
+  a nook beside a chest or up on a rock, where nobody gets to, and the old way from there got
+  stuck. The 1,744 walks to chests and back that both manage take 12.3 s on average, the search
+  included (12.2 before).
 
 - **A way that needs one grid here and another there — fixed 2026-12-23, checked on the
   rebuilt collision, not yet walked in the game.** Found while every town's doors were
