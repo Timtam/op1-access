@@ -14,7 +14,10 @@
 --          after so many seconds
 -- As a module (tests/lua/router_test.lua): dofile("follow.lua") -> F
 --   F.points(NV, R, node) -> the walk's points
---   F.walk(W, NV, pts, secs, each) -> "there" or "stuck", x, y, seconds (each(t, x, y): every step)
+--   F.walk(W, NV, pts, secs, each) -> "there", "stuck" or "nostand" (no room for the body at its
+--     start), x, y, seconds, the point it was on its way to, the body. each(t, x, y, body): every
+--     step; body.kx, body.ky: the keys held. pts may hold: floor = the one it begins on, or
+--     body = the body as it stands; arrived(body) = is it there? (else: at the last point)
 local function dirof(p) return p:match("^(.*[/\\])") or "" end
 local F = {}
 
@@ -25,13 +28,19 @@ function F.points(NV, R, node)
   while n and n.k ~= R.startk do chain[#chain + 1] = n; n = R.came[n.k] end
   local raw = { { x = R.px, y = R.py } }
   if R.shifted then raw = { { x = R.shifted.x, y = R.shifted.y }, { x = R.px, y = R.py, z = R.pz } } end
+  if R.trailpre then   -- (from your trail: first back along it)
+    local pre = {}
+    for _, q in ipairs(R.trailpre) do pre[#pre + 1] = { x = q.x, y = q.y, z = q.z } end
+    for i = 2, #raw do pre[#pre + 1] = raw[i] end
+    raw = pre
+  end
   for i = #chain, 1, -1 do
     local c = chain[i]
-    if c.pre then raw[#raw + 1] = { x = c.pre.x, y = c.pre.y, z = c.pre.z } end
+    if c.pre then raw[#raw + 1] = { x = c.pre.x, y = c.pre.y, z = c.pre.z, close = NV.STRAIGHT ~= nil } end   -- (a main.lua since 2026-12-23)
     raw[#raw + 1] = { x = R.px + c.x * NV.STEP + (c.ox or 0), y = R.py + c.y * NV.STEP + (c.oy or 0), z = c.z }
   end
-  raw[#raw + 1] = { x = R.ox, y = R.oy }
-  while #raw > 2 do
+  raw[#raw + 1] = R.opens or { x = R.ox, y = R.oy }   -- (a chest: where it opens, NV.chest_cell)
+  while #raw > 2 and not R.opens do
     local q = raw[#raw - 1]
     if math.sqrt((q.x - R.ox) ^ 2 + (q.y - R.oy) ^ 2) < 110 and (not q.z or math.abs(q.z - R.oz) < 150) then
       table.remove(raw, #raw - 1)
@@ -50,39 +59,45 @@ function F.points(NV, R, node)
     local ax, ay = pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y
     local bx, by = pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y
     local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
-    pts[i].reach = (la > 1 and lb > 1 and (ax * bx + ay * by) / (la * lb) < 0.85) and 22 or 40
+    pts[i].reach = (la > 1 and lb > 1 and (ax * bx + ay * by) / (la * lb) < 0.85) and (pts[i].close and 12 or 22) or 40
   end
   return pts
 end
 
--- the body standing at (x, y) near floor z (on an edge it rests higher than the middle's floor)
-function F.stand(W, x, y, z)
+-- the body's walking in that world
+function F.legs(W)
   W.follower = W.follower or dofile(F.dir .. "walk.lua")(W)
-  return W.follower.stand(x, y, z + 60)
+  return W.follower
 end
+-- the body standing at (x, y) near floor z (on an edge it rests higher than the middle's floor)
+function F.stand(W, x, y, z) return F.legs(W).stand(x, y, z + 60) end
 
 function F.walk(W, NV, pts, secs, each)
   local floor0 = pts.floor or W.floor(pts[1].x, pts[1].y, (pts[2].z or 0) + 300)
-  local b = F.stand(W, pts[1].x, pts[1].y, floor0 or 0)
-  if not b then return "stuck", pts[1].x, pts[1].y, 0 end
+  local b = pts.body or F.stand(W, pts[1].x, pts[1].y, floor0 or 0)
+  if not b then return "nostand", pts[1].x, pts[1].y, 0 end
   local goal, i, wb = pts[#pts], 2, nil
   local px, py, pt = b.x, b.y, 0        -- (the last 40 of the way: the stuck check)
   local dt, t = 1 / 60, 0
   while t < (secs or 60) do
     t = t + dt
-    if math.sqrt((b.x - goal.x) ^ 2 + (b.y - goal.y) ^ 2) < 110 then return "there", b.x, b.y, t end
+    if pts.arrived then
+      if pts.arrived(b) then return "there", b.x, b.y, t, i, b end
+    elseif math.sqrt((b.x - goal.x) ^ 2 + (b.y - goal.y) ^ 2) < (goal.tight and 35 or 110) then
+      return "there", b.x, b.y, t, i, b
+    end
     local wp = pts[i]
     while wp do
       local d = math.sqrt((wp.x - b.x) ^ 2 + (wp.y - b.y) ^ 2)
-      if d >= ((i == #pts) and 110 or wp.reach or 40) and not (i < #pts and d < 60 and wb and wb.i == i
+      if d >= ((i == #pts) and (wp.tight and 35 or 110) or wp.reach or 40) and not (i < #pts and d < 60 and wb and wb.i == i
           and (b.x - wp.x) * (wp.x - wb.ax) + (b.y - wp.y) * (wp.y - wb.ay) > 0) then break end
       i = i + 1
       wp = pts[i]
     end
-    if not wp then return "there", b.x, b.y, t end
+    if not wp then return "there", b.x, b.y, t, i, b end
     local d = math.sqrt((wp.x - b.x) ^ 2 + (wp.y - b.y) ^ 2)
     if not wb or wb.i ~= i then
-      if i < #pts and not wp.nudged then NV.nudge_wp(wp); d = math.sqrt((wp.x - b.x) ^ 2 + (wp.y - b.y) ^ 2) end
+      if i < #pts and not wp.nudged then NV.nudge_wp(wp, b.x, b.y, b.z, pts[i + 1]); d = math.sqrt((wp.x - b.x) ^ 2 + (wp.y - b.y) ^ 2) end
       wb = { i = i, d = d, t = t, ax = b.x, ay = b.y }
     elseif d < wb.d - 3 then
       wb.d, wb.t = d, t
@@ -105,13 +120,14 @@ function F.walk(W, NV, pts, secs, each)
       dx, dy = dx / l, dy / l
       local kx, ky = (dx > 0.38 and 1) or (dx < -0.38 and -1) or 0, (dy > 0.38 and 1) or (dy < -0.38 and -1) or 0
       local k = math.sqrt(kx * kx + ky * ky)
-      W.follower.step(b, kx / k, ky / k, dt)
+      b.kx, b.ky = kx, ky
+      F.legs(W).step(b, kx / k, ky / k, dt)
     end
     if each then each(t, b.x, b.y, b) end
     if (b.x - px) ^ 2 + (b.y - py) ^ 2 > 40 * 40 then px, py, pt = b.x, b.y, t end
-    if t - pt > 1.2 then return "stuck", b.x, b.y, t end
+    if t - pt > 1.2 then return "stuck", b.x, b.y, t, i, b end
   end
-  return "stuck", b.x, b.y, t
+  return "stuck", b.x, b.y, t, i, b
 end
 
 if not (arg and arg[0] and arg[0]:match("follow%.lua$")) then

@@ -17,9 +17,9 @@ next to the actors (static meshes, blueprints) with their positions.
 
 UE 4.18 unversioned cooked packages (as scripts/level-links.py): the summary, name map,
 imports and exports, then each export's tagged properties. Transforms: the root
-component's RelativeLocation/Rotation/Scale3D (an attached component adds its parent's
-location; parents' rotation is applied to the yaw only). A volume's shape: its
-BrushComponent's BrushBodySetup -> AggGeom -> ConvexElems -> VertexData (local space).
+component's RelativeLocation/Rotation/Scale3D, turned, sized and moved with its parents'
+(place, transform). A volume's shape: its BrushComponent's BrushBodySetup -> AggGeom ->
+ConvexElems -> VertexData (local space).
 """
 import math
 import os
@@ -232,43 +232,61 @@ class Props:
                 return items
             if t["inner"] == "ObjectProperty":
                 return [("ref", struct.unpack_from("<i", b, p + 4 * k)[0]) for k in range(n)]
+            if t["inner"] == "NameProperty":
+                return [self.fname(p + 8 * k)[0] for k in range(n)]
             return ("array", t["inner"], n)
         return ("raw", typ, t["size"])
 
 
+def rotmat(pitch, yaw, roll):
+    """UE's FRotationMatrix rows: the local X, Y and Z axes in world space"""
+    sp, cp = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    sy, cy = math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+    sr, cr = math.sin(math.radians(roll)), math.cos(math.radians(roll))
+    return ((cp * cy, cp * sy, sp),
+            (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
+            (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp))
+
+
+def apply(m, v):
+    return (v[0] * m[0][0] + v[1] * m[1][0] + v[2] * m[2][0],
+            v[0] * m[0][1] + v[1] * m[1][1] + v[2] * m[2][1],
+            v[0] * m[0][2] + v[1] * m[1][2] + v[2] * m[2][2])
+
+
+def yaw_of(m):
+    """a turn's yaw in degrees"""
+    return math.degrees(math.atan2(m[0][1], m[0][0]))
+
+
+def place(d, parent=None):
+    """a component's place, turn (rotmat) and size in the world, from its properties d and its
+    parent's. A tilted parent takes its parts along: a deck laid as a ramp (F_Cliff_1_2,
+    BPI_Deck_A8, 30 degrees) is a dozen flat pieces beside each other, and with the parent's
+    yaw alone (until 2026-12-23) they stood as a step two metres high; 50 of the 162 levels
+    with chests hold such parts"""
+    loc = d.get("RelativeLocation", (0.0, 0.0, 0.0))
+    m = rotmat(*d.get("RelativeRotation", (0.0, 0.0, 0.0)))
+    sc = d.get("RelativeScale3D", (1.0, 1.0, 1.0))
+    if not parent:
+        return loc, m, sc
+    ploc, pm, psc = parent
+    off = apply(pm, tuple(a * b for a, b in zip(loc, psc)))
+    return (tuple(a + b for a, b in zip(ploc, off)), tuple(apply(pm, row) for row in m),
+            tuple(a * b for a, b in zip(sc, psc)))
+
+
 def transform(pkg, ci, depth=0):
-    """world location, rotation, scale of component export ci"""
+    """place() of component export ci, with its parents'"""
     d = pkg.props(ci)
-    loc = d.get("RelativeLocation", (0, 0, 0))
-    rot = d.get("RelativeRotation", (0, 0, 0))
-    sc = d.get("RelativeScale3D", (1, 1, 1))
     att = d.get("AttachParent")
-    if att and att[0] == "ref" and att[1] > 0 and depth < 5:
-        ploc, prot, psc = transform(pkg, att[1] - 1, depth + 1)
-        x, y = rotz(loc[0] * psc[0], loc[1] * psc[1], prot[1])
-        return (ploc[0] + x, ploc[1] + y, ploc[2] + loc[2] * psc[2]), tuple(a + c for a, c in zip(prot, rot)), sc
-    return loc, rot, sc
-
-
-def rotz(x, y, yaw):
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-    return x * c - y * s, x * s + y * c
+    up = att and att[0] == "ref" and att[1] > 0 and depth < 8
+    return place(d, transform(pkg, att[1] - 1, depth + 1) if up else None)
 
 
 def root(pkg, ai):
     rc = pkg.props(ai).get("RootComponent")
     return rc[1] - 1 if rc and rc[0] == "ref" and rc[1] > 0 else None
-
-
-def world_scale(pkg, ci, depth=0):
-    """a component's scale with its parents'"""
-    d = pkg.props(ci)
-    sc = d.get("RelativeScale3D", (1, 1, 1))
-    att = d.get("AttachParent")
-    if att and att[0] == "ref" and att[1] > 0 and depth < 5:
-        ps = world_scale(pkg, att[1] - 1, depth + 1)
-        return tuple(a * b for a, b in zip(sc, ps))
-    return sc
 
 
 def lua_str(s):
@@ -303,10 +321,9 @@ def passages(pkg, level):
             v = d.get(prop)
             parts.append("%s = %s" % (key, lua_str(str(v).split("::")[-1]) if v is not None else "nil"))
         if tb is not None:
-            bl, br, _ = transform(pkg, tb)
+            bl, bm, ws = transform(pkg, tb)
             ext = pkg.props(tb).get("BoxExtent", (32.0, 32.0, 32.0))
-            ws = world_scale(pkg, tb)
-            yaw = math.radians(br[1])
+            yaw = math.radians(yaw_of(bm))
             parts.append("box = { cx = %.1f, cy = %.1f, cz = %.1f, ex = %.1f, ey = %.1f, ez = %.1f, fx = %.4f, fy = %.4f }"
                          % (bl[0], bl[1], bl[2], ext[0] * ws[0], ext[1] * ws[1], ext[2] * ws[2], math.cos(yaw),
                             math.sin(yaw)))
@@ -325,8 +342,9 @@ def passages(pkg, level):
 def doors(pkg):
     """the level's house doors (HouseEnterTriggerBP_C) as door= options of scripts/router-sim:
     the doorway's middle (the actor's BorderBox, 10.25 in front of it unless the level says
-    otherwise), the way in (its forward side), "open" for one without a DoorObj. Lighting
-    zones are of the same class; the mod leaves them out (M.house_is_zone), this doesn't"""
+    otherwise), the way in (its forward side), "open" for one without a DoorObj. After its name
+    at= the actor's own place, mesh= its DoorObj's; "zone": of the same class, but it only
+    switches the light, and the mod leaves it out (M.house_is_zone)"""
     for i, e in enumerate(pkg.exports):
         if pkg.cls(e) != "HouseEnterTriggerBP_C":
             continue
@@ -334,16 +352,19 @@ def doors(pkg):
         if rc is None:
             continue
         d = pkg.props(i)
-        loc, rot, sc = transform(pkg, rc)
+        parent = transform(pkg, rc)
         off, bb = (10.25, 0.0, 0.0), d.get("BorderBox")
         if bb and bb[0] == "ref" and bb[1] > 0:
             off = pkg.props(bb[1] - 1).get("RelativeLocation", off)
-        x, y = rotz(off[0] * sc[0], off[1] * sc[1], rot[1])
-        yaw = math.radians(rot[1])
+        x, y, z = place({"RelativeLocation": off}, parent)[0]
+        yaw = math.radians(yaw_of(parent[1]))
         obj = d.get("DoorObj")
-        print("door=%.0f,%.0f,%.2f,%.2f,%.0f%s  %s" % (
-            loc[0] + x, loc[1] + y, math.cos(yaw), math.sin(yaw), loc[2] + off[2] * sc[2],
-            "" if obj and obj[0] == "ref" and obj[1] != 0 else ",open", e["name"]))
+        has = bool(obj and obj[0] == "ref" and obj[1] != 0)
+        rm = root(pkg, obj[1] - 1) if has and obj[1] > 0 else None
+        print("door=%.0f,%.0f,%.2f,%.2f,%.0f%s  %s  at=%.0f,%.0f,%.0f%s%s" % (
+            x, y, math.cos(yaw), math.sin(yaw), z, "" if has else ",open", e["name"], *parent[0],
+            " mesh=%.0f,%.0f,%.0f" % transform(pkg, rm)[0] if rm is not None else "",
+            " zone" if d.get("ForceHouseOut") and not has else ""))
 
 
 def main():
@@ -359,19 +380,18 @@ def main():
             rc = root(pkg, i)
             if rc is None:
                 continue
-            loc, rot, sc = transform(pkg, rc)
+            loc, m, sc = transform(pkg, rc)
             body = pkg.props(rc).get("BrushBodySetup")
             convex = []
             if body and body[0] == "ref" and body[1] > 0:
                 agg = pkg.props(body[1] - 1).get("AggGeom", {})
                 convex = agg.get("ConvexElems", []) if isinstance(agg, dict) else []
             print("%s at (%.0f,%.0f,%.0f) yaw %.1f scale (%.2f,%.2f,%.2f): %d convex" % (
-                e["name"], loc[0], loc[1], loc[2], rot[1], sc[0], sc[1], sc[2], len(convex)))
+                e["name"], loc[0], loc[1], loc[2], yaw_of(m), sc[0], sc[1], sc[2], len(convex)))
             for ce in convex:
                 pts = []
                 for v in ce.get("VertexData", []) if isinstance(ce, dict) else []:
-                    x, y = rotz(v[0] * sc[0], v[1] * sc[1], rot[1])
-                    pts.append((loc[0] + x, loc[1] + y, loc[2] + v[2] * sc[2]))
+                    pts.append(place({"RelativeLocation": v}, (loc, m, sc))[0])
                 if pts:
                     xs, ys, zs = zip(*pts)
                     print("    %2d verts: x %.0f..%.0f  y %.0f..%.0f  z %.0f..%.0f" % (
@@ -383,14 +403,14 @@ def main():
             if not (c == "StaticMeshActor" or c.endswith("_C") or c in ("Landscape", "BlockingVolume")):
                 continue
             rc = root(pkg, i)
-            mesh, loc, rot, sc = "", (0, 0, 0), (0, 0, 0), (1, 1, 1)
+            mesh, (loc, m, sc) = "", place({})
             if rc is not None:
                 sm = pkg.props(rc).get("StaticMesh")
                 if sm and sm[0] == "ref":
                     mesh = pkg.ref(sm[1]) or ""
-                loc, rot, sc = transform(pkg, rc)
+                loc, m, sc = transform(pkg, rc)
             line = "%-26s %-34s %-28s (%.0f,%.0f,%.0f) yaw %.0f scale (%.2f,%.2f,%.2f)" % (
-                c, e["name"], mesh, loc[0], loc[1], loc[2], rot[1], sc[0], sc[1], sc[2])
+                c, e["name"], mesh, loc[0], loc[1], loc[2], yaw_of(m), sc[0], sc[1], sc[2])
             if pat in line.lower():
                 print(line)
     elif cmd == "passages":

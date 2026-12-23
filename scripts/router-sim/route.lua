@@ -16,10 +16,10 @@
 --   around that point left out: a door the game had open, repeatable),
 --   door=cx,cy,nx,ny,cz[,open] (a house door the router may plan through: its doorway's
 --   middle, the plane's normal, the height, "open" for one without a door of its own;
---   level-dump.py ... doors lists a level's; repeatable), leg=chest|person|door|spot|stepin (the
---   target's last leg is traced as the walk does it, NV.leg_target: a chest at knee height, a
---   person at head height, a door, another side; stepin: a shop without a keeper, the whole
---   search by its rules, NV.is_stepin; default none), chest=x,y,z[,yaw] (a chest stands there:
+--   level-dump.py ... doors lists a level's; repeatable), leg=chest|item|person|door|spot|stepin (the
+--   target's last leg is traced as the walk does it, NV.leg_target: a chest or a hidden item at
+--   knee height, a person at head height, a door, another side; stepin: a shop without a
+--   keeper, the whole search by its rules, NV.is_stepin; default none), chest=x,y,z[,yaw] (a chest stands there:
 --   the level files have none; repeatable), nobody (no pushes of the player's body, as with a
 --   shim without them).
 -- Exit code 0 = found, 1 = not reachable.
@@ -31,7 +31,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 8 then
-  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [door=cx,cy,nx,ny,cz[,open]] [leg=chest|person|door|spot|stepin] [chest=x,y,z[,yaw]] [nobody]\n")
+  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [door=cx,cy,nx,ny,cz[,open]] [leg=chest|item|person|door|spot|stepin] [chest=x,y,z[,yaw]] [nobody]\n")
   os.exit(2)
 end
 local f = assert(io.open(arg[1], "rb"))
@@ -55,8 +55,8 @@ local OPEN = {}
 -- door=cx,cy,nx,ny,cz[,open]: a house door (HouseEnterTriggerBP_C) as M.door_list has it: a
 -- blocked step across its plane, within its width, is a door step (NV.route_slice)
 local DOORS = {}
--- leg=chest|person|door|spot|stepin: how the walk traces the target's last leg (NV.leg_target)
-local LEGS = { chest = true, person = "person", door = "door", spot = "spot", stepin = "stepin" }
+-- leg=chest|item|person|door|spot|stepin: how the walk traces the target's last leg (NV.leg_target)
+local LEGS = { chest = true, item = "item", person = "person", door = "door", spot = "spot", stepin = "stepin" }
 local LEG = nil
 -- chest=x,y,z[,yaw]: a chest's collision
 local CHESTS = {}
@@ -64,7 +64,7 @@ for i = 9, #arg do
   local spec = arg[i]:match("^exitbox=(.+)$")
   local lspec = arg[i]:match("^leg=(.+)$")
   if lspec then
-    assert(LEGS[lspec] ~= nil, "leg=chest|person|door|spot|stepin")
+    assert(LEGS[lspec] ~= nil, "leg=chest|item|person|door|spot|stepin")
     LEG = LEGS[lspec]
     spec = nil
   end

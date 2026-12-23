@@ -38,6 +38,12 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
   682,000, in 13 meshes. Two of them are the rails of a wooden stair, without theirs as big as
   the stair itself: they filled it, and from the upper part of Orewell (T_Cliff_S) no way led
   down. 25 of 70 levels with house doors hold such a mesh.
+- Parts of something tilted (since 2026-12-23 as well): a deck laid as a ramp is a dozen flat
+  pieces, which stood as a step two metres high as long as they took over only the way it is
+  turned. With it a few single things that were missing: the fences of F_Plain_1_1
+  (`KSMapEditorBP2_...`), two bent pieces of the desert's terrain (F_Desert_3_1, a chest on
+  each), roads bent along a line (19), and the plain walls and floors a level holds itself (its
+  BSP, in 51 levels). 50 of the 162 levels with chests changed.
 - What the radar's room model reads out of the game's memory, because no trace meets it:
   `trees` (every tree of the foliage: its foot, how wide and high it is drawn) and `houses`
   (the box each building is drawn in: its middle, bottom and top, the way it is turned,
@@ -77,8 +83,9 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
   the ramp,
   `route.lua ... D_Snow_2_1.lua 18 -1539 under600 5140 350 under1000 eventbox=3780,910,500,200,1000`.
 - `chest=x,y,z[,yaw]` puts a chest there: the game places them (PlacementInfoData), the
-  level files have none. Shut or opened it is an invisible box, 100 wide, from 40 behind its
-  spot to 120 before it, 300 high. `leg=stepin` searches as for a shop without a keeper
+  level files have none. Shut or opened it is an invisible box, 100 wide, 300 high, from 40
+  before its spot (toward the camera, -x: they all face that way) to 120 behind it; a hidden
+  item has none. `leg=stepin` searches as for a shop without a keeper
   (`NV.is_stepin`: the floors by the capsule's profile, its own ledge rule); `nobody` without
   pushes of the player's body (`NV.body_step`), as with a shim that can't do them.
 - `wall=x1,y1,x2,y2` adds a wall a walk learned where it got stuck (`NV.learn_wall`), from
@@ -98,9 +105,10 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
       route.lua ... D_Mount_2_2.lua 7539 1514 3600 4850 1340 2850                              NOT reachable pops=44
       route.lua ... D_Mount_2_2.lua 7539 1514 3600 4850 1340 2850 door=6635,1350,1,0,3650,open found pops=842
       (9467178's main.lua, with the door: NOT reachable pops=45, see `NV.door_slide`)
-- `leg=chest|person|door|spot` traces the last leg to the target as the walk does
+- `leg=chest|item|person|door|spot` traces the last leg to the target as the walk does
   (`NV.leg_target`, `NV.goal_leg_ok`): a cell near the target only counts as the goal if
-  that leg is clear -- a chest's or a door's at knee height, a person's at head height (a
+  that leg is clear -- a chest's, a hidden item's (`item`) or a door's at knee height, a
+  person's at head height (a
   counter in between doesn't stop it, a wall does), a spot's (another side of a person or
   a chest) to 20 short of it with nothing in the way. Without it every cell near the
   target counts. The output then says how many cells' legs were refused (`last legs
@@ -205,7 +213,8 @@ south part's lower floor, which the walk had called "not reachable":
   collision is in the level: shut, unless `open=`), and so the walls learned from bumps
   (`wall=`). The area box comes from the level's own extent, not from the field objects.
 - The terrain stops a trace that comes from above it, none from below, as a heightfield
-  does in the game. Capsules and spheres among a mesh's simple collision are boxes here.
+  does in the game. Capsules and balls among a mesh's simple collision (barrels, posts) have
+  twelve sides here, at most 2 of 100 off the round; until 2026-12-23 they were boxes.
 - The router is cut from `main.lua` in `router.lua`, which `route.lua`, `compare.lua`,
   `via.lua` and the unit tests (`tests/lua/router_test.lua` and `via_test.lua`, made-up
   levels of boxes) share; when a marker moves, it names it. The cut ends at
@@ -255,6 +264,44 @@ and 119 in ten dungeons and routes, none lost; 482 from narrow places in the tow
 walks that got stuck, 2 more that got there, none lost but from two starts on or inside a wall.
 Of the walks out of narrow places a third still gets stuck, before and after, many of them
 from spots nobody gets to.
+
+## Every chest of the game
+
+    python -I -X utf8 scripts\placements.py "<pak>" type=2 > <dir>\places.tsv
+    python -I -X utf8 scripts\level-dump.py <out>\...\T_River_S.umap passages > <dir>\T_River_S.exits.lua
+    python -I -X utf8 scripts\level-dump.py <out>\...\T_River_S.umap doors > <dir>\T_River_S.doors.txt
+    build\shim\lua.exe scripts\router-sim\chests.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\T_River_S.lua T_River_S <dir>\places.tsv exits=<dir>\T_River_S.exits.lua doors=<dir>\T_River_S.doors.txt
+        [only=<label>] [from=all] [time=60] [verbose]
+
+walks to every chest and every hidden item of a level, from where the game puts you as you come
+in, opens it and walks back: "unreachable chest" is what players report most. `placements.py`
+reads who and what the game places from its tables (734 chests, 152 hidden items; also people
+and event boxes, which the level files don't hold either). A line for each way says how it
+went: `there0` "Open" was up on arriving, `there1`, `there2` after the first or second step,
+`side1` to `side3` from another side; `noprompt` it never came, `noway` no way found, `gaveup`
+the walk broke off, `round and round` through more than four doors, `stands` at a shut door
+with nothing behind it, `TIME` the limit for the level is up (`time=`, 60 s; the biggest take
+minutes). Behind it what happened on the way: `direct`, `all4` (over all four grids), `wall`
+(it got stuck and learned a wall), `escape`, `S` (a step the body may not get through),
+`wide<n>` (a search that found nothing, and its traces); the file's head has the rest.
+
+The walk is the mod's own from end to end: `drive.lua` cuts it out of `main.lua` as it is, from
+Backspace on -- the search in slices of 40 ms ten times a second, its cells made a walk, the
+arrow keys, stuck and the walls learned there, "Arrived", the step to the chest and its other
+sides -- and runs it frame by frame against the body of `walk.lua`. The clock is its own: 21
+millionths of a second for a trace and 6 for a push of the body, as in the users' logs, so
+"thirty seconds of searching" means here what it means in the game. A name it doesn't know is an
+error, not a silent nil. `tests/lua/walk_drive_test.lua` uses it for whole walks on made-up
+places: to a chest from behind, round a hedge, to someone behind a counter, into a wall the
+search didn't have, to a chest's other sides.
+
+When the game says "Open" (from its Blueprints KSPlayerCharacter and TreasureBoxBP; the 16
+chests opened in the user's logs agree): you carry a box, up to 100 ahead of your middle, 32 to
+each side, from 18 over your feet to 146, turned to one of four sides. Where it begins to touch
+the chest's solid or the box before its lid, "Open" comes up, and the end of either touch takes
+it away again. Nothing asks what stands between: a chest opens across a bed, from a ledge over
+it, from behind. `NV.CHEST_BOXES` in `main.lua` has the boxes.
 
 ## Walking, and what the wall radar says
 

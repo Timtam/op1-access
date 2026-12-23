@@ -6,11 +6,15 @@
 --     opts.doors = house doors as M.door_list has them: { name, x, y, z, cx, cy, cz, nx, ny,
 --     open = no door of its own },
 --     opts.norise = no ledge rule, opts.nobody = no pushes of the player's body, as with a
---     shim without them, opts.log = a function for the router's log lines)
+--     shim without them, opts.log = a function for the router's log lines, opts.clock = the
+--     clock its time limits go by: a fixed one makes a batch's results the same on a busy PC)
 --   Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk) -> res ("found" / "fail"), node,
---     job (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls;
---     legchk = how the last leg is traced, NV.leg_target: true a chest, "person", "door",
---     "spot", nil none; "stepin" = a shop without a keeper, NV.is_stepin: its own search)
+--     job (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls,
+--     "keep" = the ones NV learned so far;
+--     legchk = how the last leg is traced, NV.leg_target: true a chest, "item" a hidden item,
+--     "person", "door", "spot", nil none; "stepin" = a shop without a keeper, NV.is_stepin:
+--     its own search)
+--   Router.run(NV, job) -> the same for a job of the router's own (NV.trail_retry's)
 --   Router.cells(NV, R, node) -> the game's "ROUTE cells" text, the route's points
 --   Router.open(W, x, y, z) -> how many solids around that point were left out
 --   Router.door("cx,cy,nx,ny,cz[,open]") -> a door for opts.doors
@@ -62,6 +66,7 @@ function Router.new(src, W, opts)
     coroutine = setmetatable({}, { __index = function(_, k)
       error("coroutine." .. tostring(k) .. ": no coroutines in the mod (UE4SS's functions fail in them)", 2)
     end }),
+    os = opts.clock and { clock = opts.clock } or os,
     LOG = opts.log or function() end }, { __index = _G })
   -- the grid A*, floors, the ledge rule, slides, the learned walls, the search box and its
   -- retries
@@ -86,15 +91,19 @@ end
 
 function Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk)
   NV.abox = nil
-  NV.walls = { key = nil, list = {} }
-  for _, v in ipairs(walls or {}) do   -- (on the start's floor, as the walk learned them)
+  if walls ~= "keep" or not NV.walls then NV.walls = { key = nil, list = {} } end
+  for _, v in ipairs(walls ~= "keep" and walls or {}) do   -- (on the start's floor, as the walk learned them)
     NV.wall_add(v[1], v[2], v[3], v[4], sz + 82)
   end
   local R = NV.route_job("walk", tx, ty, tz, sx, sy, sz + 82)
   if legchk == "stepin" then   -- (as nav_route_begin sets it up)
     R.stepin, R.groundch, legchk = true, "pawn", false
   end
-  R.legchk = legchk or false   -- (the last leg's kind, NV.leg_target: true chest, "person", "door", "spot")
+  R.legchk = legchk or false   -- (the last leg's kind, NV.leg_target)
+  return Router.run(NV, R)
+end
+
+function Router.run(NV, R)
   local res, node, R0
   while true do
     res, node = NV.route_slice(R, 1e9, 1e9, nil)
@@ -125,7 +134,8 @@ function Router.cells(NV, R, node)
       w = true }
     if nd.k == R.startk then break end
     local par = R.came[nd.k]
-    local w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k])
+    local w = nd.w   -- (kept on the cell since 2026-12-23)
+    if w == nil then w = par and (R.ecache[par.k .. ">" .. nd.k] or R.ecache[nd.k .. ">" .. par.k]) end
     pts[#pts].w = w
     local t = (w == "soft") and "s" or (w == "wall" and "S" or (type(w) == "number" and "D" or ""))
     if par and par.x ~= nd.x and par.y ~= nd.y then
@@ -171,7 +181,8 @@ function Router.door(spec)
 end
 
 -- a chest's solid: opened or shut (ObjMD_Treasure_A_01, A_02) it is one invisible box, 100
--- wide and 300 high, from 40 behind its spot to 120 before it (the way it faces)
+-- wide and 300 high, from 40 before its spot to 120 behind it. They all face the camera (-x,
+-- yaw 0: SpawnDir of all 734). NV.CHEST_BOXES in main.lua. A hidden item has none
 function Router.chest(x, y, z, yaw)
   local c, s = math.cos(math.rad(yaw or 0)), math.sin(math.rad(yaw or 0))
   local pl, b = {}, { math.huge, -math.huge, math.huge, -math.huge }

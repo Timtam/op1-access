@@ -22,7 +22,11 @@ What collides in an area level (UE 4.18 cooked):
   in the BodySetup, cooked for PhysX: each becomes a plate 1 thick.
 - Foliage: a mesh with many instances (trees, rocks, tall grass), each with a matrix.
 - The terrain (103 of the 244 area levels, the snow hills among them): a Landscape's
-  heightfields, 7 to 127 quads square, their heights cooked for PhysX.
+  heightfields, 7 to 127 quads square, their heights cooked for PhysX. Two parts of the
+  whole game, both in F_Desert_3_1 and each with a chest on it, have points pulled
+  sideways: those are triangles, as below.
+- What the level itself holds a body for: road meshes bent along a spline (19), and its BSP,
+  a few plain walls and floors in 51 levels, by their triangles.
 - BlockingVolumes: invisible walls, filled water and off-map areas, bridge decks. Channel 0
   (the router's floor and wall traces) doesn't see them, the capsule's own profile does.
 
@@ -84,22 +88,7 @@ def script(name):
 
 
 ld = script("level-dump")
-
-
-def rotmat(pitch, yaw, roll):
-    """UE's FRotationMatrix rows: the local X, Y and Z axes in world space"""
-    sp, cp = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
-    sy, cy = math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
-    sr, cr = math.sin(math.radians(roll)), math.cos(math.radians(roll))
-    return ((cp * cy, cp * sy, sp),
-            (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
-            (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp))
-
-
-def apply(m, v):
-    return (v[0] * m[0][0] + v[1] * m[1][0] + v[2] * m[2][0],
-            v[0] * m[0][1] + v[1] * m[1][1] + v[2] * m[2][1],
-            v[0] * m[0][2] + v[1] * m[1][2] + v[2] * m[2][2])
+rotmat, apply = ld.rotmat, ld.apply
 
 
 def hull_corners(ce):
@@ -122,8 +111,8 @@ def hull_corners(ce):
     return out
 
 
-def box_corners(c, rot, hx, hy, hz):
-    m = rotmat(*rot)
+def box_corners(c, m, hx, hy, hz):
+    """a box's corners, from its middle, its turn (rotmat) and half its size"""
     out = []
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -293,8 +282,7 @@ def trees(level, game, names):
     game.fetch({path for _, _, path in found})
     out = []
     for i, e, path in found:
-        loc, rot, sc = game.transform(level, i)
-        m = rotmat(*rot)
+        loc, m, sc = game.transform(level, i)
         mid, half = game.mesh_info(path)[0] or ((0, 0, 0), (0, 0, 0))
         names.append([path.rsplit("/", 1)[1], level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "", ""])
         for t in instances(level.data(i)):
@@ -328,8 +316,8 @@ def houses(level, game, names):
         box = game.mesh_info(path)[0]
         if not box:
             continue
-        loc, rot, sc = game.transform(level, i)
-        m = rotmat(0.0, rot[1], 0.0)
+        loc, m, sc = game.transform(level, i)
+        m = rotmat(0.0, ld.yaw_of(m), 0.0)
         d = apply(m, tuple(box[0][k] * sc[k] for k in range(3)))
         ux, uy, _ = apply(m, (1.0, 0.0, 0.0))
         hx, hy, hz = (abs(box[1][k] * sc[k]) for k in range(3))
@@ -482,20 +470,11 @@ class Game:
         return "DefaultPhysicalMaterial"
 
     def transform(self, pkg, ci, depth=0):
-        """a component's location, rotation, scale in the level (the parents' yaw only, as
-        level-dump.py; the Blueprints here attach without pitch or roll)"""
+        """a component's place, turn (rotmat) and size in the level"""
         d = self.full(pkg, ci)[0]
-        loc = d.get("RelativeLocation", (0.0, 0.0, 0.0))
-        rot = d.get("RelativeRotation", (0.0, 0.0, 0.0))
-        sc = d.get("RelativeScale3D", (1.0, 1.0, 1.0))
         att = d.get("AttachParent")
-        if att and att[0] == "ref" and att[1] > 0 and depth < 8:
-            ploc, prot, psc = self.transform(pkg, att[1] - 1, depth + 1)
-            x, y = ld.rotz(loc[0] * psc[0], loc[1] * psc[1], prot[1])
-            loc = (ploc[0] + x, ploc[1] + y, ploc[2] + loc[2] * psc[2])
-            rot = tuple(a + c for a, c in zip(prot, rot))
-            sc = (sc[0] * psc[0], sc[1] * psc[1], sc[2] * psc[2])
-        return loc, rot, sc
+        up = att and att[0] == "ref" and att[1] > 0 and depth < 8
+        return ld.place(d, self.transform(pkg, att[1] - 1, depth + 1) if up else None)
 
 
 def main():
@@ -528,11 +507,11 @@ def main():
             else:
                 comps += [(path, flags, tf, m, len(names)) for m in instances(level.data(i))]
             packages.add(path)
-        elif c.startswith("KSMapEditorBP_") and c.endswith("_Collision_C"):
+        elif c.startswith("KSMapEditorBP") and c.endswith("_Collision_C"):   # (F_Plain_1_1's: KSMapEditorBP2_)
             path = import_package(level, e["class"])
             if path:
                 rc = ld.root(level, i)
-                tf = game.transform(level, rc) if rc is not None else ((0, 0, 0), (0, 0, 0), (1, 1, 1))
+                tf = game.transform(level, rc) if rc is not None else ld.place({})
                 names.append(["", e["name"], "DefaultPhysicalMaterial"])
                 comps.append(("BP:" + path, 1 | 2 | 4, tf, None, len(names)))
                 packages.add(path)
@@ -578,48 +557,100 @@ def main():
         hi = [max(p[k] for p in (a, b, c, *low)) for k in range(3)]
         solids.append((flags | 8, (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]), pl, who))
 
-    # meshes: their BodySetup's simple collision, or their triangles
+    sides = [(math.cos(k * math.pi / 6), math.sin(k * math.pi / 6)) for k in range(12)]
+
+    def add_round(cen, turn, r, half, w, flags, who):
+        """a capsule upright on its own z, half as long as `half` with its round ends (None: a
+        ball), as a body with twelve sides whose ends slant in two steps. It stays round whatever
+        its component's size (the engine: the greater of x and y for a capsule's radius, z for
+        its length; the least of all three for a ball's). Until 2026-12-23 it was its box, and
+        at its corners a gap came out too narrow: in Flammhuld (T_Snow_L_A) a hidden item lies
+        behind a barrel, 100 between that and a fence, in the box 80"""
+        o = w(cen)
+        ax = [[a - b for a, b in zip(w(tuple(c + t for c, t in zip(cen, row))), o)] for row in turn]
+        size = [math.sqrt(sum(a * a for a in v)) for v in ax]
+        if min(size) < 1e-4:
+            return
+        ux, uy, uz = ([a / ln for a in v] for v, ln in zip(ax, size))
+        top = half * size[2] if half else r * min(size)
+        rad = min(r * max(size[:2]), top) if half else top
+        f = rad * 0.983   # (to its sides: as much inside the circle as their corners are out of it)
+        end = [(f, top - rad), (f * 0.7071, top - rad + rad * 0.7071), (0.0, top)]
+        pl = []
+        for c, s in sides:
+            out = [c * a + s * b for a, b in zip(ux, uy)]
+            pl.append((*out, sum(a * b for a, b in zip(out, o)) + f))
+            for (r0, h0), (r1, h1) in zip(end, end[1:]):
+                ln = math.hypot(h1 - h0, r0 - r1)
+                a, b = (h1 - h0) / ln, (r0 - r1) / ln
+                for up in (b, -b):
+                    n = [a * p + up * q for p, q in zip(out, uz)]
+                    pl.append((*n, sum(p * q for p, q in zip(n, o)) + a * r0 + b * h0))
+        b = []
+        for k in range(3):
+            e = abs(uz[k]) * (top - rad) + rad * 1.018
+            b += [o[k] - e, o[k] + e]
+        solids.append((flags, tuple(b), pl, who))
+
+    def body_elements(p, i):
+        """what BodySetup i of a package is made of: its simple collision's convexes ("c",
+        corners), boxes ("b", middle, turn, half sizes), capsules and balls ("r", middle, turn,
+        radius, half the length), or its triangles ("t")"""
+        pr, els = p.props(i), []
+        if no_collision(pr.get("DefaultInstance")):
+            return els
+        # (complex as simple: the game goes by the mesh's triangles, not these hulls -- a
+        # bridge's end pieces, filled, stood as a ridge up to 344 high where a walk in the
+        # game crossed the bridge flat, the Höhle der Echsenmenschen, D_Desert_2_1)
+        if pr.get("CollisionTraceFlag") == "CTF_UseComplexAsSimple":
+            return [("t", tri) for tri in triangles(p.data(i))]
+        ag = pr.get("AggGeom", {}) or {}
+        for ce in ag.get("ConvexElems", []):
+            vs = hull_corners(ce)
+            if vs:
+                els.append(("c", vs))
+        for be in ag.get("BoxElems", []):
+            els.append(("b", (tuple(be.get("Center", (0, 0, 0))), tuple(be.get("Rotation", (0, 0, 0))),
+                              be.get("X", 0) / 2, be.get("Y", 0) / 2, be.get("Z", 0) / 2)))
+        for se in ag.get("SphylElems", []):
+            r, ln = se.get("Radius", 0), se.get("Length", 0)
+            els.append(("r", (tuple(se.get("Center", (0, 0, 0))), tuple(se.get("Rotation", (0, 0, 0))), r, ln / 2 + r)))
+        for se in ag.get("SphereElems", []):
+            els.append(("r", (tuple(se.get("Center", (0, 0, 0))), (0, 0, 0), se.get("Radius", 0), None)))
+        return els
+
+    # a mesh's: its BodySetup's
     geo = {}
 
     def mesh_elements(path):
-        if path in geo:
-            return geo[path]
-        els = []
-        p = game.package(path)
-        for i, e in enumerate(p.exports if p else []):
-            if p.cls(e) != "BodySetup":
-                continue
-            pr = p.props(i)
-            if no_collision(pr.get("DefaultInstance")):
-                continue
-            # (complex as simple: the game goes by the mesh's triangles, not these hulls -- a
-            # bridge's end pieces, filled, stood as a ridge up to 344 high where a walk in the
-            # game crossed the bridge flat, the Höhle der Echsenmenschen, D_Desert_2_1)
-            if pr.get("CollisionTraceFlag") == "CTF_UseComplexAsSimple":
-                els += [("t", tri) for tri in triangles(p.data(i))]
-                continue
-            ag = pr.get("AggGeom", {}) or {}
-            for ce in ag.get("ConvexElems", []):
-                vs = hull_corners(ce)
-                if vs:
-                    els.append(("c", vs))
-            for be in ag.get("BoxElems", []):
-                els.append(("b", (tuple(be.get("Center", (0, 0, 0))), tuple(be.get("Rotation", (0, 0, 0))),
-                                  be.get("X", 0) / 2, be.get("Y", 0) / 2, be.get("Z", 0) / 2)))
-            for se in ag.get("SphylElems", []):   # (capsules: their box)
-                r, ln = se.get("Radius", 0), se.get("Length", 0)
-                els.append(("b", (tuple(se.get("Center", (0, 0, 0))), tuple(se.get("Rotation", (0, 0, 0))),
-                                  r, r, ln / 2 + r)))
-            for se in ag.get("SphereElems", []):
-                r = se.get("Radius", 0)
-                els.append(("b", (tuple(se.get("Center", (0, 0, 0))), (0, 0, 0), r, r, r)))
-        geo[path] = els
-        return els
+        if path not in geo:
+            p = game.package(path)
+            geo[path] = [el for i, e in enumerate(p.exports if p else []) if p.cls(e) == "BodySetup"
+                         for el in body_elements(p, i)]
+        return geo[path]
 
     nmesh = nbox = ntri = 0
+
+    def put(els, w, flags, who):
+        """a body's elements, each corner put into the level by w"""
+        nonlocal nmesh, ntri
+        for kind, el in els:
+            if kind == "t":
+                add_plate(*(w(v) for v in el), flags, who)
+                ntri += 1
+                continue
+            if kind == "c":
+                add([w(v) for v in el], flags, who)
+            elif kind == "r":
+                cen, brot, r, half = el
+                add_round(cen, rotmat(*brot), r, half, w, flags, who)
+            else:
+                cen, brot, hx, hy, hz = el
+                add([w(v) for v in box_corners(cen, rotmat(*brot), hx, hy, hz)], flags, who)
+            nmesh += 1
+
     reach = {}   # (each component's drawn bounds)
-    for path, flags, (loc, rot, sc), inst, who in comps:
-        m = rotmat(*rot)
+    for path, flags, (loc, m, sc), inst, who in comps:
         if path.startswith("BP:"):
             # a KSMapEditor collision Blueprint: its BoxComponent templates (fences)
             p = game.package(path[3:])
@@ -630,12 +661,8 @@ def main():
                 if no_collision(pr.get("BodyInstance")):
                     continue
                 be = pr.get("BoxExtent", (32.0, 32.0, 32.0))
-                bs = pr.get("RelativeScale3D", (1.0, 1.0, 1.0))
-                bl = pr.get("RelativeLocation", (0.0, 0.0, 0.0))
-                d = apply(m, (bl[0] * sc[0], bl[1] * sc[1], bl[2] * sc[2]))
-                c = (loc[0] + d[0], loc[1] + d[1], loc[2] + d[2])
-                brot = tuple(a + b for a, b in zip(rot, pr.get("RelativeRotation", (0.0, 0.0, 0.0))))
-                add(box_corners(c, brot, be[0] * bs[0] * sc[0], be[1] * bs[1] * sc[1], be[2] * bs[2] * sc[2]), flags, who)
+                c, bm, bs = ld.place(pr, (loc, m, sc))
+                add(box_corners(c, bm, *(a * b for a, b in zip(be, bs))), flags, who)
                 nbox += 1
             continue
 
@@ -645,41 +672,54 @@ def main():
             d = apply(m, (v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]))
             return (loc[0] + d[0], loc[1] + d[1], loc[2] + d[2])
         if info[path][0]:
-            pts = [w(v) for v in box_corners(info[path][0][0], (0.0, 0.0, 0.0), *info[path][0][1])]
+            pts = [w(v) for v in box_corners(info[path][0][0], rotmat(0, 0, 0), *info[path][0][1])]
             r = reach.setdefault(who, [math.inf, -math.inf] * 3)
             for k in range(3):
                 r[2 * k] = min(r[2 * k], *(p[k] for p in pts))
                 r[2 * k + 1] = max(r[2 * k + 1], *(p[k] for p in pts))
-        for kind, el in mesh_elements(path):
-            if kind == "t":
-                add_plate(*(w(v) for v in el), flags, who)
-                ntri += 1
-                continue
-            if kind == "c":
-                add([w(v) for v in el], flags, who)
-            else:
-                cen, brot, hx, hy, hz = el
-                add([w(v) for v in box_corners(cen, brot, hx, hy, hz)], flags, who)
-            nmesh += 1
+        put(mesh_elements(path), w, flags, who)
+
+    # bodies the level itself holds: a road mesh bent along a spline has its own, and each
+    # piece of the level's BSP (its triangles)
+    held = {"SplineMeshComponent": "BodySetup", "ControlPointMeshComponent": "BodySetup",
+            "ModelComponent": "ModelBodySetup"}
+    for i, e in enumerate(level.exports):
+        key = held.get(level.cls(e))
+        r = level.props(i).get(key) if key else None
+        if not (r and r[0] == "ref" and r[1] > 0):
+            continue
+        pr, path = game.full(level, i)
+        els, flags = body_elements(level, r[1] - 1), body_flags(pr.get("BodyInstance"))
+        if not (els and flags):
+            continue
+        tf = game.transform(level, i)
+        names.append([path.rsplit("/", 1)[1] if path else "", level.exports[e["outer"] - 1]["name"] if path else "",
+                      "DefaultPhysicalMaterial"])
+        put(els, lambda v: ld.place({"RelativeLocation": v}, tf)[0], flags, len(names))
 
     # the terrain
     terrain, lands = [], {}
     for i, e in enumerate(level.exports):
-        if level.cls(e) != "LandscapeHeightfieldCollisionComponent":
+        c = level.cls(e)
+        if c not in ("LandscapeHeightfieldCollisionComponent", "LandscapeMeshCollisionComponent"):
             continue
         land = level.props(e["outer"] - 1) if e["outer"] > 0 else {}
         if no_collision(land.get("BodyInstance")):
             continue
+        loc, m, sc = game.transform(level, i)
+        if e["outer"] not in lands:
+            r = land.get("LandscapeMaterial")
+            path = import_package(level, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
+            names.append(["", level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "",
+                          path.rsplit("/", 1)[1] if path else "DefaultPhysicalMaterial"])
+            lands[e["outer"]] = len(names)
+        if c == "LandscapeMeshCollisionComponent":
+            put([("t", t) for t in triangles(level.data(i))],
+                lambda v: ld.place({"RelativeLocation": v}, (loc, m, sc))[0], 3, lands[e["outer"]])
+            continue
         f = heightfield(level.data(i))
         if f:
-            loc, rot, sc = game.transform(level, i)
-            a, b = ld.rotz(sc[0], 0.0, rot[1]), ld.rotz(0.0, sc[1], rot[1])
-            if e["outer"] not in lands:
-                r = land.get("LandscapeMaterial")
-                path = import_package(level, r[1]) if isinstance(r, tuple) and r[0] == "ref" else None
-                names.append(["", level.exports[e["outer"] - 1]["name"] if e["outer"] > 0 else "",
-                              path.rsplit("/", 1)[1] if path else "DefaultPhysicalMaterial"])
-                lands[e["outer"]] = len(names)
+            a, b = tuple(k * sc[0] for k in m[0][:2]), tuple(k * sc[1] for k in m[1][:2])
             terrain.append((*loc, *a, *b, sc[2] / 128.0, *f, lands[e["outer"]]))
 
     wood, built = trees(level, game, names), houses(level, game, names)
@@ -692,12 +732,11 @@ def main():
         rc = ld.root(level, i)
         if rc is None:
             continue
-        loc, rot, sc = game.transform(level, rc)
+        loc, m, sc = game.transform(level, rc)
         body = level.props(rc).get("BrushBodySetup")
         if not (body and body[0] == "ref" and body[1] > 0):
             continue
         agg = level.props(body[1] - 1).get("AggGeom", {})
-        m = rotmat(*rot)
         for ce in (agg.get("ConvexElems", []) if isinstance(agg, dict) else []):
             pts = []
             for v in hull_corners(ce):
