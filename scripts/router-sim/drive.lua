@@ -30,6 +30,13 @@ local Router, Follow = dofile(dir .. "router.lua"), dofile(dir .. "follow.lua")
 -- takes it away
 Drive.CHEST = { { -40, 120, -50, 50, 0, 300 }, { -130, -50, -40, 40, 0, 80 } }
 Drive.ITEM = { { -40, 40, -40, 40, 0, 80 } }
+-- does what the body b carries, turned to (fx, fy), touch the box q of something at t?
+function Drive.touch(b, fx, fy, q, t)
+  local x0, x1 = b.x + math.min(0, fx * 100) - math.abs(fy) * 32, b.x + math.max(0, fx * 100) + math.abs(fy) * 32
+  local y0, y1 = b.y + math.min(0, fy * 100) - math.abs(fx) * 32, b.y + math.max(0, fy * 100) + math.abs(fx) * 32
+  return x0 < t.x + q[2] and x1 > t.x + q[1] and y0 < t.y + q[4] and y1 > t.y + q[3]
+    and b.z - 64 < t.z + q[6] and b.z + 64 > t.z + q[5]
+end
 
 -- what a trace takes in the game, and a push of the body (seconds; from the users' logs): a
 -- search runs in slices of 40 ms, ten a second (nav_route_step)
@@ -140,12 +147,9 @@ function Drive.new(src, W, opts)
     if (b.ky or 0) ~= 0 then b.fx, b.fy = 0, b.ky elseif (b.kx or 0) ~= 0 then b.fx, b.fy = b.kx, 0 end
     if S.kind == "chest" or S.kind == "item" then
       local fx, fy = b.fx or 0, b.fy or 0
-      local x0, x1 = b.x + math.min(0, fx * 100) - math.abs(fy) * 32, b.x + math.max(0, fx * 100) + math.abs(fy) * 32
-      local y0, y1 = b.y + math.min(0, fy * 100) - math.abs(fx) * 32, b.y + math.max(0, fy * 100) + math.abs(fx) * 32
       local on, off, here = false, false, (fx ~= 0 or fy ~= 0) and (not S.only or S.only(b))
       for i, q in ipairs(S.kind == "item" and Drive.ITEM or Drive.CHEST) do
-        local touch = here and x0 < t.x + q[2] and x1 > t.x + q[1] and y0 < t.y + q[4] and y1 > t.y + q[3]
-          and b.z - 64 < t.z + q[6] and b.z + 64 > t.z + q[5]
+        local touch = here and Drive.touch(b, fx, fy, q, t)
         if touch and not S.on[i] then on = true elseif S.on[i] and not touch then off = true end
         S.on[i] = touch
       end

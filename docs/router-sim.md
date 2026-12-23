@@ -272,7 +272,7 @@ from spots nobody gets to.
     python -I -X utf8 scripts\level-dump.py <out>\...\T_River_S.umap doors > <dir>\T_River_S.doors.txt
     build\shim\lua.exe scripts\router-sim\chests.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\T_River_S.lua T_River_S <dir>\places.tsv exits=<dir>\T_River_S.exits.lua doors=<dir>\T_River_S.doors.txt
-        [only=<label>] [from=all] [time=60] [verbose]
+        [only=<label>] [from=all] [time=60] [verbose] [reach]
 
 walks to every chest and every hidden item of a level, from where the game puts you as you come
 in, opens it and walks back: "unreachable chest" is what players report most. `placements.py`
@@ -302,6 +302,17 @@ each side, from 18 over your feet to 146, turned to one of four sides. Where it 
 the chest's solid or the box before its lid, "Open" comes up, and the end of either touch takes
 it away again. Nothing asks what stands between: a chest opens across a bed, from a ledge over
 it, from behind. `NV.CHEST_BOXES` in `main.lua` has the boxes.
+
+All 166 levels with chests take ten minutes on nine cores. 2026-12-23, before (ff9f5bb) and
+after the changes found this way (`docs/known-issues.md`, "Every chest and hidden item walked
+to"): 727 and 733 of the 734 chests opened and left again, 148 and 152 of the 152 hidden
+items; of 1,795 and 1,794 walks 35 and 3 got stuck on their way.
+
+`reach` checks a "no way" without the router: the body let loose from every way in, 55 on at a
+time in eight directions, off ledges too -- which chests does it come by near enough to open
+them? The 24 ways to a chest for which the search had found none really were none: parts of a
+dungeon joined only through another level, and the pit in Yvon's birthplace. (A dungeon takes
+up to two minutes, a field more than a quarter of an hour: `time=`.)
 
 ## Walking, and what the wall radar says
 

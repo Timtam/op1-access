@@ -3,7 +3,7 @@
 -- (drive.lua), on the level's collision. See docs/router-sim.md.
 --
 -- Usage: lua chests.lua <main.lua> <world.lua> <level> <places.tsv> [doors=<file>] [exits=<lua>]
---          [only=<label>] [from=all] [time=60] [verbose]
+--          [only=<label>] [from=all] [time=60] [verbose] [reach]
 --   places.tsv: scripts/placements.py "<pak>" type=2 (TrsrBx_... = a chest, HdnPnt_... = a
 --     hidden item)
 --   doors: the level's house doors (what level-dump.py ... doors prints); the body finds them
@@ -19,6 +19,10 @@
 -- trail<n> (from so far back on your trail), D a door, wall (learned where it got stuck),
 -- escape, S a way with a step the body may not get through, wide<n> traces for a search that
 -- failed.
+--   reach: no walks; the body let loose from every start, 55 on at a time in the eight
+--     directions, off ledges too: which places does it come by that open from there? What the
+--     search calls "no way" can be checked against that. A line per start and place: level,
+--     label, reach, yes / no / TIME, from where, how many spots, seconds, the first that opens it
 local dir = arg[0]:match("^(.*[/\\])") or ""
 local World, Router, Drive = dofile(dir .. "world.lua"), dofile(dir .. "router.lua"), dofile(dir .. "drive.lua")
 if #arg < 4 then
@@ -166,6 +170,53 @@ local function out(g, way, from, w)
   local b = S.me
   print(table.concat({ LEVEL, g.label, way, w.how, from, tostring(w.searches), tostring(w.presses), string.format("%.0fs", w.secs),
     string.format("%.0f,%.0f,%.0f", b.x, b.y, b.floor or b.z - 82), w.notes }, "\t"))
+end
+-- everywhere the body gets to from a start (reach); -> its spots, whether the time ran out
+local function reach(e)
+  local legs = dofile(dir .. "follow.lua").legs(WB)
+  local function key(b) return string.format("%d,%d,%d", b.x // 55, b.y // 55, b.floor // 60) end
+  local spots, seen, i = { S.stand(e.x, e.y, e.z) }, {}, 1
+  while spots[i] do
+    local b = spots[i]
+    for a = 0, 7 do
+      if os.clock() - T0 > LIMIT then return spots, true end
+      local dx, dy = math.cos(a * math.pi / 4), math.sin(a * math.pi / 4)
+      local c = { x = b.x, y = b.y, z = b.z, v = 600, floor = b.floor, up = b.up, n = b.n }
+      for _ = 1, 4 do
+        if legs.step(c, dx, dy, 0.05) < 1 or not c.floor or (c.x - b.x) * dx + (c.y - b.y) * dy > 50 then break end
+      end
+      for _ = 1, 30 do   -- (over an edge: down)
+        if c.floor then break end
+        legs.step(c, 0, 0, 0.05)
+      end
+      local k = c.floor and key(c)
+      if k and not seen[k] then seen[k], spots[#spots + 1] = true, c end
+    end
+    i = i + 1
+  end
+  return spots, false
+end
+if OPT.reach then
+  for _, e in ipairs(STARTS) do
+    local t = os.clock()
+    local spots, over = reach(e)
+    for _, g in ipairs(GOALS) do
+      if not OPT.only or g.label:find(OPT.only, 1, true) then
+        local at
+        for _, b in ipairs(spots) do
+          for _, q in ipairs(g.kind == "item" and Drive.ITEM or Drive.CHEST) do
+            for _, f in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+              if not at and Drive.touch(b, f[1], f[2], q, g) then at = b end
+            end
+          end
+          if at then break end
+        end
+        print(table.concat({ LEVEL, g.label, "reach", at and "yes" or (over and "TIME" or "no"), "from " .. e.nm, #spots,
+          string.format("%.0fs", os.clock() - t), at and string.format("%.0f,%.0f,%.0f", at.x, at.y, at.floor) or "" }, "\t"))
+      end
+    end
+  end
+  os.exit(0, true)
 end
 local n = 0
 for _, g in ipairs(GOALS) do
