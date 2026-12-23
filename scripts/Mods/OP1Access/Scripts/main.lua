@@ -528,25 +528,53 @@ M.ends_lower_word = function(s)
     w = w:gsub("^[%(%[\"']+", ""):gsub("^\226\128[\152\156\158]", "")
     return w:find("^%l") ~= nil or w:find("^\195[\159-\191]") ~= nil
 end
+-- The last character of s before the quotes and brackets that close it, and those.
+M.last_char = function(s)
+    local shut = ""
+    while true do
+        local c = s:match("[\1-\127\194-\244][\128-\191]*$")
+        if not c or not ("\"')]»«”“’‘」』】）"):find(c, 1, true) then return c, shut end
+        s, shut = s:sub(1, -#c - 1), c .. shut
+    end
+end
+-- Is there a pause at the end of s already? What closes a sentence counts with it
+-- ("... misslingt.)", "... Klinge noch?“"), a word in brackets alone is no pause
+-- ("(Flachland)"), and Chinese and Japanese have marks of their own width.
+M.ends_in_pause = function(s)
+    local c = M.last_char(s)
+    return c ~= nil and (".!?:;,…–—─⋯。！？：；，、｡"):find(c, 1, true) ~= nil
+end
+-- Does a sentence go on over the break from `line` to `after`, both of one piece?
+-- Looked up in all of the game's texts (2026-12-23): where a break without a mark parts
+-- names or values ("Geburtsort: Klippenland"), the line has 39 characters at most, a
+-- wrapped sentence is longer ("... in einem kleinen Tal im Hochland\nEuer Brot als ...").
+-- Chinese has neither capitals nor spaces and wraps wherever the line is full; only a
+-- "label: value" line, a closing bracket and a new "・" part things there.
+M.goes_on = function(line, after)
+    if after:find("^%(") or M.ends_lower_word(line) then return true end
+    if (utf8.len(line) or #line) >= 45 then return true end
+    local c, shut = M.last_char(line)
+    local b1, b2 = (c or ""):byte(1, 2)
+    return b1 ~= nil and (b1 > 0xE2 or (b1 == 0xE2 and b2 >= 0xBA))   -- U+2E80 and up
+        and not shut:find("）", 1, true) and after:sub(1, 3) ~= "・"
+        and not line:find("：", 1, true) and not line:find(":", 1, true)
+end
 M.join_text = function(parts)
     local out = ""
     for _, part in ipairs(parts) do
-        local inner = false        -- a later line of this same piece
+        local last = nil        -- the line before, of this same piece
         for line in (tostring(part) .. "\n"):gmatch("(.-)\r?\n") do
             line = line:gsub("^%s+", ""):gsub("%s+$", "")
             if line ~= "" then
                 if out == "" then
                     out = line
-                -- (also after a sentence closed in brackets, "... misslingt.)", and before a
-                -- bracket that goes on the line before: "Nach Atlasdamm\n(Flachland) reisen?")
-                elseif out:find("[%.!%?:;,]$") or out:find("[%.!%?]%)$") or out:find("\226\128\166$")
-                    or line:find("^%l") or line:find("^\195[\159-\191]")
-                    or (inner and (M.ends_lower_word(out) or line:find("^%("))) then
+                elseif M.ends_in_pause(out) or line:find("^%l") or line:find("^\195[\159-\191]")
+                    or (last and M.goes_on(last, line)) then
                     out = out .. " " .. line
                 else
                     out = out .. ". " .. line
                 end
-                inner = true
+                last = line
             end
         end
     end

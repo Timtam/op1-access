@@ -219,6 +219,13 @@ turns that section into the next version and uses it as the release notes.
   “elementarer Angriff”, “elementare Verteidigung” and “Genauigkeit”. In Chinese the effects
   on critical hits use the game's word as well.
 
+### Menus
+
+- In Chinese, texts of several lines are read without extra full stops. The mod set one at
+  nearly every line break, behind the text's own commas and in the middle of sentences, in
+  almost every description of a skill. In German two of the travelers' introductions had one
+  too many.
+
 ## [0.3.0] - 2026-12-20
 
 ### Exploring

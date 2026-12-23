@@ -29,7 +29,7 @@ local function chunk(text, name)
     assert(load(text, "=" .. name, "t", env))()
 end
 chunk(source:match("(M%.TRAVELERS = {.-}\n)"), "TRAVELERS")
-for _, name in ipairs({ "ends_lower_word", "join_text", "addr_of", "obj_live", "live_ptr" }) do
+for _, name in ipairs({ "ends_lower_word", "last_char", "ends_in_pause", "goes_on", "join_text", "addr_of", "obj_live", "live_ptr" }) do
     chunk(source:match("(M%." .. name .. " = function%(.-\nend)\n"), name)
 end
 -- the whole reader: from the do-block to the story pages' comment
