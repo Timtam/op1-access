@@ -122,6 +122,16 @@ do
     check(near(w.floor(1110, 2020, 900), 50 + 80) and near(w.floor(1120, 2010, 900), 50 + 80), "and both of the next quad, on either side of its diagonal")
 end
 
+-- a ray along a terrain's edge, which comes out a hair outside its first row (2026-12-23,
+-- D_Snow_2_1: an error in the middle of a search)
+do
+    local w = W.load({ terrain = { { 1333 / 7, -290, 0, -53.523042237362148, 8.394012063191628, -8.394012063191628,
+        -53.523042237362148, 1, 3, 2, { 25, 33, 19, 49, 25, 25 }, 1 } } })
+    local ok, err = pcall(w.line_blocked, nil, nil, 187.9721107615735, -305.66321885700944, 200, 185.47498150630682,
+        -321.58575430199346, -200, "pawn")
+    check(ok, "along its edge: " .. tostring(err))
+end
+
 -- what a ray hit has its names, a terrain and a solid (the nearer one's); an older file has none
 do
     local t = terrain(0, function() return 0 end)

@@ -60,7 +60,8 @@ local function field_hit(f, sx, sy, sz, dx, dy, dz)
     local te = math.min(t1, next_line(su, du, t), next_line(sv, dv, t), next_line(su - sv, du - dv, t))
     local m = (t + te) / 2
     local u, v = su + m * du, sv + m * dv
-    local i, j = math.min(floor(u), f.nu - 2), math.min(floor(v), f.nv - 2)
+    -- (on the field's edge u or v may come out a hair under 0)
+    local i, j = math.max(0, math.min(floor(u), f.nu - 2)), math.max(0, math.min(floor(v), f.nv - 2))
     local k = i * f.nv + j + 1
     local h00, h11 = f.h[k], f.h[k + f.nv + 1]
     local gu, gv   -- (the triangle's slope along u and v)
@@ -203,9 +204,12 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
   opts = opts or {}
   local S = type(path) == "table" and path or dofile(path)
   local G, GS = {}, 200          -- solids by 200x200 column
+  local far = {}                 -- (the ones over 20,000 wide: in every column, below)
   local bx0, bx1, by0, by1 = math.huge, -math.huge, math.huge, -math.huge
   for i, s in ipairs(S) do
-    for gx = math.floor(s[2] / GS), math.floor(s[3] / GS) do
+    local wide = math.max(s[3] - s[2], s[5] - s[4]) > 100 * GS
+    if wide then far[#far + 1] = i end
+    for gx = math.floor(s[2] / GS), wide and -math.huge or math.floor(s[3] / GS) do
       for gy = math.floor(s[4] / GS), math.floor(s[5] / GS) do
         local k = gx * 100000 + gy
         local l = G[k]
@@ -217,6 +221,12 @@ function W.load(path, opts)   -- (path: a world file, or its table of solids its
       bx0, bx1 = math.min(bx0, s[2]), math.max(bx1, s[3])
       by0, by1 = math.min(by0, s[4]), math.max(by1, s[5])
     end
+  end
+  if far[1] then   -- (D_Plain_3_Job lies on a volume two million wide: a hundred million columns)
+    for _, l in pairs(G) do
+      for _, i in ipairs(far) do l[#l + 1] = i end
+    end
+    setmetatable(G, { __index = function() return far end })
   end
   local T, TG = {}, {}           -- the terrain's fields, by the same columns
   for i, t in ipairs(S.terrain or {}) do

@@ -810,6 +810,21 @@ test("no clear last leg anywhere: the nearest one of all the searches", function
     assert(NV2.near_leg(R).legbest_d < 160, "not the nearest: " .. NV2.near_leg(R).legbest_d)
 end)
 
+-- (the offline world: D_Plain_3_Job lies on a volume two million wide, a minute to load)
+test("a volume far wider than the level: loaded at once, there in every column", function()
+    local t0 = os.clock()
+    local W = World.load({ box(3, -500, 500, -500, 500, 0, 20), box(2, -1e6, 1e6, -1e6, 1e6, -200, -100) })
+    assert(os.clock() - t0 < 1, string.format("%.1f s to load", os.clock() - t0))
+    for _, q in ipairs({ { 0, 0, 20 }, { 5000, -5000, -100 }, { -900000, 900000, -100 } }) do
+        local _, hit, oh = W.line_blocked(nil, nil, q[1], q[2], 300, q[1], q[2], -300, "pawn")
+        assert(hit and math.abs(300 - oh.Distance - q[3]) < 0.01, q[1] .. "," .. q[2] .. ": " .. tostring(hit and 300 - oh.Distance))
+    end
+    local _, hit = W.line_blocked(nil, nil, 0, 0, -50, 0, 0, -300)
+    assert(not hit, "seen on channel 0")
+    local _, push = W.sweep(100000, 0, 100, 100000, 0, -300, 40, 80, "pawn")
+    assert(push, "nothing under the body out there")
+end)
+
 test("a cell between the grids in the log's lines", function()
     local W = field_with(function(t) t[#t + 1] = box(3, -1500, 1500, 700, 720, 0, 400) end)
     local said = {}
