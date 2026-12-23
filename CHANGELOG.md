@@ -42,6 +42,14 @@ turns that section into the next version and uses it as the release notes.
 - The walker finds narrow doorways from everywhere in a room. The one of Yvon's room
   upstairs is hardly wider than your character, and from some spots in the room the walker
   missed it and found no way out.
+- The walker finds the way to a house's door from everywhere in town. In Leismühl it found
+  none to the tavern, though an open street leads there. A door counts as reached only on
+  its own floor, and the mod measured that floor a step before the door, on your side. When
+  you stood along the house, that spot lay inside the wall, and it took the ground deep
+  under the village for the door's floor. Now the door itself says how high it stands. The
+  same happened, seen from some directions, at doors in Atlasdam's academy, in Nordkamp and
+  in Stillschnee. A few rooms whose entrance the game has hung metres above the floor, three
+  of them in the academy, are found as well.
 - The walker gets you out of tight corners. In the Verlassene Kathedrale you could stand
   between an opened chest, a torch and the church's door, where the only gap is hardly
   wider than your character. The walker missed it, tried a narrower one behind the chest

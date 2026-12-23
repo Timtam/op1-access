@@ -422,6 +422,31 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **No way to a house's door from most of the town (Leismühl) — fixed 2026-12-23, checked on
+  the rebuilt collision of every level with house doors, not yet walked in the game.** The
+  user ("the route search is stuck again"): in Leismühl (T_Plain_S) four walks to the tavern's
+  door, each "not reachable", also 2500 down the open street. The log: `ROUTE door
+  (-1200,-1430) at z 340: its floor on your side -99`. The street before the door lies at 301,
+  and a cell counts as the goal only within 300 of the goal's height, so none did.
+  - The height came from a trace 60 before the door TOWARD THE PLAYER (`NV.door_walk_z`, made
+    on 2026-12-02 for the inn in Victorskuhl). Standing along the house, that spot is inside
+    the wall beside the door: the trace begins in a solid and tells nothing. The second look
+    began 400 lower, under the street, and found the ground beneath the town.
+  - Now nothing is measured toward the player. A door with a mesh of its own says how high it
+    stands (`M.house_spot`); at all 117 such doors the floor beside it is within 11 of that.
+    A doorway without one is traced once, in the doorway itself (`M.doorway_z`): 11 of 162
+    float 260 to 440 over their floor (T_Plain_L_B Room2 to Room4, T_Sea_M_A Inn, T_Sea_S
+    House_B, T_Desert_M_B, T_Mount_M_C ...; log: `HOUSE doorway (x,y): its trigger at .., its
+    floor at ..`). The walk, the list, the radar and the router's doors all take this height
+    (`M.door_pos`, `M.door_list`).
+  - Offline, 492 walks from door to door in 70 levels, old against new: 8 found only now
+    (T_Plain_S 2 of 6, T_Desert_S_A 3 of 14, T_Plain_L_B, D_Cliff_1_1, D_Cliff_2_1), none lost.
+    Two that only the old version "found" (D_Mount_2_3 to StudyRoom21) ended 500 under the
+    doorway, which an invisible wall closes.
+  - Small and open: the actors `NightLighting` in T_Cliff_S and T_River_S and `OutSide` in
+    T_Forest_L_C only switch the light, but lack the mark the mod knows such triggers by
+    (`M.house_is_zone`), so the list has a building there, high up, that isn't one.
+
 - **No way out of a tight corner, and from a house's door to no shop — fixed 2026-12-23,
   checked on the rebuilt collision, not yet walked in the game.** The user ("he finds no way
   from here, why not?"); the log had two spots.
@@ -709,8 +734,9 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   and no street cell matched it. Now the plane goes through the DoorObj (M.plane_at_door,
   `HOUSE ... at its door (moved 46, z 840)`), the walk, the list and the radar take the door
   mesh's spot (M.house_spot), and a door's goal height without a door mesh is the floor in
-  front of it (NV.door_walk_z). Offline (the level's collision rebuilt) the router reaches
-  the counter from where the walk failed. **Not seen in the game:** whether the game's
+  front of it (NV.door_walk_z; since 2026-12-23 the doorway's own, M.doorway_z, see above).
+  Offline (the level's collision rebuilt) the router reaches the counter from where the walk
+  failed. **Not seen in the game:** whether the game's
   prompt for the inn ("Gasthaus" / its counter) shows there; the inn's BorderBox floats 4 m
   up, so the game's own "in the house" switch may never trigger for it.
 - **Open doorways: in a unit test only (2026-11-30).** Haus Morlock's study rooms

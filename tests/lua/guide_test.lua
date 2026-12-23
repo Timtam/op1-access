@@ -75,7 +75,6 @@ NV.target_in_house = function() return nil end
 NV.walked_in_here = function() return false end
 NV.door_leg_near = function() return true end
 NV.walk_in_first = function() return false end
-NV.door_walk_z_here = function(_, _, z) return z end
 NV.is_noroute = function() return false end
 NV.path_event = function() return nil end
 NV.goal_level = function() return true end
@@ -87,7 +86,7 @@ M.house_door_for = function(ox)
     if d then return d.door, d.how, d.pdoor end
     return nil
 end
-M.house_spot = function(_, x, y, z) return x, y, z end
+M.door_pos = function(o) return o.x, o.y, o.z end
 
 local function reset()
     said, logged, sources, doors, begun = {}, {}, {}, {}, nil

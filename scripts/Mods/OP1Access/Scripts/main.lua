@@ -9218,11 +9218,12 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
             end
             -- a building sounds from its door itself (Victorskuhl's inn: its trigger floats
             -- 4 m over the door, more than a floor up -- the radar left it out); fixed, so
-            -- found once
+            -- found once (measured: true -- before the traces are set up an open doorway's
+            -- floor isn't, M.doorway_z)
             if ox and o.daddr then
-                if not o.spot then
+                if not (o.spot and o.spot.measured) then
                     local okh, hx, hy, hz = pcall(M.house_spot, o.daddr, ox, oy, oz)
-                    o.spot = (okh and hx) and { hx, hy, hz } or false
+                    o.spot = (okh and hx) and { hx, hy, hz, measured = M.tr_native == true } or false
                 end
                 if o.spot then ox, oy, oz = o.spot[1], o.spot[2], o.spot[3] end
             end
@@ -12543,10 +12544,8 @@ NV.tpos = function(t)
             -- a building: its door itself (M.house_spot; Victorskuhl's inn's trigger floats
             -- 4 m over its door)
             if t.cat == "building" then
-                local a
-                pcall(function() a = t.actor:GetAddress() end)
-                local okh, hx, hy, hz = pcall(M.house_spot, a, x, y, z)
-                if okh and hx then return hx, hy, hz end
+                local hx, hy, hz = M.door_pos(t.actor)
+                if hx then return hx, hy, hz end
             end
             return x, y, z
         end
@@ -12862,14 +12861,56 @@ M.plane_at_door = function(cx, cy, cz, nx, ny, hx, hy, hz)
     if math.abs(along) > 150 or across > 100 or math.abs(hz + 40 - cz) > 600 then return cx, cy, cz, 0 end
     return cx + along * nx, cy + along * ny, hz + 40, along
 end
--- where a house's door is for a walk, the list and the radar: its mesh (+40 over its floor)
--- when it is the trigger's door, else the trigger's own position (dx, dy, dz)
+-- where a house's door is for a walk, the router, the list and the radar: its mesh (+40 over
+-- its floor) when it is the trigger's door, else the trigger's own place at the height of the
+-- doorway's floor (M.doorway_z)
+-- THE DOOR'S OWN HEIGHT NEEDS NO MEASURING (user 2026-12-23, Leismühl: "die Wegsuche klemmt
+-- wieder" -- no way to the pub's door from anywhere, 2500 down the open street). From
+-- 2026-12-02 until then a walk to a door went for the floor 60 before it TOWARD YOU
+-- (NV.door_walk_z, made for Victorskuhl's inn). You stood along the house: that spot lay in
+-- the wall beside the door, where a trace tells nothing, so a second look began 400 lower --
+-- under the street, on the ground beneath the town: "its floor on your side -99". A cell
+-- counts as the goal only within 300 of its height; the street before the door lies at 301.
+-- The door's mesh stands on its doorway's floor: at all 117 doors of the levels rebuilt
+-- offline (scripts/level-collision.py) the floor beside it is within 11 of it.
 M.house_spot = function(daddr, dx, dy, dz)
     local hx, hy, hz = M.door_mesh_pos(daddr)
     if hx and dx and (hx - dx) ^ 2 + (hy - dy) ^ 2 < 250 * 250 and math.abs(hz + 40 - (dz or hz)) <= 600 then
         return hx, hy, hz + 40, true
     end
-    return dx, dy, dz, false
+    return dx, dy, M.doorway_z(daddr, dx, dy, dz), false
+end
+-- AN OPEN DOORWAY'S HEIGHT. A room's trigger without a door of its own stands 40 over the
+-- floor, but 11 of the 162 in the levels rebuilt offline float 260 to 440 over it (three rooms
+-- of the academy in Atlasdam, the inn in T_Sea_M_A): such a room counted as a floor up, no
+-- cell was its goal and no step through it a door's. So the floor in the doorway itself is
+-- traced once per doorway; over 150 under the trigger, the doorway is 40 over that floor.
+-- Nothing found, no traces yet, a fade: the trigger's height, asked again.
+M.DOORWAY_DEEP, M.doorways = 800, {}
+M.doorway_z = function(daddr, x, y, z)
+    if not (daddr and x and y and z) then return z end
+    local c = M.doorways[daddr]
+    if c and c.x == x and c.y == y and c.z == z then return c.spot end
+    if M.tr_native ~= true or M.fade_now then return z end
+    local p = get_player_obj()
+    local fl = p and NV.floor_at(nil, p, x, y, z, nil, nil, M.DOORWAY_DEEP)
+    if not fl then return z end
+    local spot = (z - fl > 150) and fl + 40 or z
+    if spot ~= z then
+        log(string.format("HOUSE doorway (%.0f,%.0f): its trigger at %.0f, its floor at %.0f", x, y, z, fl))
+    end
+    M.doorways[daddr] = { x = x, y = y, z = z, spot = spot }
+    return spot
+end
+-- the same for a door's actor -> x, y, z (nil: gone)
+M.door_pos = function(door)
+    local x, y, z = read_actor_pos(door)
+    if not x then return nil end
+    local a
+    pcall(function() a = door:GetAddress() end)
+    local okh, hx, hy, hz = pcall(M.house_spot, a, x, y, z)
+    if okh and hx then return hx, hy, hz end
+    return x, y, z
 end
 M.house_plane = function(door, daddr, dx, dy)
     local pl = M.plane_cache[daddr]
@@ -14124,7 +14165,7 @@ local function nav_route_finish(goalnode)
                     if g.cat ~= "exit" then   -- an exit is its own way out, never "in a house"
                         okd, door, how = pcall(M.house_door_for, g.x, g.y, g.z, R.px, R.py, R.pz, true, true, g.tin)
                     end
-                    if okd and door then dx, dy, dz = read_actor_pos(door) end
+                    if okd and door then dx, dy, dz = M.door_pos(door) end
                     -- (parts: the level has passages, the list says "not directly reachable")
                     local nr = { x = R.px, y = R.py, z = R.pz, area = M.map_id(), door = dx and door or nil,
                         parts = NV.has_passages and NV.has_passages() }
@@ -14218,14 +14259,10 @@ local function nav_route_finish(goalnode)
         if R.mode == "walk" then
             local trail = {}   -- (not "tr": that is the translation function)
             for j = 1, math.max(1, cut - 1) do trail[#trail + 1] = raw[j] end
-            -- (the door's floor on the side the route comes from: its last point before)
-            local from = trail[#trail] or { x = R.px, y = R.py }
             trail[#trail + 1] = { x = door.x, y = door.y }
             raw = trail
-            local gz = NV.door_walk_z_here(door.x, door.y, door.z, from.x, from.y)
-            door.wz = gz   -- (the walk's end, below)
             local fx, fy = NV.final_of(NV.goal)
-            NV.goal = { x = door.x, y = door.y, z = gz, cat = "door", key = NV.goal and NV.goal.key,
+            NV.goal = { x = door.x, y = door.y, z = door.z, cat = "door", key = NV.goal and NV.goal.key,
                         fx = fx, fy = fy }
         end
     end
@@ -14284,7 +14321,7 @@ local function nav_route_finish(goalnode)
     end
     pts[#pts + 1] = raw[#raw]
     local floorword = ""
-    local ez = (door and R.mode == "walk") and (door.wz or door.z or R.oz) or R.oz   -- the walk's end
+    local ez = (door and R.mode == "walk") and (door.z or R.oz) or R.oz   -- the walk's end
     if ez - R.pz < -250 then floorword = ", " .. tr("downstairs")
     elseif ez - R.pz > 250 then floorword = ", " .. tr("upstairs") end
     log(string.format("ROUTE ok cells=%d wps=%d traces=%d slides=%d no-room=%d capsule-floors=%d under-beams=%d too-narrow=%d ledges=%d %.1fs (%d ticks, %.1f ms/tick, %.3f ms/trace)",
@@ -14328,16 +14365,19 @@ M.door_list = function()
                     local nm = "?"
                     pcall(function() nm = door:GetFName():ToString() end)
                     -- (open: a doorway with no door of its own -- nothing to open there,
-                    -- NV.through_open_doors; x, y, z: the door itself, M.house_spot)
+                    -- NV.through_open_doors; x, y, z: the door itself, M.house_spot -- cz, the
+                    -- height a step through it is measured by, is its z: a trigger's box can
+                    -- float as the trigger does)
                     local sx, sy, sz = M.house_spot(daddr, dx, dy, dz or pl.cz)
                     out[#out + 1] = { actor = door, name = nm, x = sx, y = sy, z = sz,
-                        cx = pl.cx, cy = pl.cy, cz = pl.cz, nx = pl.nx, ny = pl.ny,
+                        cx = pl.cx, cy = pl.cy, cz = sz, nx = pl.nx, ny = pl.ny,
                         open = not M.house_has_door(daddr) }
                 end
             end
         end
     end)
-    M.door_list_cache, M.door_list_src = out, list
+    -- (before the traces are set up M.doorway_z can't measure: made again next time)
+    M.door_list_cache, M.door_list_src = out, M.tr_native == true and list or nil
     return out
 end
 
@@ -14653,43 +14693,6 @@ NV.trail_retry = function(R)
     log(string.format("ROUTE again from your trail: %d back, at (%.0f,%.0f), %d points", back, tp.x, tp.y, #pre))
     return W
 end
--- A DOOR'S HEIGHT FOR A WALK TO IT (user 2026-12-02, Victorskuhl's inn: "Nicht erreichbar,
--- kein Weg gefunden" to its door, 432 away on the same street). The inn's HouseEnterTrigger
--- stands at z 1240: its room's floor is a step up at 1000, the street before it at 801 (the
--- level's collision rebuilt, scripts/level-collision.py). The router takes a cell as the goal
--- only within 300 of the goal's height, so the street before the door never was one, and
--- the inn's floor lies behind the shut door (the search without the door, offline, went in
--- there). A walk to a door now goes for the floor in front of it on your side: probed
--- NV.DOOR_PROBE toward you, down to 800 under the trigger, the height a person stands at over
--- it. A trigger near its floor keeps its own height. floor_at(x, y, z) -> the first floor down
--- from z (400 deep) or nil.
-NV.DOOR_PROBE = 60
-NV.door_walk_z = function(dx, dy, dz, px, py, floor_at)
-    if not (dx and dy and dz and px and py) then return dz end
-    local vx, vy = px - dx, py - dy
-    local d = math.sqrt(vx * vx + vy * vy)
-    local x, y = dx, dy
-    if d > 1 then x, y = dx + vx / d * NV.DOOR_PROBE, dy + vy / d * NV.DOOR_PROBE end
-    local fl = floor_at(x, y, dz) or floor_at(x, y, dz - 400)
-    if fl and dz - fl > 150 then return fl + (M.pfoot or 82) end
-    return dz
-end
--- the same with the game's traces (you: the player object, else looked up); logged when it
--- moves the goal
-NV.door_walk_z_here = function(dx, dy, dz, px, py, p)
-    local gz = dz
-    pcall(function()
-        p = p or get_player_obj()
-        local ksl = p and StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-        if not ksl then return end
-        gz = NV.door_walk_z(dx, dy, dz, px, py, function(x, y, z) return NV.floor_at(ksl, p, x, y, z) end)
-    end)
-    if gz ~= dz then
-        log(string.format("ROUTE door (%.0f,%.0f) at z %.0f: its floor on your side %.0f", dx, dy, dz or 0,
-            gz - (M.pfoot or 82)))
-    end
-    return gz
-end
 -- The first shut door a found route goes through (in walking order), and the index in
 -- the raw waypoint list (start = 1) of the first cell behind it. nil: no door. An open
 -- doorway is no stop (NV.through_open_doors).
@@ -14966,10 +14969,11 @@ end
 NV.FLOOR_SAME = 100
 -- the floor under (x, y) seen from height z; nil = none, or the trace began in something
 -- solid. (ksl may be nil once the traces are set up.) ch: the trace (default channel 0,
--- NV_TRACE = the capsule's own profile); up: start this far over z (default 50).
-NV.floor_at = function(ksl, p, x, y, z, ch, up)
+-- NV_TRACE = the capsule's own profile); up: start this far over z (default 50); deep: look
+-- this far under it (default 400).
+NV.floor_at = function(ksl, p, x, y, z, ch, up, deep)
     up = up or 50
-    local ok, hit, oh = line_blocked(ksl, p, x, y, z + up, x, y, z - 400, ch)
+    local ok, hit, oh = line_blocked(ksl, p, x, y, z + up, x, y, z - (deep or 400), ch)
     if not (ok and hit and oh and type(oh.Distance) == "number") or oh.Distance < 10 then return nil end
     return z + up - oh.Distance
 end
@@ -17750,7 +17754,7 @@ local function nav_walk_start(quiet, guide)
         -- inside too (the walk out of the library wedged at the shut door, 2026-11-13)
         local atmydoor = false
         if okd and pdoor and not samehouse then
-            local dx, dy, dz = read_actor_pos(pdoor)
+            local dx, dy, dz = M.door_pos(pdoor)
             local dd = dx and math.sqrt((dx - px) ^ 2 + (dy - py) ^ 2)
             if dd and (dd > NV.ATDOOR or NV.door_leg_near(key, dd)) then
                 NV.goal = { x = dx, y = dy, z = dz or pz, cat = "door", key = key, fx = ox, fy = oy }
@@ -17768,24 +17772,16 @@ local function nav_walk_start(quiet, guide)
             if okv then okd, door = true, NV.noroute[key].door end
         end
         if okd and door then
-            local dx, dy, dz = read_actor_pos(door)
-            -- (the door itself, M.house_spot: not a trigger floating over it)
-            if dx then
-                local da
-                pcall(function() da = door:GetAddress() end)
-                local okh, hx, hy, hz = pcall(M.house_spot, da, dx, dy, dz)
-                if okh and hx then dx, dy, dz = hx, hy, hz end
-            end
+            local dx, dy, dz = M.door_pos(door)   -- (the door itself: not a trigger floating over it)
             local dd = dx and math.sqrt((dx - px) ^ 2 + (dy - py) ^ 2)
             if dd and (dd > NV.ATDOOR or (how == "atdoor" and NV.door_leg_near(key, dd))) then
                 -- standing at the shut door of the house you are in: a failed route to
                 -- this door means "open that one first"
-                local gz = NV.door_walk_z_here(dx, dy, dz or pz, px, py, p)
-                NV.goal = { x = dx, y = dy, z = gz, cat = "door", key = key, samehouse = atmydoor or nil,
+                NV.goal = { x = dx, y = dy, z = dz or pz, cat = "door", key = key, samehouse = atmydoor or nil,
                             fx = ox, fy = oy }   -- (the target behind it: NV.event_boxes)
                 local who = t.name and t.name:match("^[^,]+") or M.cat_word(t.cat)
                 speak(trf("%s is inside a building. Routing to its door, %d", who, math.floor(dd + 0.5)))
-                nav_route_begin("walk", dx, dy, gz)
+                nav_route_begin("walk", dx, dy, dz or pz)
                 return
             end
         end

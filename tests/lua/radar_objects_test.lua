@@ -118,6 +118,34 @@ test("each kind of object has its sound, from where it is", function()
     assert(heard(0)[1].x == 100 and heard(3)[1].y == 300 and heard(4)[1].y == -300)
 end)
 
+test("a building sounds from its door, asked for once -- again while nothing can be measured", function()
+    -- (Victorskuhl's inn: its trigger 440 over the door, more than a floor up)
+    object("HouseEnterTriggerBP_C", -2137, -1397, 1240)
+    local asked, spot = 0, M.house_spot
+    M.house_spot = function(_, x, y, z)
+        asked = asked + 1
+        if M.tr_native then return -2081, -1394, 840, true end
+        return x, y, z, false
+    end
+    local ok, err = pcall(function()
+        M.tr_native = nil
+        at(-2257, -982, 883)
+        radar.rescan()
+        assert(#heard(3) == 0, "at its trigger: a floor up")
+        at(-2257, -982, 883)
+        assert(asked >= 2, "asked again: " .. asked)
+        M.tr_native = true
+        at(-2257, -982, 883)
+        local b = heard(3)[1]
+        assert(b and b.x == -2081 and b.y == -1394 and b.z == 840, b and "z " .. b.z or "silent")
+        local n = asked
+        at(-2250, -990, 883); at(-2240, -1000, 883)
+        assert(asked == n, "asked again")
+    end)
+    M.house_spot, M.tr_native = spot, nil
+    if not ok then error(err, 0) end
+end)
+
 test("an exit sounds from the box you walk into (Steingrad's way up)", function()
     exit({ 500, 1050, 490 }, { 1600, 1050, 990 }, { 32, 250, 400 }, -180, { -80, 1070, 360 })
     at(-80, 1070, 442)

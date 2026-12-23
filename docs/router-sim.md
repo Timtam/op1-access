@@ -120,6 +120,13 @@ him at head height, so the route goes in:
     cells from (607,821): -1,0 -1,1 0,2x                     (5a80ccd, no leg check)
     cells from (607,821): 1,0 1,1 1,2s   leg=person          (since)
 
+Example, Leismühl (T_Plain_S, 2026-12-23, no way to the tavern's door): a cell counts as
+the goal only within 300 of the goal's height. The log had the door's floor at -99, the
+ground beneath the town ("its floor on your side"); the door stands at 300 (`M.house_spot`):
+
+    route.lua ... T_Plain_S.lua -803 2347 top -1200 -1430 -99 leg=door    NOT reachable pops=387
+    route.lua ... T_Plain_S.lua -803 2347 top -1200 -1430 300 leg=door    found pops=115
+
 Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den exit):
 
     (-2061,-3301) floor 101 -> (4600,2340) floor 2001: found pops=1653 ledges=126 ...
