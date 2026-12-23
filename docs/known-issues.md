@@ -138,6 +138,32 @@ through the eight regions with all 147 places. Tested from the academy autosave:
 Flachland 16 places, Küstenland and Frostland 19 each, back to the shown places. A route
 to a place not discovered yet also worked (Der Pfeifende Wald, 3 areas). Open:
 
+- **Finding a place by typing (2026-12-23): not tried in the game.** User, with 114 places on
+  the map: "if I type 'no', do I find Nordkamp?" The day before they had paged 20 places on to
+  it three times, and 36 from Goldstade. The keyboard hook keeps the letters from the game
+  while the map is up (`TypeCapture`, asked for anew at every poll, a second at a time;
+  `src/TypeKeys.h`), `M.wm_type` searches. Tested without the game: which keys are kept
+  (`tests/cpp/type_keys_test.cpp`), what is found and said, and when the letters are the
+  game's again (`tests/lua/worldmap_test.lua`), and the search over the game's 147 names: of
+  the 24 towns 22 come first after two letters and all after three in German, 21 and all in
+  English; 69 of 70 dungeons are among the first three after three letters. **Synthetic
+  keys can't test the rest**: the hook lets them through on purpose (`LLKHF_INJECTED`), so
+  only a real key press shows whether the game's cursor stays put on W A S D and E doesn't
+  confirm. In the log: `WORLDMAP typing on` when the map opens, `WORLDMAP typed no: 11
+  places, first Nordkamp`, `WORLDMAP typing off` under the travel question and when the map
+  closes. No `typing on` with the map open: an old shim, or names without Latin letters.
+- **On the map a letter is never the game's.** Whoever has put confirm or cancel on a letter
+  in the game's keyboard options needs Enter, Backspace or Escape there. A space goes to the
+  game (nothing by default).
+- **The map's cursor is at the place with the next frame (2026-12-23): not tried in the
+  game.** It glided there in 0.3 s, and Enter (`CheckFastTravel`) takes the place nearest to
+  the cursor. `WorldMap_C.UpdateMoveTargetPos` ends the move when MoveTargetPosMoveNowTime
+  reaches MoveTargetPosMoveTime, so the mod sets it there. `WORLDMAP jump try 1: cursor now
+  …, 0 from the target` in the log says it arrived; otherwise the mod sets the position
+  itself after 0.8 s, as before.
+- **The map's name plate stays behind** when the mod moves the cursor: the game changes it
+  only when the player does. It shows the last place the player went to until then; only
+  someone looking at the screen notices. The mod says the right one.
 - **A region's places are ordered by distance**, not by the roads between them.
 - (Ctrl+Backspace closed the map only in tests: the key guard lets synthetic keys
   through on purpose, `LLKHF_INJECTED`, so the game saw the test's Backspace. A real key

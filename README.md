@@ -155,9 +155,19 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 
 | Key | Action |
 |-----|--------|
-| **Page Up / Page Down** | Every place the map shows, nearest first, with its direction; the map's cursor goes there, so Enter fast travels to a visited town |
-| **Home / End** | The eight regions (and back to the places the map shows); Page Up / Down then name every place of that region, also the ones not discovered yet |
+| **A letter, or several** | Finds a place by its name: “fl” finds Flamesgrace. The map's cursor goes there, so Enter fast travels to a visited town; Page Up / Down go through everything that fits |
+| **Page Up / Page Down** | Every place of the current list, at first all the map shows, nearest first, with its direction; the map's cursor goes there too |
+| **Home / End** | Another list: all places on the map, the towns, the dungeons, the paths, the places where the story goes on, then the eight regions, your own first. A region's list also names the places not discovered yet |
 | **Ctrl + Backspace** | The route to the place picked with Page Up / Down, area by area; in the field the exit on that route then says “on the way to …” |
+
+Type the beginning of any word of the name; from the second letter on, letters from inside
+a word do as well. Towns come first, then dungeons, then paths. A traveler's name finds the
+places recommended to them, and a region's name its places. After two seconds without a
+letter a new word begins. Accents may be left out (“hohle”, “hoehle” or “höhle”), y and z
+count as the same letter, and spaces, hyphens and apostrophes needn't be typed. While the
+map is open, letters are for the search only: the game doesn't get W A S D, E or O there.
+The arrow keys, Enter, Backspace and Escape work as always. In Japanese, Korean and Chinese
+there is no search.
 
 ### Character select
 
@@ -180,9 +190,10 @@ triggers. Everything else stays the game's.
 | **Left stick click (L3)** | The current objective | The overview (like Tab) |
 
 On the world map, the right stick left / right picks the places (like Page Up / Down;
-up / down stays the game's zoom) and LT says the route. At character select the right
-stick jumps to the previous / next traveler. A button you give to a game action in the
-game's gamepad options stays the game's.
+up / down stays the game's zoom), L3 / R3 go to the previous / next list (like Home / End)
+and LT says the route. At character select the right stick jumps to the previous / next
+traveler. A button you give to a game action in the game's gamepad options stays the
+game's.
 
 ### Developer keys
 

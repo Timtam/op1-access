@@ -648,6 +648,15 @@ M.key_poll = function()
     local K = M.keys
     if #K.vks == 0 then return end
     if not M.fg_ok() then return end
+    -- letters typed on the world map: the search's, the game never got them (M.wm_listen)
+    if M.WM and M.WM.listens and shim.TypePoll then
+        local okt, typed = pcall(shim.TypePoll)
+        if okt and type(typed) == "table" then
+            M.key_t = os.clock()
+            local okf, err = pcall(M.wm_type, typed)
+            if not okf then log("WORLDMAP typing failed: " .. tostring(err)) end
+        end
+    end
     local ok, mask = pcall(shim.KeyScan, K.vks)
     if not ok or type(mask) ~= "number" then return end
     local fired
@@ -2733,7 +2742,8 @@ end
 --   WorldMapIconRecommendation_C: CapterValue, LevelValue, CharacterNameLabel.
 -- Announces the place under the cursor when it changes (name, region, recommended level,
 -- not visited, you are here, the chapters recommended there); Page Up / Page Down step
--- through every place, nearest to where you are first, with its direction.
+-- through every place, nearest to where you are first, with its direction; Home / End
+-- choose which places (M.wm_lists); typing finds one by its name (M.wm_type).
 M.WM = { list = nil, idx = 0, open = false }
 -- A WorldMapTable row (raw, by address) -> { name, region, kind, lmin, lmax, refs, town, fast }
 M.wm_row_info = function(r)
@@ -2899,9 +2909,10 @@ M.wm_icon_info = function(icon)
     return info
 end
 -- "Kammbruch, town, Flachland, levels 10 to 15, not visited. Recommended: ..."
--- (noregion: in a region's own list the region goes unsaid)
-M.wm_describe = function(info, where, noregion)
-    local parts = { info.name or info.row or tr("unknown place") }
+-- (noregion: in a region's own list the region goes unsaid; noname: the name was said before)
+M.wm_describe = function(info, where, noregion, noname)
+    local parts = {}
+    if not noname then parts[1] = info.name or info.row or tr("unknown place") end
     if info.what then parts[#parts + 1] = tr(info.what) end
     if info.region and info.region ~= info.name and not noregion then parts[#parts + 1] = info.region end
     if where then parts[#parts + 1] = where end
@@ -2950,6 +2961,13 @@ M.wm_build_list = function(wm)
         if e.visible ~= false then list[#list + 1] = e end
     end
     M.WM.all, M.WM.shown = all, list
+    -- (typing finds a place where the names are written with letters: not in Chinese)
+    local lettered = 0
+    for _, e in ipairs(list) do
+        e.fold = M.fold(e.name or "")
+        if e.fold:find("%a") then lettered = lettered + 1 end
+    end
+    M.WM.letters = lettered * 2 > #list
     log(string.format("WORLDMAP list: %d places shown of %d, here=%s", #list, #all, tostring(here and here.name)))
     for i, e in ipairs(list) do
         pcall(M.town_events, e.town)   -- (logs each town's chapters once)
@@ -2974,10 +2992,13 @@ M.wm_dir = function(dx, dy)
     return tr(ns ~= "" and ns or ew)
 end
 -- Send the map's cursor to a place, so Enter there fast travels to a visited town (user
--- request 2026-11-14). WorldMap_C moves its cursor to MoveTargetPos when
--- MoveTargetPosRequest is set (object dump); poll_worldmap checks it moved, else sets
--- CursorPosition itself. The area label then announces the same place: that one is
--- skipped (WM.skip).
+-- request 2026-11-14). WorldMap_C takes its cursor from MoveStartPos to MoveTargetPos while
+-- MoveTargetPosRequest is set (its UpdateMoveTargetPos, every frame), in MoveTargetPosMoveTime
+-- (0.3 s). That time is given as over, so the cursor is there with the next frame: Enter takes
+-- the place nearest to the cursor, and whoever types "no" and Enter at once would be asked
+-- about one on the way, or not at all (2026-12-23). poll_worldmap checks it moved, else sets
+-- CursorPosition itself. The map's name plate stays behind until the player moves the cursor:
+-- then it names this place first, which was said already (WM.skip).
 M.wm_jump = function(wm, e)
     if not (e.x and e.y) then return end
     local cx, cy
@@ -2986,7 +3007,8 @@ M.wm_jump = function(wm, e)
         if cx then wm.MoveStartPos.X = cx; wm.MoveStartPos.Y = cy end
         wm.MoveTargetPos.X = e.x
         wm.MoveTargetPos.Y = e.y
-        wm.MoveTargetPosMoveNowTime = 0.0
+        local total = wm.MoveTargetPosMoveTime
+        wm.MoveTargetPosMoveNowTime = type(total) == "number" and total > 0 and total or 0.0
         wm.MoveTargetPosRequest = true
     end)
     M.WM.jump = { t = os.clock(), x = e.x, y = e.y, tries = 1 }
@@ -3011,6 +3033,12 @@ M.wm_jump_check = function(wm)
     end)
     log("WORLDMAP jump: set CursorPosition itself: " .. tostring(ok))
 end
+-- where a place lies from you, "south-east, 246"; nil: you are there, or it isn't known
+M.wm_where = function(e)
+    local here = M.WM.here
+    if not (here and e ~= here and e.x and here.x) then return nil end
+    return string.format("%s, %d", M.wm_dir(e.x - here.x, e.y - here.y), math.floor(e.d + 0.5))
+end
 M.wm_cycle = function(delta)
     local WM = M.WM
     if M.explore_now == true then WM.open = false end   -- back in the field (fast travel)
@@ -3023,27 +3051,24 @@ M.wm_cycle = function(delta)
         WM.idx = 0
     end
     local n = #WM.list
-    if n == 0 then speak((WM.reg or 0) > 0 and tr("No places") or tr("No places on the map")); return true end
+    if n == 0 then speak(tr("No places on the map")); return true end
     if WM.idx < 1 then WM.idx = (delta > 0) and 1 or n   -- the first press: first or last
     else WM.idx = ((WM.idx - 1 + delta) % n) + 1 end
     local e = WM.list[WM.idx]
-    local where
-    if WM.here and e ~= WM.here and e.x and WM.here.x then
-        where = string.format("%s, %d", M.wm_dir(e.x - WM.here.x, e.y - WM.here.y), math.floor(e.d + 0.5))
-    end
-    speak(trf("%d of %d: %s", WM.idx, n, M.wm_describe(e, where, (WM.reg or 0) > 0)), true)
+    speak(trf("%d of %d: %s", WM.idx, n, M.wm_describe(e, M.wm_where(e), WM.region and not WM.found)), true)
     -- the cursor goes only to places the map shows: on a hidden one its name plate would
     -- name whatever shown place is nearest
     if e.visible ~= false then pcall(M.wm_jump, wm, e) end
     return true
 end
--- THE EIGHT REGIONS (user request 2026-11-15: "there are 8 regions, many seem to be
--- missing"). The map shows only what you have found, so Home / End on the map go through
--- the regions in the game's order (GameText eAREA_NAME_00..07: Frostland, Flachland,
--- Küstenland, Hochland, Sonnenland, Flussland, Klippenland, Waldland) and back to the
--- places the map shows; Page Up / Page Down then go through EVERY place of that region,
--- nearest first, the ones the map doesn't show yet as "not discovered" (their danger
--- level is known all the same). The first press goes to the region you are in.
+-- THE LISTS of Home / End: all the places the map shows; its towns (fast travel goes to
+-- them), its dungeons, its paths, and where the story goes on (user request 2026-12-23,
+-- with 114 places on the map); then the eight regions (user request 2026-11-15: "there are
+-- 8 regions, many seem to be missing"), in the game's order (GameText eAREA_NAME_00..07:
+-- Frostland, Flachland, Küstenland, Hochland, Sonnenland, Flussland, Klippenland, Waldland:
+-- once round the map), from the one you are in on. Page Up / Page Down then go through that
+-- list, nearest first. The map shows only what you have found; a region's list has EVERY
+-- place of it, the others as "not discovered" (their danger level is known all the same).
 M.wm_regions = function()
     local out = {}
     for i = 0, 7 do
@@ -3070,43 +3095,218 @@ M.wm_region_list = function(region)
     end
     return out
 end
-M.wm_region_cycle = function(delta)
+M.WM_LISTS = {
+    { id = "all",   say = N_("Places on the map, %d") },
+    { id = "T",     say = N_("Towns, %d") },
+    { id = "D",     say = N_("Dungeons, %d") },
+    { id = "F",     say = N_("Paths, %d") },
+    { id = "story", say = N_("Story destinations, %d") },
+}
+M.wm_kind = function(e) return type(e.row) == "string" and e.row:match("^eMAP_(%u)_") or nil end
+-- all of them: { { id, places, say (the text), region }, ... }; one without places is left out
+M.wm_lists = function()
+    local WM, out = M.WM, {}
+    for _, l in ipairs(M.WM_LISTS) do
+        local places = {}
+        for _, e in ipairs(WM.shown or {}) do
+            if l.id == "all" or l.id == M.wm_kind(e)
+                or (l.id == "story" and (e.dest or #(e.recs or {}) > 0)) then places[#places + 1] = e end
+        end
+        if l.id == "all" or #places > 0 then
+            out[#out + 1] = { id = l.id, places = places, say = trf(l.say, #places) }
+        end
+    end
+    local regs, from = M.wm_regions(), 1
+    for i, r in ipairs(regs) do if WM.here and r == WM.here.region then from = i end end
+    for k = 0, #regs - 1 do
+        local r = regs[(from - 1 + k) % #regs + 1]
+        local places, shown = M.wm_region_list(r), 0
+        for _, e in ipairs(places) do if e.visible ~= false then shown = shown + 1 end end
+        out[#out + 1] = { id = r, region = true, places = places,
+            say = trf("%s, %d places, %d of them on your map", r, #places, shown) }
+    end
+    return out
+end
+M.wm_list_cycle = function(delta)
     local WM = M.WM
     if M.explore_now == true then WM.open = false end
     if not WM.open then return false end
     local wm = M.wm_find()
     if not wm then return false end
-    if not WM.all then WM.list, WM.here = M.wm_build_list(wm); WM.idx = 0 end
-    local regs = M.wm_regions()
-    if #regs == 0 then speak(tr("No regions")); return true end
-    -- 0 = the places the map shows, 1..8 the regions
-    local cur = WM.reg or 0
-    if cur == 0 and WM.here and WM.here.region then
-        local mine
-        for i, r in ipairs(regs) do if r == WM.here.region then mine = i end end
-        cur = mine or ((delta > 0) and 1 or #regs)
-    else
-        cur = (cur + delta) % (#regs + 1)
-    end
-    WM.reg, WM.idx = cur, 0
-    if cur == 0 then
-        WM.list = WM.shown or {}
-        speak(trf("Places on the map, %d", #WM.list), true)
-        return true
-    end
-    WM.list = M.wm_region_list(regs[cur])
-    local shown = 0
-    for _, e in ipairs(WM.list) do if e.visible ~= false then shown = shown + 1 end end
-    log(string.format("WORLDMAP region %s: %d places, %d shown", regs[cur], #WM.list, shown))
-    speak(trf("%s, %d places, %d of them on your map", regs[cur], #WM.list, shown), true)
+    if not WM.all then WM.list, WM.here = M.wm_build_list(wm) end
+    local lists, i = M.wm_lists(), 1
+    for k, l in ipairs(lists) do if l.id == (WM.cur or "all") then i = k end end
+    -- (after a search first back to the list it was called from)
+    if not WM.found then i = (i - 1 + delta) % #lists + 1 end
+    local l = lists[i]
+    WM.cur, WM.region, WM.list, WM.idx, WM.found, WM.word = l.id, l.region, l.places, 0, nil, nil
+    log("WORLDMAP list " .. l.say)
+    speak(l.say, true)
     return true
+end
+-- FIND A PLACE BY TYPING (user request 2026-12-23: "something like a forward search? If I
+-- type 'no', do I find Nordkamp?"; the day before they had paged 20 places on to it, three
+-- times in a row). While the map is up the letters typed are the search's: the shim keeps
+-- them from the game (M.wm_listen), whose W A S D and E they are there; arrows, Enter,
+-- Backspace and Escape stay the game's. Every letter narrows the places the map shows to
+-- those with a word that begins like that or, from the second letter on, that hold it: the
+-- towns first, then the dungeons, then the paths, by the alphabet, so the same letters find
+-- the same place wherever you are. After them the places the map recommends to a traveler of
+-- that name, and if nothing else fits, a region's. The cursor goes to the first one (Enter
+-- travels there); Page Up / Page Down go through all of them, Home / End back to the lists.
+-- After WM_PAUSE without a letter a new word begins; earlier (WM_AGAIN) if the letter fits
+-- no place with the ones before it. A word that fits nothing is said ("No place with mars"),
+-- and list and cursor stay; its letters all count, or "mars" would end at a place with "mas".
+M.WM_PAUSE, M.WM_AGAIN = 2.0, 0.8
+-- how names and what is typed are compared: small letters without their accents, y as z (the
+-- two change places between a German and an English keyboard), ß as s, no apostrophes, words
+-- apart by a space
+M.FOLD = {}
+for base, letters in pairs({ a = "àáâãäåāăąÀÁÂÃÄÅĀĂĄ", ae = "æÆ", c = "çćĉčÇĆĈČ", d = "ďđðĎĐÐ", e = "èéêëēĕėęěÈÉÊËĒĔĖĘĚ",
+    g = "ĝğġģĜĞĠĢ", i = "ìíîïĩīĭįıÌÍÎÏĨĪĬĮİ", l = "ĺļľłĹĻĽŁ", n = "ñńņňÑŃŅŇ", o = "òóôõöøōŏőÒÓÔÕÖØŌŎŐ", oe = "œŒ",
+    r = "ŕŗřŔŖŘ", s = "śŝşšßŚŜŞŠẞ", t = "ţťŢŤ", u = "ùúûüũūŭůűųÙÚÛÜŨŪŬŮŰŲ", z = "ýÿŷźżžÝŸŶŹŻŽ" }) do
+    for c in letters:gmatch(utf8.charpattern) do M.FOLD[c] = base end
+end
+M.fold = function(text)
+    local out = {}
+    for c in tostring(text or ""):gmatch(utf8.charpattern) do
+        if #c > 1 then out[#out + 1] = c == "\u{2019}" and "" or M.FOLD[c] or c
+        elseif c:find("%w") then out[#out + 1] = c:lower()
+        elseif c ~= "'" then out[#out + 1] = " " end
+    end
+    return (table.concat(out):gsub("y", "z"):gsub("ss", "s"))
+end
+-- how well a place fits what was typed (folded, no spaces): 0 its name begins with it, 1 a
+-- later word of it does, 2 the name holds it, 3 a traveler of that name is recommended there;
+-- nil: not at all
+M.wm_fit = function(e, q)
+    if q == "" then return nil end
+    e.fold = e.fold or M.fold(e.name or "")
+    local whole = e.fold:gsub(" ", "")
+    local first = true
+    for at in e.fold:gmatch("()%S+") do
+        local rest = e.fold:sub(at):gsub(" ", "")
+        if rest:sub(1, #q) == q then return first and 0 or 1 end
+        first = false
+    end
+    if #q > 1 and whole:find(q, 1, true) then return 2 end
+    for _, l in ipairs({ e.recs or {}, e.story or {} }) do
+        for _, who in ipairs(l) do
+            local w = M.fold(who):gsub(" ", "")
+            if w:sub(1, #q) == q then return 3 end
+        end
+    end
+end
+M.WM_ORDER = { T = 1, D = 2, F = 3 }
+-- the places that fit a word, the best first. word: { { c = letter, odd = true: the key is no
+-- letter in the keyboard's layout, taken for the umlaut it is on a German one }, ... }
+M.wm_search = function(word)
+    local typed, plain = "", ""
+    for _, k in ipairs(word) do
+        typed = typed .. k.c
+        if not k.odd then plain = plain .. k.c end
+    end
+    local shown = M.WM.shown or {}
+    -- as typed, and with ae, oe, ue as an umlaut
+    local function spellings(t)
+        local a = M.fold(t):gsub(" ", "")
+        local b = a:gsub("([aou])e", "%1")
+        return { a, b }
+    end
+    local function find(qs)
+        local hits = {}
+        for _, e in ipairs(shown) do
+            local best
+            for _, q in ipairs(qs) do
+                local f = M.wm_fit(e, q)
+                if f and (not best or f < best) then best = f end
+            end
+            if best then
+                hits[#hits + 1] = { e = e, fit = best, group = best > 1 and best or 0,
+                    kind = M.WM_ORDER[M.wm_kind(e) or ""] or 9 }
+            end
+        end
+        table.sort(hits, function(a, b)
+            if a.group ~= b.group then return a.group < b.group end
+            if a.kind ~= b.kind then return a.kind < b.kind end
+            if a.fit ~= b.fit then return a.fit < b.fit end
+            if a.e.fold ~= b.e.fold then return a.e.fold < b.e.fold end
+            return tostring(a.e.row) < tostring(b.e.row)
+        end)
+        local out = {}
+        for i, h in ipairs(hits) do out[i] = h.e end
+        return out
+    end
+    local out = find(spellings(typed))
+    if #out == 0 and plain ~= typed then out = find(spellings(plain)) end   -- (it was an apostrophe, a hyphen)
+    if #out == 0 then
+        local q = spellings(typed)[1]
+        for _, e in ipairs(shown) do   -- a region's places, nearest first
+            local r = M.fold(e.region or ""):gsub(" ", "")
+            if #q > 1 and r:sub(1, #q) == q then out[#out + 1] = e end
+        end
+    end
+    return out
+end
+-- the keys that are no letter in the layout set, by scan code: right of P, right of L and the
+-- one after it, right of 0 (the user's Windows is set to an English one now and then)
+M.TYPE_BESIDE = { [0x1A] = "ü", [0x27] = "ö", [0x28] = "ä", [0x0C] = "ß" }
+-- what was typed since the last frame: { letter, scan code, letter, scan code, ... }
+M.wm_type = function(keys)
+    local WM = M.WM
+    local wm = WM.open and M.explore_now ~= true and M.wm_find()
+    if not wm then return end
+    if not WM.shown then WM.list, WM.here = M.wm_build_list(wm) end
+    local now, hits = os.clock(), nil
+    for i = 1, #keys, 2 do
+        local odd = keys[i] == ""
+        local c = odd and M.TYPE_BESIDE[keys[i + 1]] or keys[i]
+        if c ~= "" then
+            local gap = now - (WM.typed_t or -99)
+            WM.typed_t = now
+            local word = (WM.word and gap < M.WM_PAUSE) and WM.word or {}
+            local longer = { table.unpack(word) }
+            longer[#longer + 1] = { c = c, odd = odd }
+            local found = M.wm_search(longer)
+            if #found == 0 and #word > 0 and gap > M.WM_AGAIN then
+                longer = { longer[#longer] }
+                found = M.wm_search(longer)
+            end
+            WM.word, hits = longer, found
+        end
+    end
+    if not hits then return end
+    local typed = {}
+    for i, k in ipairs(WM.word) do typed[i] = k.c end
+    typed = table.concat(typed)
+    local e = hits[1]
+    if not e then
+        log("WORLDMAP typed " .. typed .. ": no place")
+        speak(trf("No place with %s", typed), true)
+        return
+    end
+    WM.list, WM.idx, WM.found = hits, 1, true
+    pcall(M.wm_jump, wm, e)
+    log(string.format("WORLDMAP typed %s: %d places, first %s", typed, #hits, tostring(e.name)))
+    speak(trf("%s, %d of %d: %s", e.name or e.row or tr("unknown place"), 1, #hits,
+        M.wm_describe(e, M.wm_where(e), false, true)), true)
+end
+-- The letters typed are the search's (true) or the game's. Asked for at every poll of the map:
+-- a second without that, and the shim gives them back to the game by itself.
+M.wm_listen = function(on)
+    local WM = M.WM
+    on = on and true or false
+    if not (shim and shim.TypeCapture) or not (on or WM.listens) then return end
+    pcall(shim.TypeCapture, on)
+    if on ~= WM.listens then log("WORLDMAP typing " .. (on and "on" or "off")) end
+    WM.listens = on
 end
 nav_keys = nav_keys or {}
 nav_keys.wm = function(delta) return M.wm_cycle(delta) end
 M.poll_worldmap = function()
     local WM = M.WM
     local wm = M.wm_find()
-    if not wm then WM.open = false; return end
+    if not wm then WM.open = false; M.wm_listen(false); return end
     local vis, focus, state = false, nil, nil
     pcall(function() vis = wm:IsVisible() and true or false end)
     pcall(function() focus = wm.IsFocus end)
@@ -3129,7 +3329,9 @@ M.poll_worldmap = function()
             if M.explore_now ~= true and acls == "MainMenuWidget_C" then pcall(M.mainmenu_reannounce) end
         end
         WM.open, WM.list, WM.area = false, nil, nil
-        WM.reg, WM.all, WM.shown = nil, nil, nil
+        WM.all, WM.shown = nil, nil
+        WM.cur, WM.region, WM.found, WM.word = nil, nil, nil, nil
+        M.wm_listen(false)
         return
     end
     local lbl
@@ -3138,7 +3340,8 @@ M.poll_worldmap = function()
     pcall(function() area = lbl.TextAreaName:GetText():ToString() end)
     pcall(function() region = lbl.TextRegionName:GetText():ToString() end)
     if not WM.open then
-        WM.open, WM.list, WM.idx, WM.jump, WM.skip, WM.reg = true, nil, 0, nil, nil, nil
+        WM.open, WM.list, WM.idx, WM.jump, WM.skip = true, nil, 0, nil, nil
+        WM.cur, WM.region, WM.found, WM.word = nil, nil, nil, nil
         local cx, cy
         pcall(function() cx, cy = wm.CursorPosition.X, wm.CursorPosition.Y end)
         log(string.format("WORLDMAP opened, cursor (%s,%s)", tostring(cx), tostring(cy)))
@@ -3147,12 +3350,17 @@ M.poll_worldmap = function()
         speak((here and here.name) and trf("World map. You are at %s", here.name) or tr("World map"), true)
         M.await_first_item = true   -- the place under the cursor goes after it
     end
+    -- (not under the question "travel there?": E answers that)
+    M.wm_listen(acls ~= "UICommonDialogBP_C" and WM.letters)
     pcall(M.wm_jump_check, wm)
     local key = tostring(area) .. "|" .. tostring(region)
     if key == WM.area or not area or area == "" then return end
     WM.area = key
-    -- the place Page Up/Down just sent the cursor to: already said
-    if WM.skip and area == WM.skip then WM.skip = nil; return end
+    -- the place Page Up/Down or the search sent the cursor to was said then: not again on the
+    -- first step from there, but when the player comes back to it
+    local skip = WM.skip
+    WM.skip = nil
+    if skip and area == skip then return end
     -- the place under the cursor: its icon (recommendations, you are here) and table row
     local info
     pcall(function()
@@ -12893,8 +13101,8 @@ end
 local function nav_cat_cycle(delta)
     NV.ctrlkey_t = os.clock()
     NV.sel_n = (NV.sel_n or 0) + 1   -- (another target: a walk through passages isn't resumed, NV.via_resume)
-    -- on the world map Home / End go through the regions
-    if M.wm_region_cycle and M.wm_region_cycle(delta) then return end
+    -- on the world map Home / End go through its lists: towns, dungeons, ..., the regions
+    if M.wm_list_cycle and M.wm_list_cycle(delta) then return end
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running")); return end
     local t0 = os.clock()
     for _ = 1, #NAV_CLASSES do
@@ -18228,7 +18436,8 @@ end   -- nav do-block
 --               (walk / stop), RT = Shift+Backspace (guide), LT = Ctrl+Backspace (where
 --               is it, the way there), L3 = Q (objective)
 --   world map:  right stick left/right = Page Up/Down (the places; up/down stays the
---               game's zoom), LT = Ctrl+Backspace (the route)
+--               game's zoom), L3 / R3 = Home / End (which places), LT = Ctrl+Backspace (the
+--               route)
 --   character select: right stick up or left = Page Up, down or right = Page Down
 --   battle:     right stick left/right = the enemies one by one (keys 1-5), up/down = the
 --               party (6-9), R3 = the turn order (0), L3 = the overview (Tab)
@@ -18238,7 +18447,8 @@ M.PAD_MAP = {
     field = { left = { "key", "HOME" }, right = { "key", "END" }, up = { "key", "PAGE_UP" },
         down = { "key", "PAGE_DOWN" }, r3 = { "key", "BACKSPACE" }, rt = { "key", "BACKSPACE", 2 },
         lt = { "key", "BACKSPACE", 1 }, l3 = { "key", "Q" } },
-    worldmap = { left = { "key", "PAGE_UP" }, right = { "key", "PAGE_DOWN" }, lt = { "key", "BACKSPACE", 1 } },
+    worldmap = { left = { "key", "PAGE_UP" }, right = { "key", "PAGE_DOWN" }, lt = { "key", "BACKSPACE", 1 },
+        l3 = { "key", "HOME" }, r3 = { "key", "END" } },
     charselect = { up = { "key", "PAGE_UP" }, left = { "key", "PAGE_UP" }, down = { "key", "PAGE_DOWN" },
         right = { "key", "PAGE_DOWN" } },
     battle = { left = { "enemy", -1 }, right = { "enemy", 1 }, up = { "party", -1 }, down = { "party", 1 },

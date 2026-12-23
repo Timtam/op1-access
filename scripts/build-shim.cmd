@@ -185,6 +185,22 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [build] Reverb test passed.
+:: Which keys a typed search keeps from the game (src\TypeKeys.h).
+cl /nologo /O2 /EHsc /std:c++20 "%REPO%\tests\cpp\type_keys_test.cpp" /Fe:"%BUILD%\type_keys_test.exe" >"%BUILD%\type-keys-test-build.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\type-keys-test-build.log"
+    echo [build] type keys test build failed.
+    popd
+    exit /b 1
+)
+"%BUILD%\type_keys_test.exe" >"%BUILD%\type-keys-test.log" 2>&1
+if errorlevel 1 (
+    type "%BUILD%\type-keys-test.log"
+    echo [build] The type keys test failed.
+    popd
+    exit /b 1
+)
+echo [build] Type keys test passed.
 :: The radar as you hear it: the shim's own renderer into memory (no sound device), with the
 :: levels main.lua sets and the sounds the mod ships: the walls' loops.
 cl /nologo /O2 /EHsc /std:c++20 /I"%STEAMAUDIO%\include" /I"%MINIAUDIO%" "%REPO%\tests\cpp\radar_render_test.cpp" /Fe:"%BUILD%\radar_render_test.exe" ^

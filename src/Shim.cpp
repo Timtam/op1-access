@@ -19,6 +19,7 @@
 //   Peek / PeekFName           -> SEH-guarded raw reads of fields Lua can't reach
 //   GameTextFName(cmp, num)    -> string|nil  (GameText label FName -> localized text)
 //   PadState()                 -> connected, buttons, lt, rt, rx, ry, lx, ly, slot (XInput)
+//   TypeCapture(on) / TypePoll -> letters typed for a search, kept from the game (TypeKeys.h)
 //   (and more: see op1access_funcs at the end)
 
 #define WIN32_LEAN_AND_MEAN
@@ -37,6 +38,7 @@
 
 #include "SpatialAudio.h"
 #include "Speech.h"
+#include "TypeKeys.h"
 #include <cstdio>
 
 #include "MinHook.h"
@@ -984,6 +986,8 @@ Combo            g_combos[32];
 int              g_combo_n = 0;
 int              g_queue[64];
 int              g_queue_n = 0;
+TypeKeys         g_type;             // what is typed for a search (the world map's)
+ULONGLONG        g_type_until = 0;   // a search listens until then (GetTickCount64)
 
 void ensure_cs() {
     if (InterlockedCompareExchange(&g_kcs_init, 1, 0) == 0) {
@@ -1001,6 +1005,16 @@ bool game_foreground() {
     return pid == GetCurrentProcessId();
 }
 
+// The character a key gives in the game window's keyboard layout, without Shift or Caps Lock
+// (0: none, or a dead key). Flag 4: the layout's dead-key state stays as it is.
+static unsigned key_char(int vk, int scan) {
+    BYTE keys[256] = {};
+    WCHAR buf[8] = {};
+    HWND fg = GetForegroundWindow();
+    const HKL layout = GetKeyboardLayout(fg ? GetWindowThreadProcessId(fg, nullptr) : 0);
+    return ToUnicodeEx((UINT)vk, (UINT)scan, keys, buf, 8, 4, layout) == 1 ? (unsigned)buf[0] : 0u;
+}
+
 // POD body so the SEH wrapper below is legal; returns 1 to swallow, 0 to pass.
 static int ll_match(WPARAM wp, LPARAM lp) {
     const KBDLLHOOKSTRUCT* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
@@ -1008,13 +1022,26 @@ static int ll_match(WPARAM wp, LPARAM lp) {
     const int down = (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN) ? 1 : 0;
     const int up   = (wp == WM_KEYUP   || wp == WM_SYSKEYUP) ? 1 : 0;
     if (!down && !up) return 0;
-    if (!game_foreground()) return 0;
+    if (!game_foreground()) {
+        // (a letter let go in another window: no longer held here)
+        if (up) {
+            EnterCriticalSection(&g_kcs);
+            g_type.event((int)k->vkCode, (int)k->scanCode, false, false, false, [](int, int) { return 0u; });
+            LeaveCriticalSection(&g_kcs);
+        }
+        return 0;
+    }
     const int ctrl  = (GetAsyncKeyState(VK_CONTROL) & 0x8000) ? 1 : 0;
     const int shift = (GetAsyncKeyState(VK_SHIFT)   & 0x8000) ? 1 : 0;
     const int alt   = ((GetAsyncKeyState(VK_MENU)   & 0x8000) != 0 || (k->flags & LLKHF_ALTDOWN) != 0) ? 1 : 0;
+    const bool win  = ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) != 0;
+    const bool plain = !ctrl && !alt && !win;
+    const bool on = GetTickCount64() < g_type_until;
+    const unsigned ch = (on && plain && down) ? key_char((int)k->vkCode, (int)k->scanCode) : 0u;   // (not under the lock)
     int swallow = 0;
     EnterCriticalSection(&g_kcs);
-    for (int i = 0; i < g_combo_n; i++) {
+    if (g_type.event((int)k->vkCode, (int)k->scanCode, down != 0, on, plain, [ch](int, int) { return ch; })) swallow = 1;
+    for (int i = 0; i < g_combo_n && !swallow; i++) {
         const Combo& c = g_combos[i];
         if (c.vk == (int)k->vkCode && c.ctrl == ctrl && c.shift == shift && c.alt == alt) {
             if (down && g_queue_n < 64) g_queue[g_queue_n++] = c.id;
@@ -1111,6 +1138,49 @@ int l_guard_combo(lua_State* L) {
     if (keyguard::g_combo_n < 32) keyguard::g_combos[keyguard::g_combo_n++] = c;
     LeaveCriticalSection(&keyguard::g_kcs);
     return 0;
+}
+
+// TypeCapture(on): true: the letters typed in the game's window belong to a search for the next
+// second (kept from the game, TypePoll has them); false: they are the game's again. The Lua side
+// asks anew all the time while its screen is up, so if it ever stops, the game gets its keys
+// back by itself.
+int l_type_capture(lua_State* L) {
+    const bool on = lua_toboolean(L, 1) != 0;
+    if (on) keyguard::ensure_started();
+    if (keyguard::g_kcs_init != 2) return 0;
+    const ULONGLONG now = GetTickCount64();
+    EnterCriticalSection(&keyguard::g_kcs);
+    if (now >= keyguard::g_type_until) keyguard::g_type.n = 0;   // (nothing left over from the last one)
+    keyguard::g_type_until = on ? now + 1000 : 0;
+    LeaveCriticalSection(&keyguard::g_kcs);
+    return 0;
+}
+
+// TypePoll() -> what was typed since the last poll, { letter, scan code, letter, scan code, ... }
+// (letters in UTF-8, "" for one of TypeKeys::beside's keys that is no letter in this layout),
+// or nothing.
+int l_type_poll(lua_State* L) {
+    TypeKeys::Key keys[TypeKeys::MAX];
+    int n = 0;
+    if (keyguard::g_kcs_init == 2) {
+        EnterCriticalSection(&keyguard::g_kcs);
+        n = keyguard::g_type.n;
+        for (int i = 0; i < n; ++i) keys[i] = keyguard::g_type.queue[i];
+        keyguard::g_type.n = 0;
+        LeaveCriticalSection(&keyguard::g_kcs);
+    }
+    if (n == 0) return 0;
+    lua_createtable(L, 2 * n, 0);
+    for (int i = 0; i < n; ++i) {
+        char u8[8];
+        const wchar_t w = (wchar_t)keys[i].ch;
+        const int len = w ? WideCharToMultiByte(CP_UTF8, 0, &w, 1, u8, sizeof u8, nullptr, nullptr) : 0;
+        lua_pushlstring(L, u8, (size_t)(len > 0 ? len : 0));
+        lua_rawseti(L, -2, 2 * i + 1);
+        lua_pushinteger(L, keys[i].scan);
+        lua_rawseti(L, -2, 2 * i + 2);
+    }
+    return 1;
 }
 
 // GuardPoll() -> array of combo ids pressed since the last poll.
@@ -2212,6 +2282,8 @@ const luaL_Reg op1access_funcs[] = {
     {"GameExePath",          l_game_exe_path},
     {"KeyModifiers",         l_key_modifiers},
     {"KeyScan",              l_key_scan},
+    {"TypeCapture",          l_type_capture},
+    {"TypePoll",             l_type_poll},
     {"PadState",             l_pad_state},
     {nullptr, nullptr},
 };

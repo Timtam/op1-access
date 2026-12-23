@@ -216,6 +216,23 @@ turns that section into the next version and uses it as the release notes.
 
 ### Menus
 
+- Find a place on the world map by typing. The map can hold up to 147 places, and paging
+  through them took dozens of key presses. Now you type the beginning of a name, or of any
+  word in it: “fl” finds Flamesgrace, and the map's cursor is there at once, so Enter
+  travels. Page Up and Page Down go through everything that fits, towns first, then
+  dungeons, then paths. A traveler's name finds the places recommended to them, a region's
+  name its places. Accents may be left out. While the map is open, the letters belong to the
+  search: move the map's cursor with the arrow keys and confirm with Enter, since the game
+  doesn't get W A S D and E there.
+- More lists on the world map: Home and End now also go to the towns, the dungeons, the
+  paths and the places where the story goes on, each with its number of places, before the
+  eight regions, which begin with the one you are in. On a controller the stick clicks (L3
+  and R3) do the same; until now the regions were only on the keyboard.
+- The world map's cursor is at a place picked with Page Up or Page Down at once. It used to
+  glide there for a third of a second, and Enter pressed meanwhile took a place on the way.
+
+### Menus
+
 - “Abilities” in the main menu is read again after a job change. After changing a
   traveler's job on the jobs screen, the abilities screen opened without a word (its first
   choice, “Learn skills” or “Equip support skills”) until the menu was opened again. A
