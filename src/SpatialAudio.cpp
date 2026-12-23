@@ -62,6 +62,8 @@ constexpr int    PING_SLOW = (int)(1.50 * SR);   // cycle length when far (slow 
 constexpr int    CUE_MAX   = (int)(0.13 * SR);   // max ping (cue) duration
 constexpr float  PING_NEAR = 100.0f;             // distance (units) at/below which an object pings fastest
                                                  // (slowest at the edge of its range, g_objRange)
+constexpr float  PING_WITHIN = 180.0f;           // the same for a sound too long for that pace (RadarLaw.h):
+                                                 // before a chest you stand 160 from its middle
 constexpr int    PING_STAGGER = 4000;            // per-slot phase offset so pings don't all align
 constexpr int    LOOP_STAGGER = (int)(0.37 * SR); // the same for the loops: where each slot's begins
 constexpr int    PING_MINGAP  = (int)(0.05 * SR); // min silence after a loaded cue before it repeats
@@ -94,6 +96,7 @@ struct Source {
     int    pingLen = 0;            // the ping playing now: its length and cue, latched at its start
     int    pingCue = -1;
     int    loopPos = -1;           // position in its loop (a cue without an end; -1: not started)
+    float  pingFar = 0.0f, pingSlow = 0.0f;         // SA_SetPings: slowest (s) from there on; 0: the radar's
     float  rateDist = 0.0f;        // the distance the ping rate follows, smoothed
     float  dryS = 0.0f, sendS = 0.0f;               // smoothed gains
     float  dryPrev = 0.0f, sendPrev = 0.0f, dkPrev = 0.0f;   // the last block's, ramped from
@@ -704,7 +707,7 @@ void render_block() {
         for (int i = 0; i < MAX_SOURCES; ++i) {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
             bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz, occG, occFc;
-            float altX, altY, altZ, altLen, altG, altFc;
+            float altX, altY, altZ, altLen, altG, altFc, pingFar, pingSlow;
             const float* cueBuf = nullptr; int cueBufLen = 0;     // the source's cue now
             bool loop = false;                                    // ...one without an end
             const float* pBuf = nullptr; int pBufLen = 0;         // the cue of the ping playing
@@ -717,6 +720,7 @@ void render_block() {
                 sx = S.x; sy = S.y; sz = S.z;
                 gain = S.gain;
                 occG = S.occG; occFc = S.occFc;
+                pingFar = S.pingFar; pingSlow = S.pingSlow;
                 altX = S.altX; altY = S.altY; altZ = S.altZ; altLen = S.altLen; altG = S.altG; altFc = S.altFc;
                 lx = g_lx; ly = g_ly; lz = g_lz;
                 if (cueType >= 0 && cueType < NUM_CUES) {
@@ -811,15 +815,18 @@ void render_block() {
             } else if (ping) {
                 // (the rate spans the cue's own range: walls 40..wallRange, objects
                 // PING_NEAR..objRange -- within the old 500 the objects always pinged fast)
+                // (or the source's own, SA_SetPings: the guide's)
                 const float pNear = wall ? 40.0f : PING_NEAR;
-                const float pFar  = wall ? wallRange : objRange;
+                const float pFar  = pingFar > 0.0f ? pingFar : wall ? wallRange : objRange;
+                const int   slow  = pingSlow > 0.0f ? (int)(pingSlow * SR) : PING_SLOW;
                 // (2026-11-29: by the distance's ratio, the same factor per doubling --
                 // it was linear, the same change for every metre near or far; RadarLaw.h)
-                int cycleLen = radar::ping_cycle(S.rateDist, pNear, pFar, PING_FAST, PING_SLOW);
+                // Never repeat a loaded cue faster than it can fully play -> no clipping
+                // even for long sounds. Those are at that fastest pace only within
+                // PING_WITHIN (2026-12-23; a chest was from 8.4 m in).
+                const int least = cueBuf ? cueBufLen + PING_MINGAP : 0;
+                int cycleLen = radar::ping_cycle(S.rateDist, pNear, pFar, PING_FAST, slow, least, PING_WITHIN);
                 if (cycleLen < 2) cycleLen = 2;
-                // never repeat a loaded cue faster than it can fully play -> no clipping
-                // even for long sounds; distance then sets the GAP, not the rate.
-                if (cueBuf && cueBufLen + PING_MINGAP > cycleLen) cycleLen = cueBufLen + PING_MINGAP;
                 // THE PING CLOCK runs on per source. It was (clock + slot offset) MODULO the
                 // cycle, and walking changes the cycle every block: the remainder jumped,
                 // a ping was cut off mid-way or began in its middle -- the crackle. Now a
@@ -1361,6 +1368,14 @@ void SA_SetOcclusion(int id, float gain, float cutoffHz) {
     g_src[id].occFc = cutoffHz;
 }
 
+void SA_SetPings(int id, float farUnits, float slowest) {
+    if (id < 0 || id >= MAX_SOURCES) return;
+    const bool on = farUnits > 0.0f && slowest > 0.0f;   // (NaN: off)
+    std::lock_guard<std::mutex> lk(g_mtx);
+    g_src[id].pingFar  = on ? (farUnits < 200.0f ? 200.0f : farUnits) : 0.0f;
+    g_src[id].pingSlow = on ? (slowest < 0.3f ? 0.3f : slowest > 10.0f ? 10.0f : slowest) : 0.0f;
+}
+
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     if (id < 0 || id >= MAX_SOURCES) return;
     std::lock_guard<std::mutex> lk(g_mtx);
@@ -1372,6 +1387,7 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
         g_src[id].occG = 1.0f;
         g_src[id].occFc = 21000.0f;
         g_src[id].altG = 0.0f;   // (nor goes round a corner)
+        g_src[id].pingFar = 0.0f; g_src[id].pingSlow = 0.0f;   // (and pings as the radar's do)
         return;
     }
     g_src[id].active = true;

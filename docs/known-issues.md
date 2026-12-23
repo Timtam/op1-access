@@ -1053,6 +1053,24 @@ Open:
 
 ## Navigation
 
+- **How fast the radar pings: fastest only right beside a thing. By the tests, not heard yet
+  (2026-12-23).** User: "the zone around objects in which they ping fastest is quite large.
+  Can we make it smaller, so that the last metres tell clearly when you really stand
+  close?" A ping waits until the last one's sound has ended, so a long sound was at its
+  fastest from the distance on where the law asks for more: chest 8.4 m, building 6,
+  passage 5, shop 3.3-3.6 (person 1.2). Now (src/RadarLaw.h `ping_cycle`) such a sound
+  reaches its fastest pace at `PING_WITHIN` = 1.8 m -- before a chest you stand 1.6 from its
+  middle -- and slows from there on, 1.8 times per doubling at first, then less and less,
+  to 1.5 s at the radar's edge. Rendered (radar_render_test.cpp), seconds from ping to ping
+  at 1.8 / 3 / 5 / 8 / 20 m: chest 0.78 1.10 1.33 1.45 1.50, building 0.64 0.92 1.18 1.36
+  1.50, passage 0.58 0.84 1.11 1.31 1.50, shop 0.48 0.71 0.96 1.20 1.49. People stay on the
+  law: 0.31 0.42 0.57 0.76 1.31. The guide has a pace of its own (`shim.AudioSetPings`,
+  `NV.GUIDE_PINGS`): never fewer than one ping in 0.87 s, as you steer by it.
+  - To hear: whether "right beside it" is clear now; whether places 3-8 m away, up to 1.8
+    times rarer than before, come often enough to walk toward. The numbers to turn:
+    `PING_WITHIN` and `steep`. The other way would be to let a sound begin again over its
+    own end: as often as now 3-8 m away and faster beside you, but busier.
+
 - **The guide sounded like a door wherever it led: by the user's logs and the tests, not
   heard yet (2026-12-23).** User: "when I look for a way with Shift + Backspace, it always
   plays the door sound, wherever I actually go." The guide took its sound from the goal of
@@ -1314,9 +1332,9 @@ Open:
   up only from 13 and 19 m in. Now (src/CueLevel.h, tested in reverb_test.cpp) the silence
   goes at 60 dB under the peak and the objects' cues are leveled by loudness to main.lua's
   CUE_LUFS: chest, exit, building, shop at the chest's level from before (-16.4 LUFS),
-  people at theirs (-27.2). The pings now follow the distance down to 8.4 m (chest, fastest
-  0.78 s), 5.9 (building, 0.64), 5.0 (passage, 0.58), 3.6 (shop, 0.48), 1.2 (person,
-  0.24). To hear: whether passages now carry as far as chests; whether people's faster
+  people at theirs (-27.2). The pings then followed the distance down to 8.4 m (chest,
+  fastest 0.78 s), 5.9 (building, 0.64), 5.0 (passage, 0.58), 3.6 (shop, 0.48), 1.2
+  (person, 0.24); since 2026-12-23 down to 1.8 m (see Navigation). To hear: whether passages now carry as far as chests; whether people's faster
   pings near you are too busy in a town; whether people should come up to the places'
   level too (the user's call: one number in CUE_LUFS). Each file's `CUE` log line says its
   lengths, loudness and gain.

@@ -4,7 +4,9 @@
 // all the other sounds", "it is to run on in a loop, differ between the walls by the pitch
 // alone, and get louder and quieter by how far they are") with the levels and pitches
 // main.lua gives them and the sounds the mod ships -- and the guide's two sounds of its own
-// (2026-12-23, Shift+Backspace: a map marker's, people as loud as the places):
+// (2026-12-23, Shift+Backspace: a map marker's, people as loud as the places) and how fast
+// everything pings by its distance (2026-12-23, user: "the zone around objects in which they
+// ping fastest is quite large"):
 //   radar_render_test.exe <main.lua> <Assets folder>
 #define MA_NO_WASAPI   // (miniaudio's silent device only)
 #define MA_NO_DSOUND
@@ -205,6 +207,53 @@ int main(int argc, char** argv) {
         check(std::fabs(marker - object[0]) < 1.0, "the guide to a marker: as loud as to a chest (dB over it)", marker - object[0], -1.0, 1.0);
         check(person > object[2] + 5.0, "the guide to a person: louder than the radar's people by (dB)", person - object[2], 5.0, 11.0);
         check(std::fabs(person - object[0]) < 3.0, "  and not far from the places (dB over the chest)", person - object[0], -3.0, 3.0);
+    }
+
+    // HOW FAST THEY PING: the time from one ping's start to the next, as rendered. Every
+    // sound at its fastest right beside the thing only, clearly slower 3 m and more away
+    {
+        auto every = [&](int c, float d, float farAt, float slowest) {   // seconds
+            SA_SetPings(0, farAt, slowest);
+            SA_SetSource(0, 1, d, 0, 0, c);
+            long long last = -1, first = -1, end = -1;
+            int n = 0;
+            for (long long b = 0; b < (long long)(7.0 * SR / FS); ++b) {
+                render_block();
+                const long long pos = g_src[0].cyclePos;
+                if (last >= 0 && pos < last) {   // (a ping began pos samples before the block's end)
+                    end = (b + 1) * FS - pos;
+                    if (first < 0) first = end; else ++n;
+                }
+                last = pos;
+            }
+            all_off();
+            return n > 0 ? (double)(end - first) / SR / n : 0.0;
+        };
+        float guideFar = 0.0f, guideSlow = 0.0f;
+        if (std::sscanf(after("NV.GUIDE_PINGS = { NV.GUIDE_FAR, "), "%f", &guideSlow) != 1 ||
+            std::sscanf(after("NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T, NV.GUIDE_FAR = "), "%*f, %*f, %*f, %f", &guideFar) != 1) {
+            std::printf("FAIL main.lua's NV.GUIDE_PINGS read differently\n");
+            ++g_fail;
+        }
+        const char* names[6] = { "chest", "exit", "npc", "building", "shop", "marker" };
+        const int cues[6] = { 0, 1, 2, 3, 4, 13 };
+        for (int k = 0; k < 6; ++k) {
+            const int c = cues[k];
+            const double beside = every(c, 100, 0, 0), at18 = every(c, 178, 0, 0), at3 = every(c, 300, 0, 0),
+                         at5 = every(c, 500, 0, 0), at8 = every(c, 800, 0, 0), at20 = every(c, 2000, 0, 0);
+            const double guide = every(c, 178, guideFar, guideSlow), guide5 = every(c, 500, guideFar, guideSlow),
+                         guide10 = every(c, 1000, guideFar, guideSlow);
+            std::printf("     %-8s a ping every: 1 m %.2f, 1.8 m %.2f, 3 m %.2f, 5 m %.2f, 8 m %.2f, 20 m %.2f s; the guide 1.8 m %.2f, 5 m %.2f, 10 m %.2f s\n",
+                        names[k], beside, at18, at3, at5, at8, at20, guide, guide5, guide10);
+            const double least = (double)(g_cueLen[c] + PING_MINGAP) / SR;
+            char what[96];
+            std::snprintf(what, sizeof(what), "%s: one ping right after the other beside it (s)", names[k]);
+            check(std::fabs(beside - least) < 0.005, what, beside, least, least);
+            if (c != 2) check(std::fabs(at18 - least) < 0.005, "  and up to 1.8 m", at18, least, least);
+            check(at3 > beside * 1.35 && at5 > beside * 1.6, "  clearly slower from 3 m on (times)", at3 / beside, 1.35, 9.0);
+            check(at8 > at5 && at20 > at8 && at20 < 1.51, "  still slower farther off, at most 1.5 s", at20, 1.0, 1.51);
+            check(guide <= at18 + 0.005 && guide10 < 0.88 && guide5 < 0.88, "  the guide: never fewer than one in 0.87 s", std::max(guide5, guide10), 0.2, 0.88);
+        }
     }
 
     // switched off (main.lua mutes with zeros, cue type 0 = the chest's): it fades out as it

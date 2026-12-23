@@ -17,6 +17,7 @@ local clock, said, logged = 100.0, {}, {}
 local me = { x = 0, y = 0, z = 0 }            -- the player
 local begun = nil                             -- what the router was asked for (nav_route_begin)
 local sources = {}                            -- shim slot -> the last AudioSetSource there
+local pings = {}                              -- shim slot -> its own ping rate (AudioSetPings)
 local doors = {}                              -- target key -> { door, how, pdoor } (M.house_door_for)
 local CH = { chest = 0, exit = 1, npc = 14, building = 3, shop = 4, marker = 13 }
 
@@ -32,7 +33,9 @@ local env = {
     speak = function(s) said[#said + 1] = s end,
     shim = { AudioSetSource = function(i, on, x, y, z, cue)
             sources[i] = on and { x = x, y = y, z = z, cue = cue } or nil
+            if not on then pings[i] = nil end    -- (as the shim does)
         end,
+        AudioSetPings = function(i, far, slowest) pings[i] = { far, slowest } end,
         AudioSetOcclusion = function() end, AudioSetSourcePath = function() end, KeyEvent = function() end,
         NpcName = function(a) return a == 0x3000 and "Byron" or nil end },
     get_player_obj = function() return me end,
@@ -54,6 +57,7 @@ end
 run(assert(source:match("\n(M%.GUIDE_CUE = %b{})"), "no M.GUIDE_CUE"), "GUIDE_CUE")
 run(assert(source:match("\n(M%.GUIDE_SLOT = [^\n]+)\n"), "no M.GUIDE_SLOT"), "GUIDE_SLOT")
 run(assert(source:match("\n(NV%.GUIDE_REACH, [^\n]+)\n"), "no NV.GUIDE_REACH"), "GUIDE_REACH")
+run(assert(source:match("\n(NV%.GUIDE_PINGS = [^\n]+)\n"), "no NV.GUIDE_PINGS"), "GUIDE_PINGS")
 for _, n in ipairs({ "NV.guide_cue", "NV.guide_begin", "NV.guide_stop", "NV.guide_arrived", "NV.seg_dist",
     "NV.guide_tick", "NV.via_begin", "NV.via_step", "NV.via_leg", "NV.via_final", "NV.via_resume",
     "NV.resume_index", "NV.resume_paused", "M.minimap_markers" }) do grab(n) end
@@ -258,6 +262,27 @@ test("a long straight leg: heard from 10 m off in its direction, then where it e
     s = sources[M.GUIDE_SLOT]
     assert(s.x == 2280 and s.y == 3040 and s.z == 490, string.format("(%.1f,%.1f,%.1f)", s.x, s.y, s.z))
     assert(NV.GUIDE_FAR <= 1250, "within the radar's range, well before its sounds fade out")
+end)
+
+-- (the radar's places ping rarely from a few metres off; the guide you steer by, so its slot
+-- has a pace of its own -- again after a pause, which mutes every slot)
+test("the guide pings often however far, also after a pause; an older shim does without", function()
+    pick({ cat = "chest", key = "c", x = 900, y = 0, z = 0 })
+    press(true)
+    begun = nil
+    env.nav_walk_begin_path({ { x = 0, y = 0 }, { x = 900, y = 0 } }, "traced route")
+    NV.guide_tick()
+    local p = pings[M.GUIDE_SLOT]
+    assert(p and p[1] == NV.GUIDE_FAR and p[2] > 0.5 and p[2] < 1, "no pace of its own")
+    env.shim.AudioSetSource(M.GUIDE_SLOT, false, 0, 0, 0, 0)
+    assert(not pings[M.GUIDE_SLOT])
+    NV.guide_tick()
+    assert(sources[M.GUIDE_SLOT] and pings[M.GUIDE_SLOT], "lost after a pause")
+    local set = env.shim.AudioSetPings
+    env.shim.AudioSetPings = nil
+    NV.guide_tick()
+    env.shim.AudioSetPings = set
+    assert(sources[M.GUIDE_SLOT], "silent with an older shim")
 end)
 
 -- the minimap: one icon of each kind, on an actor

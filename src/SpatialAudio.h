@@ -25,11 +25,18 @@ void SA_SetListener(float x, float y, float z);
 void SA_SetRanges(float objRange, float wallRange, float objSlopeDb, float wallSlopeDb);
 
 // Set/update beacon source `id` (0..SA_MaxSources-1). active=0 silences it (it fades out
-// where it is, whatever the rest says) and resets its occlusion to open. (x,y,z) is a world
+// where it is, whatever the rest says) and resets its occlusion to open and its pings
+// (SA_SetPings) to the radar's. (x,y,z) is a world
 // position; direction + distance are derived vs the listener. cueType selects the category's
 // cue: 0 chest, 1 exit, 2 npc, 3 building, 4 shop, 5 the wall ahead, 10 to the right, 11
 // behind, 12 to the left.
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
+
+// How fast source `id` pings: like every object of the radar the faster the nearer, but its
+// slowest pace, one ping in `slowest` seconds, comes at farUnits already (the radar's: 1.5 s
+// at the edge of its range). For the one sound the guide leads you by: you steer by its
+// pings, so there must be enough of them. 0, 0: the radar's.
+void SA_SetPings(int id, float farUnits, float slowest);
 
 // THE ROOMS (2026-11-29). Room r (0: where you are / outdoors, 1: a house beyond a door)
 // decays in rtLow / rtMid / rtHigh seconds (below ~250 Hz / ~1 kHz / above ~4 kHz; 0.1..9),

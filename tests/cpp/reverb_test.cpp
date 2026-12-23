@@ -315,6 +315,34 @@ int main() {
         check(std::fabs(r1 - r2) < 0.01 && r1 > 1.4 && r1 < 1.6, "  the same factor per doubling (~1.5)", r1, 1.4, 1.6);
         const double s2 = radar::ping_cycle(200, 100, 2500, FAST, SLOW) / 48000.0;
         check(s2 > 0.30 && s2 < 0.36, "  2 m: a ping every ~0.33 s", s2, 0.30, 0.36);
+        // a sound that long can't ping that fast (2026-12-23, user: the zone in which things
+        // ping fastest is too large): at its fastest within 1.8 m only, from there on slower
+        const float W = 180.0f;
+        auto every = [&](float d, double sound) {
+            return radar::ping_cycle(d, 100, 2500, FAST, SLOW, (int)((sound + 0.05) * 48000), W) / 48000.0;
+        };
+        for (double sound : { 0.73, 0.59, 0.53, 0.40, 0.31 }) {   // chest, building, passage, shop, marker
+            const double least = sound + 0.05;
+            char what[96];
+            std::snprintf(what, sizeof what, "a sound of %.2f s: one after the other right beside it", sound);
+            check(std::fabs(every(60, sound) - least) < 1e-3 && std::fabs(every(W, sound) - least) < 1e-3, what, every(W, sound), least, least);
+            check(every(W * 2, sound) > 1.35 * least && every(500, sound) > 1.6 * least, "  clearly slower at 3.6 m (times)",
+                  every(W * 2, sound) / least, 1.35, 9.0);
+            double last = 0.0;
+            bool up = true, law = true;
+            for (float d = 50.0f; d <= 3000.0f; d += 10.0f) {
+                const double e = every(d, sound);
+                if (e < last - 1e-9) up = false;
+                if (e < radar::ping_cycle(d, 100, 2500, FAST, SLOW) / 48000.0 - 1e-3) law = false;
+                last = e;
+            }
+            check(up && law && std::fabs(last - 1.5) < 1e-3, "  slower with every metre, 1.5 s at the range", last, 1.499, 1.501);
+        }
+        check(std::fabs(every(500, 0.19) - radar::ping_cycle(500, 100, 2500, FAST, SLOW) / 48000.0) < 1e-6 &&
+              std::fabs(every(100, 0.19) - 0.24) < 1e-3, "a short sound (a person's) goes by the law, never before its end",
+              every(100, 0.19), 0.2399, 0.2401);
+        check(std::fabs(every(100, 2.0) - 2.05) < 1e-3 && std::fabs(every(2400, 2.0) - 2.05) < 1e-3,
+              "one longer than the slowest pace: one after the other", every(2400, 2.0), 2.049, 2.051);
         check(radar::send_falloff(400, 550, 6.0206f) == 1.0f && std::fabs(radar::send_falloff(1100, 550, 6.0206f) - 0.5f) < 1e-4 &&
               radar::send_falloff(5000, 550, 0.0f) == 1.0f, "outdoor send: full within 5.5 m, half at 11 m, off at slope 0",
               radar::send_falloff(1100, 550, 6.0206f), 0.4999, 0.5001);

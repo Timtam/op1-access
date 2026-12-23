@@ -40,14 +40,34 @@ inline float attenuation(float dist, bool wall, float range, float slopeDb) {
 
 // the ping cycle in samples: `fast` at pNear and closer, `slow` at pFar and beyond, between
 // them fast x (d / pNear)^k with k = ln(slow / fast) / ln(pFar / pNear): each doubling of
-// the distance the same factor slower
-inline int ping_cycle(float dist, float pNear, float pFar, int fast, int slow) {
-    if (!(pFar > pNear * 1.01f) || slow <= fast) return fast;
+// the distance the same factor slower.
+//
+// `least`: no ping before the sound of the last one has ended (a cue is never cut off).
+// (2026-12-23, user: "the zone around objects in which they ping fastest is quite large; can
+// it be smaller, so that the last metres tell clearly when you really stand close?") The law
+// asks for that pace only right beside a thing: a chest's sound (0.73 s) couldn't keep up
+// with it from 8.4 m on, a building's from 6, a passage's from 5, a shop's from 3.3 -- all
+// that way in it pinged as fast as it can, and nothing told 8 m from 1. So a sound too long
+// for the law reaches its fastest pace at `within` and slows from there on, `steep` times
+// per doubling at first (steeper than the law: the last metres are where it counts), then
+// less and less, to `slow` at pFar. A sound short enough (a person's) goes by the law.
+inline int ping_cycle(float dist, float pNear, float pFar, int fast, int slow, int least = 0,
+                      float within = 0.0f, float steep = 1.8f) {
+    if (!(pFar > pNear * 1.01f) || slow <= fast) return fast > least ? fast : least;
     float d = dist;
     if (!(d == d) || d < pNear) d = pNear;
     if (d > pFar) d = pFar;
     const float k = std::log((float)slow / (float)fast) / std::log(pFar / pNear);
-    return (int)((float)fast * std::pow(d / pNear, k) + 0.5f);
+    const int law = (int)((float)fast * std::pow(d / pNear, k) + 0.5f);
+    if (within < pNear) within = pNear;
+    if ((float)least <= (float)fast * std::pow(within / pNear, k)) return law > least ? law : least;
+    if (least >= slow || !(pFar > within * 1.01f)) return least > law ? least : law;
+    if (d <= within) return least;
+    const float all = std::log(pFar / within), up = std::log((float)slow / (float)least);
+    const float u = std::log(d / within) / all;                 // 0 at `within` .. 1 at pFar
+    float n = std::log(steep) * (all / 0.69314718f) / up;       // (its slope at u = 0)
+    if (n < 1.0f) n = 1.0f;
+    return (int)((float)least * std::exp(up * (1.0f - std::pow(1.0f - u, n))) + 0.5f);
 }
 
 // a sound's share of the reverb beyond `ref` (units), slopeDb per doubling less (0: none).

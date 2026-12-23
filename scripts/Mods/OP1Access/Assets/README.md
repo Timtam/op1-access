@@ -43,8 +43,9 @@ One file for all four sides, played as an endless loop while there is a wall wit
 ## Tips
 
 - Short blips (~50–300 ms) give the strongest distance-via-rate cue. Longer sounds work
-  fine too — a cue never repeats faster than it can fully play, so it won't clip; up close
-  its repeats just sit back-to-back and distance shows through volume + reverb.
+  fine too — a cue never repeats faster than it can fully play, so it won't clip; within
+  1.8 m its repeats sit back-to-back, and the farther you are the longer the pause between
+  them, up to one ping in 1.5 s.
 - Make categories sound DISTINCT (different timbre/pitch) so they're easy to tell apart.
 - Mono or stereo both work (downmixed to mono, then spatialized).
 - The level is up to the mod: it brings every object sound to the same loudness (chests,

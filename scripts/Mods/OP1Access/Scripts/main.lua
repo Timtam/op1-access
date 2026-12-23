@@ -8588,6 +8588,10 @@ local beacon_slotof = {}   -- stable beacon_objs index -> shim slot (declick: on
 -- loudness better". With it the loudness falls 9 dB per doubling of the distance instead
 -- of 6 -- 36 dB from 1.5 to 25 m, the last quarter fading out -- and the pings slow by the
 -- same factor per doubling: near, a step changes much, far away little. RadarLaw.h.)
+-- (Since 2026-12-23 every sound pings its fastest only right beside the thing, within 1.8 m
+-- (people 1.2), user: "that zone is quite large; the last metres should tell when you really
+-- stand close". A ping waits for the end of the last one's sound, so a chest was at its
+-- fastest from 8.4 m in, a building from 6, a passage from 5, a shop from 3.3.)
 local BEACON_RANGE   = 2500     -- fixed audible radius (world units, each direction)
 local BEACON_HARDCAP = 28       -- object beacons use slots 0..27; 28..31 reserved for wall radar
 local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- category -> shim cue/freq
@@ -17695,6 +17699,10 @@ end
 -- points are the old one's). Paused with the radar (menus, scenes, battles): nav_tick.
 M.GUIDE_SLOT = BEACON_HARDCAP - 1   -- (the last object slot: beacon_step leaves it to the guide)
 NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T, NV.GUIDE_FAR = 90, 350, 3.0, 1000
+-- Its pings: you steer by them, so never fewer than one in 0.87 s (what the radar's law gives
+-- a person 10 m off, the farthest the guide ever sounds); a chest 5 m off on the radar pings
+-- every 1.3 s. shim.AudioSetPings: from how far on, the seconds
+NV.GUIDE_PINGS = { NV.GUIDE_FAR, 0.87 }
 -- the sound of a target (an entry of the navigator's list): its category's, a marker's by
 -- what it stands for (M.minimap_markers' cue)
 NV.guide_cue = function(t)
@@ -17829,6 +17837,7 @@ NV.guide_tick = function()   -- nav_tick, while exploring
         local k = NV.GUIDE_FAR / d
         wx, wy, wz = px + (wx - px) * k, py + (wy - py) * k, pz + (wz - pz) * k
     end
+    if shim.AudioSetPings then pcall(shim.AudioSetPings, M.GUIDE_SLOT, NV.GUIDE_PINGS[1], NV.GUIDE_PINGS[2]) end
     pcall(function() shim.AudioSetSource(M.GUIDE_SLOT, true, wx, wy, wz, g.cue) end)
 end
 
