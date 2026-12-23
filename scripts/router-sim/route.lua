@@ -146,7 +146,7 @@ end
 if LEG ~= nil and LEG ~= "stepin" then
   -- (no cell with a clear last leg: the game walks to the nearest refused one, nav_route_finish)
   print(string.format("last legs refused: %d%s", R.nleg or 0, (res ~= "found" and R.legbest)
-    and string.format("; none clear, the walk goes to cell %d,%d, %.0f from the target", R.legbest.x, R.legbest.y,
+    and string.format("; none clear, the walk goes to cell %s,%s, %.0f from the target", R.legbest.x, R.legbest.y,
       R.legbest_d or -1) or ""))
 end
 if res == "found" and opt.path then

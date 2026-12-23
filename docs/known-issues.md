@@ -422,6 +422,33 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **A way that needs one grid here and another there — fixed 2026-12-23, checked on the
+  rebuilt collision, not yet walked in the game.** Found while every town's doors were
+  checked for the next entry. In Flammhuld (T_Snow_L_A) no way led from in front of House_A,
+  (-1390,2580) at -100, up to the tavern's door Pub_A at (-215,890), though the way down was
+  found. The stairs up are 100 wide between invisible walls (the body: 80). A grid's columns
+  lie 130 apart, shifted by half a cell 65 beside them: two of the four grids fit those
+  stairs, and in front of House_A there is room to start only a third. The walk went to a
+  spot behind the tavern, 196 from its door.
+  - Each grid used to be searched by itself. Now one that searched the whole area and found
+    nothing goes on over all four from the same start (`NV.route_halves`, log `ROUTE all four
+    grids at once`): along every step that is clear as wide as the body, half a step leads
+    onto the next grid. `ROUTE cells` then has cells like `6.5,-12`.
+  - A shifted start is searched only if that search didn't come by it (`NV.covered`), and so
+    is a start on your trail (`NV.trail_retry`; log `ROUTE your trail 250 back ...: searched
+    already`). Until then a target out of reach was searched twice more from there.
+  - A shifted start down a ledge, up to 100 below you, no longer counts (`NV.shift_leg_ok`).
+  - With no clear last leg from any cell, the walk goes to the nearest one of all the
+    searches (`NV.near_leg`), before to the last search's own.
+  - After the search without people, one from your trail keeps off the people again.
+  Offline, old against new, none lost anywhere: 907 walks between house doors and exits in 48
+  town levels, one won (Flammhuld), 1.02 times the traces; 437 in 26 dungeon levels, two won
+  (the Obsidian manor, D_Plain_2_2), 1.13 times; 401 between exits and chests on 16 field
+  levels, one won (F_Mount_3_1, from a chest to the job shrine), 1.08 times; 1511 from random
+  spots in the towns, all as before. The four ways won were walked to their end
+  (`follow.lua`). Fifteen walks to a place out of reach, with a trail behind you: 1.7 instead
+  of 3.0 million traces.
+
 - **No way to a house's door from most of the town (Leismühl) — fixed 2026-12-23, checked on
   the rebuilt collision of every level with house doors, not yet walked in the game.** The
   user ("the route search is stuck again"): in Leismühl (T_Plain_S) four walks to the tavern's
@@ -574,7 +601,8 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   45) when the body fits (`xt` in `ROUTE cells`, `xts` where it grazes a wall); the
   start's floor is traced from the capsule's middle, a shifted start's again from 55 over
   the start where 160 over it lies inside something; a shifted grid that failed is
-  followed by the other two (not for the search without people or the trail's searches);
+  followed by the other two (not for the search without people or the trail's searches;
+  since 2026-12-23 one search over all four grids does that, `NV.route_halves`);
   and the floors those diagonal steps measure are cached apart (the cache is per cell and
   200 high band, and in a first version a climb on a steep slope, F_Snow_2_2, took the "no
   floor" such a step had measured from 160 lower: the route went round). Offline now, from
@@ -633,9 +661,10 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   none lost, every route as long. Left: from some spots inside the pub (rows 60 off the
   doorway's middle) the search finds no way out once both jambs are learned -- the porch
   is 90 wide, and the shifted grid that fits it is not tried after one that explored the
-  pub. The walk leaves a house through its door before it searches, so only a walk that
-  got stuck inside meets it. To check in the game: from the pub to the girl, the route
-  along the porch (`0,-1s ...`) and no bump.
+  pub (since 2026-12-23 the search goes on over all four grids, `NV.route_halves`; these
+  spots not tried again). The walk leaves a house through its door before it searches, so
+  only a walk that got stuck inside meets it. To check in the game: from the pub to the
+  girl, the route along the porch (`0,-1s ...`) and no bump.
 - **The rope bridge in the Mountain Pass — fixed 2026-11-24, checked on the level's
   rebuilt collision, not yet walked in the game.** A player's report on 0.1.0: in
   Olberic's chapter 1 every way from Cobbleston up to the Brigands' Den was "not
@@ -664,7 +693,8 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   from a bit further back", log `ROUTE again from your trail`), then 700 back; the walk goes
   back along the trail first ("..., back a bit first"). A background check that failed in a
   pocket (under 3000 cells) does the same before it says "not reachable". test_trail.lua
-  (30 checks); not yet tried in the game.
+  (30 checks); not yet tried in the game. Since 2026-12-23 only from a trail point the
+  search over all four grids didn't come by (`NV.covered`).
 - **An arrow stuck after a battle — fixed 2026-11-16, not yet seen in the game.** A random
   encounter stopped a walk ("Walk stopped" as the battle began). The walker let go of "up"
   then, but the game missed that release: after the battle the character walked off alone
@@ -695,7 +725,8 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
   then goes from where you stand to that grid's start first. Twice that first waypoint
   was skipped after a short bump ("wp 2 skipped at 52 (no closer)"); the walk went on
   both times. The shifted start only needs a clear centre line, not the full body
-  width.
+  width. (Since 2026-12-23 the body has to get there, `NV.shift_leg_ok`, and a shifted
+  start is searched only where the search over all four grids didn't come by.)
 - **Freeing itself works, but no real wedge was found to try it on.** When a re-route
   fails, or a first route dies at the start (<= 3 cells), the walker takes up to 3
   steps into open directions, each with a new route ("Trying another way"), before
@@ -1626,9 +1657,10 @@ Open:
   people are, 12 cells round them (at least +40 round start and goal), with ~24 traces per
   cell of that box (40000 to 300000). Last comes a grid shifted by half a cell, over the
   whole area too (a passage 150-210 wide is open on some grid alignments only; the shift
-  made chest 1 in the study reachable from the save point). "Not reachable" now means the
-  whole area ran out of cells. Running out of traces says "Kein Weg gefunden,
-  Suchgrenze erreicht" and leaves the list alone. The walk says "Suche im ganzen Gebiet"
+  made chest 1 in the study reachable from the save point; since 2026-12-23 one search over
+  all four grids, `NV.route_halves`). "Not reachable" now means the whole area ran out of
+  cells. Running out of traces says "Kein Weg gefunden, Suchgrenze erreicht" and leaves the
+  list alone. The walk says "Suche im ganzen Gebiet"
   when the third try starts and "Suche noch den Weg" every 10 s.
   - Speed: the walk's search computes 40 ms of every 100 while you wait (8 until
     2026-11-16: the 105-cell route on the Maiya path waited 2.8 s and computed for 0.24 s

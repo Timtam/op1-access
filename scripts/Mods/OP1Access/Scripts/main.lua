@@ -14058,6 +14058,7 @@ local function nav_route_finish(goalnode)
             end
             -- as wide as the search that failed (a whole-area search: the whole area)
             if R.whole then W = NV.route_widen(W, true) or W end
+            W.done, W.near = R.done, NV.near_leg(R)
             log("ROUTE again without people")
             NV.route = W
             return
@@ -14069,11 +14070,12 @@ local function nav_route_finish(goalnode)
         -- at a chest the item approach then looks for its prompt and tries its sides
         -- (NV.iapproach), at a door the push to it does. (Before the trail's retries: the
         -- search did get there.)
-        if R.legbest and R.legchk ~= "spot" then
+        local N = NV.near_leg(R)
+        if N then
             log(string.format("ROUTE no clear last leg from any cell: to the nearest one, %.0f from the %s",
-                R.legbest_d or -1, R.legchk == "door" and "door" or "target"))
-            NV.route = R
-            nav_route_finish(R.legbest)
+                N.legbest_d or -1, N.legchk == "door" and "door" or "target"))
+            NV.route = N
+            nav_route_finish(N.legbest)
             return
         end
         -- from your own trail, 250 and then 700 back (NV.trail_retry): the walk goes back
@@ -14549,6 +14551,7 @@ NV.route_job = function(mode, ox, oy, oz, px, py, pz, pad, wbox)
     local R = {
         mode = mode, ox = ox, oy = oy, oz = oz, pad = pad,
         px = px, py = py, pz = pz, gx = gx, gy = gy, startk = startk,
+        ex = (ox - px) / NV.STEP, ey = (oy - py) / NV.STEP,   -- (the goal in cells, not rounded)
         open = { { x = 0, y = 0, z = pz, k = startk, g = 0, f = math.abs(gx) + math.abs(gy) } },
         came = {}, gbest = { [startk] = 0 }, closed = {}, via = {},
         doors = (okd and type(doors) == "table") and doors or {},
@@ -14678,18 +14681,29 @@ end
 -- The next search after R failed: from the trail, the whole area (nil: no further try)
 NV.trail_retry = function(R)
     local n = (R.trail_n or 0) + 1
-    local back = NV.TRAIL_BACK[n]
-    if not back then return nil end
     local cur = (R.trailpre and R.trailpre[1]) or R.shifted or { x = R.px, y = R.py, z = R.pz }
-    local tp, pre = NV.trail_start(cur, back, 200)
-    if not tp then return nil end
+    local back, tp, pre = nil, nil, nil
+    while true do
+        back = NV.TRAIL_BACK[n]
+        if not back then return nil end
+        tp, pre = NV.trail_start(cur, back, 200)
+        if not tp then return nil end
+        -- (the search came by there: nothing new from it -- until 2026-12-23 every target out
+        -- of reach was searched twice more over the whole area)
+        if not NV.covered(R, tp.x, tp.y, tp.z - (M.pfoot or 82), true) then break end
+        log(string.format("ROUTE your trail %d back, at (%.0f,%.0f): searched already", back, tp.x, tp.y))
+        n = n + 1
+    end
     local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, tp.x, tp.y, tp.z)
     W.trailpre, W.trail_n = pre, n
     W.gcache3 = R.gcache3   -- (NV.rise_ok's probes are by world point)
-    W.people, W.stepin, W.ofl_p, W.groundch, W.legchk = R.people, R.stepin, R.ofl_p, R.groundch, R.legchk
+    -- (after the search without people: with them again, or the way leads through one)
+    W.people = R.people or R.blame
+    W.stepin, W.ofl_p, W.groundch, W.legchk = R.stepin, R.ofl_p, R.groundch, R.legchk
     W.saidlong = R.saidlong
     if R.mode == "bg" then W.maxt = 60 end
     W = NV.route_widen(W, true) or W
+    W.done, W.near = R.done, NV.near_leg(R)
     log(string.format("ROUTE again from your trail: %d back, at (%.0f,%.0f), %d points", back, tp.x, tp.y, #pre))
     return W
 end
@@ -14811,20 +14825,20 @@ end
 -- wider. The new start must be reachable: a floor within 100 of yours, a way there as wide
 -- as the body (NV.shift_leg_ok). Diagonal shifts first (they move both axes). A shifted search that dies at its own
 -- start (<= 3 cells; at the study's chest 3 the first one had no open step) tries the
--- next shift -- cheap; one that explored an area ends the route's tries.
+-- next shift -- cheap; one that explored an area goes on over all four grids (NV.route_halves).
 NV.SHIFTS = { { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 -- (why: "box" = out of cells, "cap" = out of traces / time. The whole area out of traces:
 -- a shifted grid starts without the traces done so far and can't get further.)
--- The eight shifts are three grids: the four diagonal ones one (65,65 and -65,-65 lie a
--- cell apart), the two along x another, the two along y the third.
-NV.shift_kind = function(d) return (d[1] ~= 0 and d[2] ~= 0) and 1 or (d[1] ~= 0 and 2 or 3) end
 -- From you to a shifted start: does the body get there? (2026-12-23, the Verlassene
 -- Kathedrale: until then one line, from 137 over the floor, had to be clear, and the new
 -- floor was held against the height of your middle, 82 over yours. It passed 29 beside a
 -- chest's corner between the chest and a torch, 77 apart: the walk stood there, planned the
 -- same way again and again, five times over. And a start could lie on top of a torch, but
--- not on a floor 20 below yours.) bf: the floor under you; az: the start's
+-- not on a floor 20 below yours.) Nor down a ledge or up one: no step goes there either
+-- (NV.rise_ok; the body stops short of a ledge at 65, on the edge). bf: the floor under you;
+-- az: the start's
 NV.shift_leg_ok = function(R, ksl, p, base, bf, ax, ay, az)
+    if not NV.rise_ok(R, ksl, p, { z = bf, k = false }, base.x, base.y, ax, ay, az) then return false end
     local dx, dy = ax - base.x, ay - base.y
     local l = math.sqrt(dx * dx + dy * dy)
     dx, dy = dx / l, dy / l
@@ -14842,28 +14856,25 @@ NV.shift_leg_ok = function(R, ksl, p, base, bf, ax, ay, az)
     return true
 end
 NV.route_shift = function(R, why)
-    local i0 = (R.shift_i or 0) + 1
-    if R.shifted and (R.pops or 0) > 3 then
-        -- A SHIFTED GRID THAT SEARCHED AND FAILED: the next of the three grids, each once
-        -- (2026-12-19, the Höhle der Echsenmenschen: the tunnel to the purple chest begins
-        -- with a diagonal bend ~100 wide, and whether a grid's diagonal steps run down its
-        -- middle depends on where the grid lies -- from the plateau above it 5 starts in 75
-        -- found no way on their own grid nor on the (65,65) one, but did on the (65,0) one;
-        -- scripts/router-sim). Not for the search without people or from your trail: each
-        -- grid is another search of the whole area.
-        if R.nopeople or R.trailpre then return nil end
-        local k = NV.shift_kind(NV.SHIFTS[R.shift_i])
-        while NV.SHIFTS[i0] and NV.shift_kind(NV.SHIFTS[i0]) == k do i0 = i0 + 1 end
-        if not NV.SHIFTS[i0] then return nil end
-    end
+    R.near = NV.near_leg(R)
     if R.whole and why == "cap" then return nil end
+    -- a grid that got anywhere: from the same start over all four
+    if not R.halves and (R.pops or 0) > 3 then return NV.route_halves(R) end
+    if R.halves then
+        -- ...and that found nothing: a start it didn't come by is left (NV.covered), if any.
+        -- Not for the search without people or from your trail: one start each.
+        local done = { R }
+        for _, J in ipairs(R.done or {}) do done[#done + 1] = J end
+        R.done = done
+        if R.nopeople or R.trailpre then return nil end
+    end
     local base = R.shifted or { x = R.px, y = R.py, z = R.pz }
     local bf = base.z - (M.pfoot or 82)   -- (the floor under you)
     local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
     local p = get_player_obj()
     if not (ksl and p) then return nil end
     local h = NV.STEP / 2
-    for i = i0, #NV.SHIFTS do
+    for i = (R.shift_i or 0) + 1, #NV.SHIFTS do
         local d = NV.SHIFTS[i]
         local ax, ay = base.x + d[1] * h, base.y + d[2] * h
         local top = base.z + 160
@@ -14893,9 +14904,11 @@ NV.route_shift = function(R, why)
             if who then
                 log(string.format("ROUTE shifted start #%d (%d,%d) past a person: skipped", i, d[1] * h, d[2] * h))
             end
-            if math.abs(az - bf) <= 100 and not who and NV.shift_leg_ok(R, ksl, p, base, bf, ax, ay, az) then
+            if math.abs(az - bf) <= 100 and not who and not NV.covered(R, ax, ay, az)
+                and NV.shift_leg_ok(R, ksl, p, base, bf, ax, ay, az) then
                 local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, ax, ay, az, R.pad, R.wbox)
                 W.shifted, W.shift_i, W.whole = base, i, R.whole
+                W.done, W.near = R.done, R.near
                 W.gcache3 = R.gcache3   -- (NV.rise_ok's probes are by world point)
                 W.people, W.nopeople, W.blame, W.ppl_hit = R.people, R.nopeople, R.blame, R.ppl_hit
                 W.stepin, W.ofl_p, W.pl_all, W.groundch, W.legchk = R.stepin, R.ofl_p, R.pl_all, R.groundch, R.legchk
@@ -14919,6 +14932,63 @@ NV.route_shift = function(R, why)
     end
     log("ROUTE no (further) shifted grid start")
     return nil
+end
+-- ALL FOUR GRIDS AT ONCE (2026-12-23, found offline while checking every town's doors).
+-- Shifted by half a cell the grid lies in one of four places, and until then each was
+-- searched by itself, where there was room beside you for its start. In front of a house's
+-- door in Flammhuld there is room for one: the grid shifted along the wall. But the stairs
+-- up to the tavern, 100 wide between invisible walls (the body: 80), lie right for the two
+-- shifted across it. The way down was found, the way up was not: the walk went round the
+-- whole upper town to a spot behind the tavern, 196 from its door, on the wrong side. Other
+-- ways need one grid here and another there, and none of them ever fits.
+-- So a grid that searched the whole area and found nothing goes on over all four, from the
+-- same start: along every straight step that is clear as wide as the body, half a step leads
+-- onto the next grid (NV.route_slice: its corridor is traced already, only the floor there is
+-- new). Where the ground is open the way changes to whichever grid fits the next narrow
+-- place, as often as it likes. That takes in all the shifted grids it can walk onto, at the
+-- cost of the three searches it stands for; its own grid's traces hold.
+NV.route_halves = function(R)
+    local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, R.px, R.py, R.pz, R.pad, R.wbox)
+    W.halves, W.whole, W.shifted, W.shift_i = true, R.whole, R.shifted, R.shift_i
+    W.gcache, W.ecache, W.eside, W.gcache2, W.gcache3 = R.gcache, R.ecache, R.eside, R.gcache2, R.gcache3
+    W.slcache, W.slides = R.slcache, R.slides
+    W.people, W.nopeople, W.blame, W.ppl_hit = R.people, R.nopeople, R.blame, R.ppl_hit
+    W.stepin, W.ofl_p, W.pl_all, W.groundch, W.legchk = R.stepin, R.ofl_p, R.pl_all, R.groundch, R.legchk
+    W.pops0, W.traces, W.started, W.saidlong = R.pops, R.traces, R.started, R.saidlong
+    W.cpu, W.ticks, W.ran = R.cpu, R.ticks, R.ran
+    W.nroom, W.npawn, W.ntight, W.nbody = R.nroom, R.npawn, R.ntight, R.nbody
+    W.trailpre, W.trail_n = R.trailpre, R.trail_n
+    W.done, W.near = R.done, R.near
+    W.maxtr = R.traces + 3 * NV.whole_traces(W)
+    W.maxt = (os.clock() - R.started) + NV.whole_time(W)
+    log(string.format("ROUTE all four grids at once after %d traces, %d cells", R.traces, R.pops))
+    return W
+end
+-- Did a search over all four grids that ran out of cells (R.done) come by this spot (z: its
+-- floor)? Then one from there finds nothing new. near: a spot of your trail, which lies
+-- anywhere between the grids' points -- one within half a step of it will do.
+NV.covered = function(R, x, y, z, near)
+    local h, r = NV.STEP / 2, near and NV.STEP / 2 or 5
+    for _, J in ipairs(R.done or {}) do
+        local ix, iy = math.floor((x - J.px) / h), math.floor((y - J.py) / h)
+        for hx = ix, ix + 1 do
+            for hy = iy, iy + 1 do
+                if (J.px + hx * h - x) ^ 2 + (J.py + hy * h - y) ^ 2 <= r * r then
+                    for _, dz in ipairs({ 0, 30, -30 }) do
+                        if J.closed[key3(hx / 2, hy / 2, zlayer(J, z + dz))] then return true end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+-- The search to end on when no cell had a clear last leg (nav_route_finish): the one that got
+-- nearest, of all the grids and starts (as near: the earlier one -- it kept off the people)
+NV.near_leg = function(R)
+    local N = R.near
+    if R.legbest and not (N and N.legbest_d <= R.legbest_d) then N = R end
+    return (N and N.legchk ~= "spot") and N or nil
 end
 -- Why a route died at its start (2026-11-14: next to a chest, "pops=3"): for each of the
 -- 8 first steps the floor (dz to the neighbour, "nofloor") and the knee-high lines
@@ -15036,7 +15106,7 @@ NV.goal_floor_ok = function(R, ksl, p, best)
         R.py + best.y * NV.STEP + (best.oy or 0), fz, R.ox, R.oy, R.ofl)
     if not ok and not R.floorlog then
         R.floorlog = true
-        log(string.format("ROUTE goal floor %.0f (z %.0f): cell %d,%d on floor %.0f is not its level, searching on",
+        log(string.format("ROUTE goal floor %.0f (z %.0f): cell %s,%s on floor %.0f is not its level, searching on",
             R.ofl, R.oz, best.x, best.y, fz))
     end
     return ok
@@ -15162,7 +15232,7 @@ NV.goal_leg_ok = function(R, ksl, p, best)
         if not spot and (not R.legbest_d or d < R.legbest_d) then R.legbest, R.legbest_d = best, d end
         if not R.goallog then
             R.goallog = true
-            log(string.format("ROUTE last leg blocked from cell %d,%d (floor %.0f) to the %s (floor %.0f, %.0f away): %s, searching on",
+            log(string.format("ROUTE last leg blocked from cell %s,%s (floor %.0f) to the %s (floor %.0f, %.0f away): %s, searching on",
                 best.x, best.y, nf, R.legchk == "door" and "door" or (spot and "spot" or (person and "person" or "target")),
                 tf, d, person and "a wall or a person at head height" or (hit0 and "a wall" or "an invisible wall or a person")))
         end
@@ -15203,7 +15273,7 @@ NV.stepin_leg = function(R, ksl, p, best)
         if not q then
             if not R.leglog then
                 R.leglog = true
-                log(string.format("ROUTE step-in: no way in from cell %d,%d (floor %.0f, target floor %.0f, hit at %.0f)",
+                log(string.format("ROUTE step-in: no way in from cell %s,%s (floor %.0f, target floor %.0f, hit at %.0f)",
                     best.x, best.y, nf, tf, type(oh.Distance) == "number" and oh.Distance or -1))
             end
             return false
@@ -15741,7 +15811,9 @@ NV.route_slice = function(R, budget, itercap, deadline)
             -- the real goal position, so the walker finishes the last ~1 cell and arrives.
             -- ...on the goal's floor: below the Flammhuld inn's terrace the start counted
             -- (2026-11-16, NV.goal_floor_ok)
-            if math.abs(best.x - R.gx) <= 1 and math.abs(best.y - R.gy) <= 1
+            -- (one cell of the cell's own grid: over all four at once the goal's nearest cell is
+            -- another on each, NV.route_halves)
+            if math.abs(math.floor(R.ex - best.x + 0.5)) <= 1 and math.abs(math.floor(R.ey - best.y + 0.5)) <= 1
                 and math.abs(best.z - R.oz) <= 300 and NV.goal_floor_ok(R, ksl, p, best)
                 and (not R.stepin or NV.stepin_leg(R, ksl, p, best))
                 and (not R.legchk or NV.goal_leg_ok(R, ksl, p, best)) then
@@ -15979,6 +16051,24 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     end
                 end
             end
+            -- half a step onto the next grid, along a clear straight step (NV.route_halves)
+            if R.halves and not fromslid then
+                for i = 1, 4 do
+                    local d = NV.DIRS8[i]
+                    if open4[d[1] .. "," .. d[2]] then
+                        local nx, ny = best.x + d[1] / 2, best.y + d[2] / 2
+                        nx, ny = math.tointeger(nx) or nx, math.tointeger(ny) or ny   -- (3, not 3.0: the keys)
+                        local zb, used = nav_ground(R, ksl, p, nx, ny, best.z, best.k == R.startk and not R.shifted)
+                        budget = budget - used
+                        if zb and math.abs(zb - best.z) <= 200
+                            and (not R.stepin or NV.stepin_rise_ok(R, ksl, p, best, nx, ny, zb))
+                            and (R.stepin or NV.rise_ok(R, ksl, p, best, R.px + best.x * NV.STEP, R.py + best.y * NV.STEP,
+                                R.px + nx * NV.STEP, R.py + ny * NV.STEP, zb)) then
+                            cand[#cand + 1] = { nx, ny, zb, key3(nx, ny, zlayer(R, zb)), true, false }
+                        end
+                    end
+                end
+            end
             -- leaving a cell next to walls costs more: open ways keep off the walls
             -- (the routes hugged them, and the walker clipped the corners)
             local pen = 0.4 * blocked
@@ -16154,10 +16244,12 @@ NV.via_search_step = function(S, until_t)
     if res ~= "fail" then return nil end
     -- (no cell with a clear last leg, but the search got near: reachable, as the walk goes
     -- there -- nav_route_finish)
-    if R.legbest and R.legchk ~= "spot" then return true end
+    if NV.near_leg(R) then return true end
     if why ~= "box" and why ~= "cap" then return false end
     local W = NV.route_shift(R, why)
     if not W then return false end
+    -- (all four grids from the same start: with its traces already)
+    if W.shift_i == R.shift_i then S.R = W; return nil end
     local s = S.s
     s.shc = s.shc or {}
     local sc = s.shc[W.shift_i]
@@ -16328,7 +16420,8 @@ local function nav_route_step()
             return
         end
         -- the whole area ran out of traces, not of cells: nothing proven (nav_route_finish)
-        R.capped = (node == "cap" and not R.goal_ppl) or nil
+        -- (all four grids at once: its own grid had run out of cells before)
+        R.capped = (node == "cap" and not R.goal_ppl and not R.halves) or nil
         nav_route_finish(nil); return
     end
     -- a long search says so, and again every 10 s
@@ -16954,7 +17047,7 @@ NV.bg_step = function()      -- nav_tick, only while no walk or route runs
     end
     if res then
         NV.bg = nil
-        if res == "fail" and why == "cap" and job.R.whole then
+        if res == "fail" and why == "cap" and job.R.whole and not job.R.halves then
             -- the whole area ran out of traces, not of cells: nothing proven. No verdict;
             -- the next list build checks it again
             log(string.format("REACH %s %s: search limit reached (traces=%d, pops=%d, %.1fs), no verdict",
@@ -16985,10 +17078,10 @@ NV.bg_step = function()      -- nav_tick, only while no walk or route runs
         job.ev = (res == "found" and type(why) == "table") and why.ev or nil
         -- (no cell with a clear last leg, but the search got near: reachable, as the walk
         -- goes there -- nav_route_finish)
-        local nearleg = res == "fail" and job.R.legbest ~= nil and job.R.legchk ~= "spot"
+        local nearleg = res == "fail" and NV.near_leg(job.R) ~= nil
         NV.bg_record(job, res == "found" or nearleg, (nearleg and "no clear last leg, " or "")
             .. (job.R.whole and "whole area" or (job.R.pad > 9 and "wide route" or "route"))
-            .. (job.R.shifted and ", shifted grid" or "")
+            .. (job.R.halves and ", all four grids" or (job.R.shifted and ", shifted grid" or ""))
             .. (job.R.trailpre and string.format(", from your trail %d back", NV.TRAIL_BACK[job.R.trail_n] or 0) or "")
             .. (door and (", door " .. tostring(door.name)) or ""), door ~= nil)
     end

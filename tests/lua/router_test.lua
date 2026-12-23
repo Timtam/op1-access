@@ -591,6 +591,238 @@ test("the way to a shifted grid's start: as wide as the body, and on your floor"
     end
 end)
 
+-- ALL FOUR GRIDS AT ONCE (2026-12-23, Flammhuld: from in front of a house's door to the
+-- tavern's no way, though the way back was found). A grid's columns lie 130 apart, shifted
+-- ones 65 beside them; a passage 100 wide lets the body (80) through on one of the four only.
+-- Each grid was searched by itself: a way over two of them was never found.
+local function barrier(t, y0, y1, gaps)   -- a wall across the field, open 100 wide at these x
+    local x = -1500
+    for _, g in ipairs(gaps) do
+        t[#t + 1] = box(3, x, g - 50, y0, y1, 0, 400)
+        x = g + 50
+    end
+    t[#t + 1] = box(3, x, 1500, y0, y1, 0, 400)
+end
+local function field_with(add)
+    local t = { box(3, -1500, 1500, -1500, 2500, -100, 0),
+        box(3, -1540, -1500, -1500, 2500, -100, 400), box(3, 1500, 1540, -1500, 2500, -100, 400),
+        box(3, -1500, 1500, -1540, -1500, -100, 400), box(3, -1500, 1500, 2500, 2540, -100, 400) }
+    add(t)
+    return World.load(t)
+end
+local function search_said(W, ...)
+    local said = {}
+    local NV = Router.new(source, W, { log = function(s) said[#said + 1] = s end })
+    local res, node, R = Router.search(NV, ...)
+    return res, node, R, NV, table.concat(said, "\n")
+end
+
+test("two narrow ways, each on another grid: found over all four at once, and walked", function()
+    -- (the first fits the columns through the start, the second the ones 65 beside them)
+    local W = field_with(function(t) barrier(t, 400, 600, { 0 }); barrier(t, 1000, 1200, { 195 }) end)
+    local res, node, R, NV = search_said(W, 0, 0, 0, 200, 1700, 0)
+    assert(res == "found" and R.halves, "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    assert(cells:find("1.5,8", 1, true), "not over the second grid: " .. cells)
+    for _, q in ipairs(pts) do
+        assert(not (q.y > 380 and q.y < 620 and math.abs(q.x) > 11), "not through the first way: " .. cells)
+        assert(not (q.y > 980 and q.y < 1220 and math.abs(q.x - 195) > 11), "not through the second way: " .. cells)
+    end
+    for _, n in pairs(R.came) do   -- (3, not 3.0: the kept traces' keys are texts)
+        assert(n.x % 1 ~= 0 or math.type(n.x) == "integer", "cell " .. tostring(n.x) .. "," .. tostring(n.y))
+        assert(n.y % 1 ~= 0 or math.type(n.y) == "integer", "cell " .. tostring(n.x) .. "," .. tostring(n.y))
+    end
+    local ok, how = walked(W, NV, node, R)
+    assert(ok, how .. ": " .. cells)
+end)
+
+test("room beside you for one shifted grid only, the narrow way on another: found all the same", function()
+    local W = field_with(function(t)
+        t[#t + 1] = box(3, -200, -60, -200, 200, 0, 400)   -- (you between two walls 120 apart)
+        t[#t + 1] = box(3, 60, 200, -200, 200, 0, 400)
+        t[#t + 1] = box(3, -200, 200, -240, -200, 0, 400)
+        barrier(t, 700, 900, { 195 })
+    end)
+    local res, node, R, NV, said = search_said(W, 0, 0, 0, 200, 1500, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops) .. "\n" .. said)
+    local ok, how = walked(W, NV, node, R)
+    assert(ok, how .. ": " .. Router.cells(NV, R, node))
+end)
+
+test("no way: one search over all four grids, none again from beside you", function()
+    for _, gap in ipairs({ 78, false }) do   -- (narrower than the body; a wall without a way)
+        local W = field_with(function(t)
+            if gap then
+                t[#t + 1] = box(3, -1500, 195 - gap / 2, 700, 900, 0, 400)
+                t[#t + 1] = box(3, 195 + gap / 2, 1500, 700, 900, 0, 400)
+            else
+                t[#t + 1] = box(3, -1500, 1500, 700, 900, 0, 400)
+            end
+        end)
+        local res, _, R, _, said = search_said(W, 0, 0, 0, 200, 1500, 0)
+        assert(res ~= "found", tostring(gap) .. ": found")
+        local _, all4 = said:gsub("all four grids at once", "")
+        assert(all4 == 1 and not said:find("shifted grid #", 1, true), tostring(gap) .. ":\n" .. said)
+        assert(R.halves and #R.done == 1, "not over all four")
+    end
+end)
+
+test("over all four grids: as near to the target as each of them by itself", function()
+    -- (a chest in a wall: the way ends at a cell beside it, and one 175 away counts on its own
+    -- grid -- the goal's cell there is another one than on the grid you stand on)
+    local W = field_with(function(t) t[#t + 1] = box(3, -1500, 1500, 380, 700, 0, 400) end)
+    local res, node, R = search_said(W, 0, 0, 0, 0, 500, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    assert(node.y == 2.5, "from row " .. tostring(node.y))
+    assert(search_said(W, 0, 0, 0, 0, 540, 0) ~= "found", "from further than a cell and a half")
+end)
+
+test("half a step goes along clear steps only: not past a post, not over an edge", function()
+    -- (a post between the grids' columns, an edge 60 down between their rows)
+    local W = field_with(function(t)
+        t[#t + 1] = box(3, 45, 85, 45, 85, 0, 300)
+        barrier(t, 400, 600, { 195 }); barrier(t, 1000, 1200, { 0 })
+    end)
+    local res, node, R, NV = search_said(W, 0, 0, 0, 0, 1700, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local ok, how = walked(W, NV, node, R)
+    assert(ok, how .. ": " .. Router.cells(NV, R, node))
+    -- from a platform 98 high: no way down, whichever grid begins beyond its edge
+    local P = field_with(function(t) t[#t + 1] = box(3, -300, 300, -300, 300, 0, 98) end)
+    for _, sx in ipairs({ 0, 240 }) do
+        assert(search_said(P, sx, 0, 98, 900, 0, 0) ~= "found", "off the platform from " .. sx)
+    end
+    assert(search_said(P, 900, 0, 0, 0, 0, 98) ~= "found", "up onto the platform")
+    -- a trench 150 deep between two rows, a step over it clear: half a step leads into it
+    local T = World.load({
+        box(3, -1500, 1500, -1500, 20, -200, 0), box(3, -1500, 1500, 20, 110, -200, -150),
+        box(3, -1500, 1500, 110, 1500, -200, 0),
+        box(3, -1540, -1500, -1500, 1500, -200, 400), box(3, 1500, 1540, -1500, 1500, -200, 400),
+        box(3, -1500, 1500, -1540, -1500, -200, 400), box(3, -1500, 1500, 1500, 1540, -200, 400),
+    })
+    assert(search_said(T, 0, 0, 0, 900, 65, -150) ~= "found", "down into the trench")
+end)
+
+test("NV.covered: a search over all four grids came by there, on that floor", function()
+    local W = field_with(function() end)
+    local _, _, R, NV = search_said(W, 0, 0, 0, 5000, 5000, 0)   -- (outside: no way, all of it searched)
+    assert(R.halves and R.done and R.done[1] == R, "not over all four")
+    for _, q in ipairs({ { 65, 65 }, { -65, 0 }, { 0, 65 }, { 130, 130 }, { 325, -195 }, { 0, 0 } }) do
+        assert(NV.covered(R, q[1], q[2], 0), "not at " .. q[1] .. "," .. q[2])
+        assert(not NV.covered(R, q[1], q[2], 400), "a floor up at " .. q[1] .. "," .. q[2])
+        assert(not NV.covered({}, q[1], q[2], 0), "none searched yet")
+    end
+    assert(not NV.covered(R, 30, 30, 0), "between the grids' points")
+    assert(NV.covered(R, 30, 30, 0, true) and NV.covered(R, 1010, -777, 0, true), "a spot of the trail")
+    assert(not NV.covered(R, 1700, 0, 0, true), "beyond the wall")
+end)
+
+test("after all four grids: on from a start they didn't come by", function()
+    local W = field_with(function() end)
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    local function job(cells)
+        local R = NV.route_job("walk", 900, 900, 0, 0, 0, 82)
+        R.halves, R.whole, R.pops = true, true, 50
+        for _, c in ipairs(cells) do R.closed[(c[1] * 8192 + c[2]) * 131] = true end
+        return R
+    end
+    local N = NV.route_shift(job({ { 0, 0 } }), "box")
+    assert(N and N.shift_i == 1 and not N.halves and N.px == 65 and N.py == 65 and #N.done == 1, "not the first start")
+    N = NV.route_shift(job({ { 0, 0 }, { 0.5, 0.5 }, { -0.5, -0.5 } }), "box")
+    assert(N and N.shift_i == 3, "not the first one it didn't come by: " .. tostring(N and N.shift_i))
+    -- (the search without people, one from your trail: no further start)
+    for _, k in ipairs({ "nopeople", "trailpre" }) do
+        local R = job({ { 0, 0 } })
+        R[k] = true
+        assert(NV.route_shift(R, "box") == nil and #R.done == 1, k)
+        R = job({ { 0, 0 } })
+        R[k], R.halves = true, nil
+        N = NV.route_shift(R, "box")
+        assert(N and N.halves and N[k] == true, k .. ": not over all four grids")
+    end
+    -- (out of traces: nothing proven, no more tries)
+    local R = job({ { 0, 0 } })
+    assert(NV.route_shift(R, "cap") == nil and R.done == nil, "out of traces")
+    -- what the tries before found goes along: the searches done, the nearest refused last leg
+    local old = { closed = {}, px = 0, py = 0, pz = 82, legbest = {}, legbest_d = 150, legchk = true }
+    R = job({ { 0, 0 } })
+    R.done, R.near = { old }, old
+    N = NV.route_shift(R, "box")
+    assert(#N.done == 2 and N.done[1] == R and N.done[2] == old and N.near == old, "the former search is forgotten")
+    R = job({ { 0, 0 } })
+    R.near, R.legbest, R.legbest_d, R.legchk = old, {}, 140, true
+    assert(NV.route_shift(R, "box").near == R, "its own nearest leg is forgotten")
+    -- a shifted grid that got anywhere: over all four from its start, you still where you are
+    R = job({ { 0, 0 } })
+    R.halves, R.shifted, R.shift_i, R.near = nil, { x = -65, y = -65, z = 82 }, 1, old
+    N = NV.route_shift(R, "box")
+    assert(N.halves and N.shifted == R.shifted and N.shift_i == 1 and N.near == old, "where you are is forgotten")
+end)
+
+test("again from your trail: not from where the search came by; with the people again", function()
+    local W = field_with(function() end)
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    for i = 9, 0, -1 do NV.trail_add(-100 * i, 0, 82) end   -- (you came from (-900, 0))
+    local function job()
+        local R = NV.route_job("walk", 900, 900, 0, 0, 0, 82)
+        R.whole, R.halves, R.pops = true, true, 50
+        return R
+    end
+    local R = job()
+    local N = NV.trail_retry(R)
+    assert(N and N.trail_n == 1 and N.px == -300 and N.whole and N.trailpre, "not 250 back")
+    local people = { { x = 500, y = 0, z = 82 } }
+    R.blame, R.nopeople = people, true
+    R.done, R.near = {}, { legbest = {}, legbest_d = 150, legchk = true }
+    N = NV.trail_retry(R)
+    assert(N.people == people and not N.nopeople, "without the people")
+    assert(N.done == R.done and N.near == R.near, "the former searches are forgotten")
+    -- the search came by at 250 back: from 700 back
+    R = job()
+    R.done = { R }
+    R.closed[(-2.5 * 8192 + 0) * 131] = true
+    N = NV.trail_retry(R)
+    assert(N and N.trail_n == 2 and N.px == -700, "not 700 back: " .. tostring(N and N.px))
+    -- ...and there too: no more
+    R.closed[(-5.5 * 8192 + 0) * 131] = true
+    assert(NV.trail_retry(R) == nil, "again from where it had been")
+end)
+
+test("no clear last leg anywhere: the nearest one of all the searches", function()
+    local NV = Router.new(source, field_with(function() end))
+    local a, b = { legbest = {}, legbest_d = 160, legchk = true }, { legbest = {}, legbest_d = 120, legchk = true }
+    assert(NV.near_leg(a) == a and NV.near_leg({ legchk = true }) == nil, "its own")
+    b.near = a
+    assert(NV.near_leg(b) == b, "the nearer one")
+    a.near = b
+    b.near = nil
+    assert(NV.near_leg(a) == b and NV.near_leg({ near = a, legchk = true }) == a, "the former one")
+    b.legbest_d, a.near = 160, nil
+    b.near = a
+    assert(NV.near_leg(b) == a, "as near: the earlier one")
+    assert(NV.near_leg({ legbest = {}, legbest_d = 90, legchk = "spot" }) == nil, "a side of a person or a chest")
+    -- a chest behind a wall: the end keeps the nearest leg, from a cell of any grid
+    local W = field_with(function(t) t[#t + 1] = box(3, -1500, 1500, 700, 720, 0, 400) end)
+    local res, _, R, NV2, said = search_said(W, 30, 0, 0, 0, 800, 0, nil, true)
+    assert(res ~= "found" and NV2.near_leg(R), "no nearest leg: " .. said)
+    assert(NV2.near_leg(R).legbest_d < 160, "not the nearest: " .. NV2.near_leg(R).legbest_d)
+end)
+
+test("a cell between the grids in the log's lines", function()
+    local W = field_with(function(t) t[#t + 1] = box(3, -1500, 1500, 700, 720, 0, 400) end)
+    local said = {}
+    local NV = Router.new(source, W, { log = function(s) said[#said + 1] = s end })
+    local R = NV.route_job("walk", 0, 850, 0, 0, 0, 82)
+    local c = { x = 0.5, y = 4.5, z = 0, k = "none" }
+    R.legchk = true
+    assert(NV.goal_leg_ok(R, nil, nil, c) == false, "through the wall")
+    R.ofl = 500
+    assert(NV.goal_floor_ok(R, nil, nil, c) == false, "a floor up")
+    assert(#said == 2 and said[1]:find("cell 0.5,4.5", 1, true) and said[2]:find("cell 0.5,4.5", 1, true), table.concat(said, "\n"))
+end)
+
 -- THE RAMP AT A HOUSE'S DOOR (user 2026-12-23, Nordkamp: from the door every shop without a
 -- keeper "not reachable"). From where you stand the ground stays level for 50, then falls by
 -- 98 within 100: halfway to the next cell it is still 24 off the middle height, which the

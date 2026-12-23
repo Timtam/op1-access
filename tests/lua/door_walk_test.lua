@@ -74,7 +74,7 @@ end
 run(assert(source:match("\n(M%.DOOR_OBJ = 0x%x+)\n")), "DOOR_OBJ")
 run(assert(source:match("\n(M%.DOORWAY_DEEP, M%.doorways = [^\n]+)\n"), "no M.doorways in main.lua"), "doorways")
 for _, n in ipairs({ "M.door_mesh_pos", "M.plane_at_door", "M.house_spot", "M.doorway_z", "M.door_pos", "M.house_plane",
-    "M.door_list", "NV.floor_at", "NV.route_first_door", "NV.through_open_doors", "NV.tpos", "nav_route_finish",
+    "M.door_list", "NV.floor_at", "NV.route_first_door", "NV.through_open_doors", "NV.tpos", "NV.near_leg", "nav_route_finish",
     "nav_walk_start" }) do grab(n) end
 local tpos = NV.tpos   -- (a listed target's place; the walks below take their own)
 
@@ -245,6 +245,27 @@ test("no way found to someone: to the door of the house they are probably in, at
     is(begun.x, begun.y, begun.z, -2081.25, -1393.75, 840, "the inn's door")
     assert(NV.goal.cat == "door" and NV.goal.z == 840, "the walk's goal")
     assert(NV.noroute.host and NV.noroute.host.door == house.door, "remembered")
+end)
+
+test("no way past the people: again without them, and the walk ends at the nearest last leg of all", function()
+    NV.route_job = function(mode, ox, oy, oz, px, py, pz)
+        return { mode = mode, ox = ox, oy = oy, oz = oz, px = px, py = py, pz = pz, pops = 40, traces = 0, started = clock,
+            startk = "0:0", came = {}, ecache = {}, doors = {} }
+    end
+    NV.route_widen = function(W) W.whole = true; return W end
+    local n1 = { k = "1:0", x = 1, y = 0, z = 301 }
+    local near = job({ px = -1100, py = -1560, legchk = "person", legbest = n1, legbest_d = 130,
+        came = { ["1:0"] = { k = "0:0", x = 0, y = 0, z = 301 } } })
+    local people, done = { { x = -970, y = -1560, z = 383 } }, { {} }
+    job({ whole = true, legchk = "person", people = people, ppl_hit = 3, done = done, near = near })
+    env.nav_route_finish(nil)
+    local W = NV.route
+    assert(W and W.nopeople and W.blame == people and W.whole, "not without the people")
+    assert(W.done == done and W.near == near, "the searches before are forgotten")
+    walked = nil
+    env.nav_route_finish(nil)   -- (none that way either)
+    assert(walked, "no walk: " .. tostring(said[#said]))
+    assert(walked.pts[1].x == -1100, "not the way of the nearest one, from " .. walked.pts[1].x)
 end)
 
 test("a shut door on the way found: the walk ends at it, at its height, from any side", function()

@@ -57,8 +57,9 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
 - The output line has the numbers of the game's `ROUTE fail` / `ROUTE ok` lines; `path`
   prints the route's cells as the game's `ROUTE cells` line does (`s` a soft step, `S` one
   through an invisible wall, `D` a door, `x` a diagonal, `xt` a diagonal through a narrow
-  passage, `xts` one grazing a wall there, `~` a slid step), then its points with their
-  floors; `verbose` the router's own log lines.
+  passage, `xts` one grazing a wall there, `~` a slid step; `6.5,-12` is a cell of another
+  grid, `NV.route_halves`), then its points with their floors; `verbose` the router's own log
+  lines.
 - `norise` switches the ledge rule (`NV.rise_ok`) off, `noch0fences` lets channel 0 miss
   the fence boxes: to see which rule a failure hangs on.
 - `exitbox=cx,cy,w,h[,fx,fy]` adds another exit's trigger box the route keeps out of, as
@@ -130,6 +131,14 @@ ground beneath the town ("its floor on your side"); the door stands at 300 (`M.h
 
     route.lua ... T_Plain_S.lua -803 2347 top -1200 -1430 -99 leg=door    NOT reachable pops=387
     route.lua ... T_Plain_S.lua -803 2347 top -1200 -1430 300 leg=door    found pops=115
+
+Example, Flammhuld (T_Snow_L_A, 2026-12-23), from in front of a house up to the tavern: the
+stairs lie right for two of the four grids, and beside the start there is room for a third
+only. Over all four at once the way changes from one to the other before the stairs:
+
+    route.lua ... T_Snow_L_A.lua -1390 2580 -100 -215 890 540 leg=door path
+    NOT reachable pops=637 ... the walk goes to cell 10,-11, 196 from the target      (798f8a2)
+    found pops=518 ... 5,-11 6,-12x 6.5,-12 6.5,-13 6.5,-14 6.5,-15 7.5,-16x ...      (since)
 
 Example (the Mountain Pass, from the Cobbleston entrance to the Brigands' Den exit):
 

@@ -204,6 +204,40 @@ test("search: a spot's traces are shared by its searches", function()
     eq(t2 < t1 / 10, true, string.format("the second search's traces (%d) against the first's (%d)", t2, t1))
 end)
 
+-- (2026-12-23: the last try goes over all four grids at once, NV.route_halves)
+test("search: a narrow way on another grid, found over all four; its traces are the spot's too", function()
+    -- a wall across room A with a way 100 wide, 65 beside the columns through the spot
+    local W = World.load({
+        box(3, -1500, 1500, -500, 1500, -100, 0),
+        box(3, -1500, 145, 400, 600, 0, 400), box(3, 245, 1500, 400, 600, 0, 400),
+        box(3, -1500, 1500, 1500, 1540, -100, 400), box(3, -1500, 1500, -540, -500, -100, 400),
+        box(3, -1540, -1500, -540, 1540, -100, 400), box(3, 1500, 1540, -540, 1540, -100, 400),
+    })
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    local s = { x = 0, y = 0, z = 82 }
+    local ok1, R1 = NV.via_search(s, 200, 1000, 0, nil, nil, nil)
+    eq(ok1, true, "through the way")
+    eq(R1.halves and R1.gcache == s.cache.g and R1.ecache == s.cache.e, true, "over all four grids, with the spot's traces")
+    local t1 = W.ntraces
+    local ok2, R2 = NV.via_search(s, 200, 1000, 0, nil, nil, nil)
+    eq(ok2 and R2.halves, true, "again")
+    eq(W.ntraces - t1 < t1 / 10, true, string.format("the second search's traces (%d) against the first's (%d)", W.ntraces - t1, t1))
+end)
+
+test("search: a chest no cell has a clear last leg to, but near it: a way", function()
+    local W = World.load({   -- (behind a wall right across the room, 100 from it)
+        box(3, -1500, 1500, -500, 1500, -100, 0), box(3, -1500, 1500, 680, 700, 0, 400),
+        box(3, -1500, 1500, 1500, 1540, -100, 400), box(3, -1500, 1500, -540, -500, -100, 400),
+        box(3, -1540, -1500, -540, 1540, -100, 400), box(3, 1500, 1540, -540, 1540, -100, 400),
+    })
+    local NV = Router.new(source, W)
+    NV.walls = { key = nil, list = {} }
+    eq(NV.via_search({ x = 0, y = 0, z = 82 }, 0, 780, 0, true, nil, nil), true, "the chest")
+    eq(NV.via_search({ x = 0, y = 0, z = 82 }, 0, 780, 0, "spot", nil, nil), false, "a side of someone")
+    eq(NV.via_search({ x = 0, y = 0, z = 82 }, 0, 1200, 0, true, nil, nil), false, "a chest far behind it")
+end)
+
 test("search: out of time gives nil", function()
     local W = rooms()
     local NV = Router.new(source, W)

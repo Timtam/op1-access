@@ -50,6 +50,14 @@ turns that section into the next version and uses it as the release notes.
   same happened, seen from some directions, at doors in Atlasdam's academy, in Nordkamp and
   in Stillschnee. A few rooms whose entrance the game has hung metres above the floor, three
   of them in the academy, are found as well.
+- The walker finds the way where several narrow places follow one another. It plans on a
+  grid of steps, and a passage hardly wider than your character has to lie right for that
+  grid. Until now it tried four grids one after the other, but each had to fit every
+  passage on the way. Now it changes between them as it goes. In Flammhuld it found no way
+  up to the tavern from in front of one of the houses, and in the Obsidian-Anwesen it
+  missed two.
+- When a target can't be reached, the walker says so in about half the time. It no longer
+  searches again from further back on your way where it has looked already.
 - The walker gets you out of tight corners. In the Verlassene Kathedrale you could stand
   between an opened chest, a torch and the church's door, where the only gap is hardly
   wider than your character. The walker missed it, tried a narrower one behind the chest
