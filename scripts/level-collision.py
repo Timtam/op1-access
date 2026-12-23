@@ -26,12 +26,14 @@ What collides in an area level (UE 4.18 cooked):
 - BlockingVolumes: invisible walls, filled water and off-map areas, bridge decks. Channel 0
   (the router's floor and wall traces) doesn't see them, the capsule's own profile does.
 
-Usage (the level extracted as in scripts/level-dump.py; repak from tools/):
-    python -I -X utf8 scripts/level-collision.py <level.umap> "<game>/.../Paks/<pak>.pak" <out.lua>
-        [--work <dir>] [--repak <repak.exe>]
-The meshes and Blueprints the level uses are extracted into --work (default: next to
-<out.lua>, folder "assets"); the pak's file list is kept there too. The output is game
-data: keep it out of the repository.
+Usage:
+    python -I -X utf8 scripts/level-collision.py <level> "<game>/.../Paks/<pak>.pak" <out.lua>
+        [--work <dir>]
+<level> is an area level's name (T_Plain_S) or its extracted .umap (scripts/pak.py). The level
+and the meshes and Blueprints it uses are taken out of the pak (scripts/pak.py) into --work
+(default: next to <out.lua>, folder "assets"). The output is game data: keep it out of the
+repository. A town takes about half a minute (Leismühl's 18,000 mesh elements; without numpy
+two and a half).
 
 Output: a Lua chunk returning { {flags, x0, x1, y0, y1, z0, z1, {nx, ny, nz, d, ...}, who}, ... }
 -- each solid's bounds and its faces' planes (outward normals, n.p <= d inside); flags
@@ -58,17 +60,30 @@ own, blocking volumes stand along their walls; the radar takes them from here (m
 M.houses_read, by the same names and sizes).
 """
 import importlib.util
+import itertools
 import math
 import os
 import re
 import struct
-import subprocess
 import sys
 
+try:
+    import numpy as np   # (only to be quicker: planes)
+except ImportError:
+    np = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-_spec = importlib.util.spec_from_file_location("level_dump", os.path.join(HERE, "level-dump.py"))
-ld = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ld)
+
+
+def script(name):
+    """another script of this folder as a module (python -I finds none of them by itself)"""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), os.path.join(HERE, name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ld = script("level-dump")
 
 
 def rotmat(pitch, yaw, roll):
@@ -107,37 +122,61 @@ def planes(pts):
     span = max(max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3))
     eps = max(0.02, span * 1e-5)
     seen, out = set(), []
-    for i in range(n):
-        pi = pts[i]
-        for j in range(i + 1, n):
-            pj = pts[j]
-            ax, ay, az = pj[0] - pi[0], pj[1] - pi[1], pj[2] - pi[2]
-            for k in range(j + 1, n):
-                pk = pts[k]
-                bx, by, bz = pk[0] - pi[0], pk[1] - pi[1], pk[2] - pi[2]
-                nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
-                ln = math.sqrt(nx * nx + ny * ny + nz * nz)
-                if ln < 1e-6:
-                    continue
-                nx, ny, nz = nx / ln, ny / ln, nz / ln
-                d = nx * pi[0] + ny * pi[1] + nz * pi[2]
-                mx, mn = -1e18, 1e18
-                for p in pts:
-                    s = nx * p[0] + ny * p[1] + nz * p[2] - d
-                    mx, mn = max(mx, s), min(mn, s)
-                    if mx > eps and mn < -eps:
-                        break
-                if mx <= eps:
-                    key = (round(nx, 3), round(ny, 3), round(nz, 3), round(d, 1))
-                    if key not in seen:
-                        seen.add(key)
-                        out.append((nx, ny, nz, d))
-                elif mn >= -eps:
-                    key = (round(-nx, 3), round(-ny, 3), round(-nz, 3), round(-d, 1))
-                    if key not in seen:
-                        seen.add(key)
-                        out.append((-nx, -ny, -nz, -d))
+    for nx, ny, nz, d, over, under in (triples_np if np else triples)(pts, eps):
+        if over and under:
+            continue   # (points on both sides of it: no face)
+        if over:       # (all on its outer side: the face looks the other way)
+            nx, ny, nz, d = -nx, -ny, -nz, -d
+        key = (round(nx, 3), round(ny, 3), round(nz, 3), round(d, 1))
+        if key not in seen:
+            seen.add(key)
+            out.append((nx, ny, nz, d))
     return out if len(out) >= 4 else None
+
+
+def triples(pts, eps):
+    """the plane through every three of pts (its unit normal, n.p = d), and whether any point
+    lies over it, under it"""
+    for pi, pj, pk in itertools.combinations(pts, 3):
+        ax, ay, az = pj[0] - pi[0], pj[1] - pi[1], pj[2] - pi[2]
+        bx, by, bz = pk[0] - pi[0], pk[1] - pi[1], pk[2] - pi[2]
+        nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if ln < 1e-6:
+            continue
+        nx, ny, nz = nx / ln, ny / ln, nz / ln
+        d = nx * pi[0] + ny * pi[1] + nz * pi[2]
+        over = under = False
+        for p in pts:
+            s = nx * p[0] + ny * p[1] + nz * p[2] - d
+            over, under = over or s > eps, under or s < -eps
+            if over and under:
+                break
+        yield nx, ny, nz, d, over, under
+
+
+def triples_np(pts, eps, combos={}):
+    """the same by numpy, only the planes with points on one side at most: a town's 13,000
+    hulls took two and a half minutes one triple after the other"""
+    n = len(pts)
+    if n not in combos:
+        combos[n] = np.array(list(itertools.combinations(range(n), 3)))
+    pts = np.array(pts, dtype=float)
+    x, y, z = pts[:, 0], pts[:, 1], pts[:, 2]
+    for k in range(0, len(combos[n]), 8192):
+        i, j, m = combos[n][k:k + 8192].T
+        ax, ay, az = x[j] - x[i], y[j] - y[i], z[j] - z[i]
+        bx, by, bz = x[m] - x[i], y[m] - y[i], z[m] - z[i]
+        nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+        ln = np.sqrt(nx * nx + ny * ny + nz * nz)
+        ok = ln >= 1e-6
+        i, ln = i[ok], ln[ok]
+        nx, ny, nz = nx[ok] / ln, ny[ok] / ln, nz[ok] / ln
+        d = nx * x[i] + ny * y[i] + nz * z[i]
+        s = np.outer(nx, x) + np.outer(ny, y) + np.outer(nz, z) - d[:, None]
+        over, under = (s > eps).any(axis=1), (s < -eps).any(axis=1)
+        for q in np.flatnonzero(~(over & under)):
+            yield float(nx[q]), float(ny[q]), float(nz[q]), float(d[q]), over[q], under[q]
 
 
 def import_package(pkg, idx):
@@ -285,34 +324,30 @@ class Game:
     """the game's packages, taken from the pak as they are needed, and what their objects are
     with what they inherit"""
 
-    def __init__(self, pak, work, repak):
-        self.pak, self.work, self.repak = pak, work, repak
+    def __init__(self, pak, work):
+        self.pak, self.work = script("pak").Pak(pak), work
         self.packages, self.merged = {}, {}
-        os.makedirs(work, exist_ok=True)
-        listing = os.path.join(work, "pak-list.txt")
-        if not os.path.exists(listing):
-            res = subprocess.run([repak, "list", pak], capture_output=True, text=True, check=True)
-            with open(listing, "w", encoding="utf-8", newline="\n") as f:
-                f.write(res.stdout)
-        self.in_pak = set(l.strip() for l in open(listing, encoding="utf-8"))
+
+    def file(self, name):
+        """a file of the pak in the work folder"""
+        path = os.path.join(self.work, *name.split("/"))
+        return path if os.path.exists(path) else self.pak.unpack(name, self.work)
+
+    def level(self, name):
+        """an area level's .umap, by its name"""
+        found = [f for f in self.pak.files if f.endswith("/%s.umap" % name)]
+        if len(found) != 1:
+            sys.exit("%d levels are named %s" % (len(found), name))
+        self.file(found[0][:-len(".umap")] + ".uexp")
+        return self.file(found[0])
 
     def fetch(self, paths):
-        want = []
-        for path in sorted(paths):
-            if not path.startswith("/Game/"):
-                continue
-            base = "Octopath_Traveler/Content/" + path[len("/Game/"):]
-            for ext in (".uasset", ".uexp", ".ubulk"):
-                f = base + ext
-                if f in self.in_pak and not os.path.exists(os.path.join(self.work, f)):
-                    want.append(f)
-        # (in portions: a town's hundreds of assets made one command line longer than Windows
-        # takes, WinError 206 -- Victorskuhl, 2026-12-02)
-        for k in range(0, len(want), 80):
-            cmd = [self.repak, "unpack", "-q", "-o", self.work]
-            for f in want[k:k + 80]:
-                cmd += ["-i", f]
-            subprocess.run(cmd + [self.pak], check=True)
+        for path in paths:
+            if path.startswith("/Game/"):
+                for ext in (".uasset", ".uexp", ".ubulk"):
+                    name = "Octopath_Traveler/Content/" + path[len("/Game/"):] + ext
+                    if name in self.pak.files:
+                        self.file(name)
 
     def package(self, path):
         if path not in self.packages:
@@ -444,20 +479,16 @@ class Game:
 
 
 def main():
-    args = sys.argv[1:]
-    opts = {}
-    for name in ("--work", "--repak"):
-        if name in args:
-            i = args.index(name)
-            opts[name] = args[i + 1]
-            del args[i:i + 2]
+    args, opts = sys.argv[1:], {}
+    if "--work" in args:
+        i = args.index("--work")
+        opts["--work"] = args[i + 1]
+        del args[i:i + 2]
     if len(args) != 3:
         sys.exit(__doc__)
     umap, pak, out = args
-    work = opts.get("--work") or os.path.join(os.path.dirname(os.path.abspath(out)), "assets")
-    repak = opts.get("--repak") or os.path.join(HERE, "..", "tools", "repak", "repak.exe")
-    game = Game(pak, work, repak)
-    level = ld.Package(umap)
+    game = Game(pak, opts.get("--work") or os.path.join(os.path.dirname(os.path.abspath(out)), "assets"))
+    level = ld.Package(umap if os.path.exists(umap) else game.level(umap))
     game.fetch_templates(level)
 
     # what the level places: meshes (with their package) and the collision Blueprints

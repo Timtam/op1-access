@@ -9,20 +9,16 @@ one step at fault showed up (an invisible bridge deck, see `nav_ground` in `main
 
 ## 1. The level's collision
 
-Extract the area level as for `scripts/level-dump.py` (both files, repak from `tools\`):
+By the area level's name, with the game's pak (`<game>\...\Paks\Octopath_Traveler-WindowsNoEditor.pak`):
 
-    tools\repak\repak.exe unpack -q -o <out> -i Octopath_Traveler/Content/Level/Area/Mount/F_Mount_1_1.umap
-        -i Octopath_Traveler/Content/Level/Area/Mount/F_Mount_1_1.uexp "<game>\...\Paks\Octopath_Traveler-WindowsNoEditor.pak"
+    python -I -X utf8 scripts\level-collision.py F_Mount_1_1 "<pak>" <dir>\F_Mount_1_1.lua
 
-Then build its collision:
-
-    python -I -X utf8 scripts\level-collision.py <out>\...\F_Mount_1_1.umap "<pak>" <dir>\F_Mount_1_1.lua
-
-It extracts the meshes and Blueprints the level uses into `<dir>\assets` (the first run
-also lists the pak, about a minute; the list is kept there) and writes every solid as convex
-planes: the ground and cliff meshes' convex collision, every other mesh's simple collision
-(boxes, convexes), the KSMapEditor fence boxes along terrace edges, and the blocking
-volumes. The file is game data: keep it out of the repository.
+It takes the level and the meshes and Blueprints it uses out of the pak (`scripts\pak.py`,
+which lists and unpacks any other file, too) into `<dir>\assets` and writes every solid as
+convex planes: the ground and cliff meshes' convex collision, every other mesh's simple
+collision (boxes, convexes), the KSMapEditor fence boxes along terrace edges, and the
+blocking volumes. That takes 5 to 40 seconds with numpy installed. The file is game data:
+keep it out of the repository.
 
 Since 2026-12-22 also what was missing before; a file written earlier lacks it:
 

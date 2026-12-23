@@ -1,5 +1,5 @@
 """Kismet bytecode disassembler for cooked UE 4.18 Blueprints (Octopath Traveler's pak,
-extracted with repak). One statement per line with its in-memory offset; jump targets are
+extracted with scripts/pak.py). One statement per line with its in-memory offset; jump targets are
 in-memory offsets too (an object reference takes 8 bytes there, 4 on disk). Names come
 from the package: self.X = a member, L.X = a local, out.X = an out parameter.
 Usage: python -I scripts/bp-disasm.py <x.uasset> [function ...]   (no function = all)

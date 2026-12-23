@@ -4,9 +4,10 @@ world map's route finder (main.lua, M.wm_graph).
 The game has no table of its area links: every exit is a LevelTrigger actor in its level,
 m_nNextMapID the level it leads to. This reads them from the cooked area levels.
 
-1. Extract the area levels from the game's pak (repak, see tools/):
-       repak unpack -q -o <out> -i Octopath_Traveler/Content/Level/Area
+1. Take the area levels out of the game's pak:
+       python -I scripts/pak.py
            "<game>/Octopath_Traveler/Content/Paks/Octopath_Traveler-WindowsNoEditor.pak"
+           unpack <out> Content/Level/Area/
 2. python -I scripts/level-links.py <out>/Octopath_Traveler/Content/Level/Area
        scripts/Mods/OP1Access/Scripts/worldlinks.lua
 

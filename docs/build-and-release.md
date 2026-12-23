@@ -59,8 +59,8 @@ the same environment as the build, its key test checks that the built-in key mat
 `Scripts/worldlinks.lua` holds which area leads where, for the world map's route finder:
 level name -> the level IDs its exits lead to. The game has no such table; every exit is a
 LevelTrigger in its level with `m_nNextMapID`. `scripts/level-links.py` reads them from the
-cooked area levels after extracting `Octopath_Traveler/Content/Level/Area` with repak (the
-script's header has both commands). Only numbers and level names, no game text. Run it
+cooked area levels after taking `Content/Level/Area/` out of the pak with `scripts/pak.py`
+(the script's header has both commands). Only numbers and level names, no game text. Run it
 again if a game update changes the levels.
 
 ## Release packages

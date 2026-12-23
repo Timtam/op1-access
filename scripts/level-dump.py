@@ -6,9 +6,8 @@ does). On the path to the Maiya caves (F_Sea_1_1) they fill the water from z -47
 and the bridge's deck is four thin ones (z 425..507). This lists them in world coordinates,
 next to the actors (static meshes, blueprints) with their positions.
 
-1. Extract a level from the game's pak (repak, see tools/), both files:
-       repak unpack -q -o <out> -i Octopath_Traveler/Content/Level/Area/Sea/F_Sea_1_1.umap
-           -i Octopath_Traveler/Content/Level/Area/Sea/F_Sea_1_1.uexp "<game>/.../Paks/...pak"
+1. Take a level out of the game's pak, both its files:
+       python -I scripts/pak.py "<game>/.../Paks/...pak" unpack <out> Level/Area/Sea/F_Sea_1_1.
 2. python -I -X utf8 scripts/level-dump.py <out>/.../F_Sea_1_1.umap volumes
        ... classes              how many exports of each class
        ... volumes              blocking volumes: actor, then each convex in world x/y/z
