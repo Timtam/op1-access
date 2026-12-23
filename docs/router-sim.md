@@ -34,6 +34,10 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
   `TraceHit` tells it in the game: its mesh, its actor, its physical material -- the
   footsteps' ground, or the material a terrain is drawn with --, the height of its drawn
   bounds and half their size.
+- The place and size a convex element can have of its own (since 2026-12-23): 15 elements in
+  682,000, in 13 meshes. Two of them are the rails of a wooden stair, without theirs as big as
+  the stair itself: they filled it, and from the upper part of Orewell (T_Cliff_S) no way led
+  down. 25 of 70 levels with house doors hold such a mesh.
 - What the radar's room model reads out of the game's memory, because no trace meets it:
   `trees` (every tree of the foliage: its foot, how wide and high it is drawn) and `houses`
   (the box each building is drawn in: its middle, bottom and top, the way it is turned,

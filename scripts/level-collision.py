@@ -102,6 +102,26 @@ def apply(m, v):
             v[0] * m[0][2] + v[1] * m[1][2] + v[2] * m[2][2])
 
 
+def hull_corners(ce):
+    """a convex element's corners in its mesh's space. 15 elements in 682,000 have a place, a
+    turn or a size of their own: the rails of a wooden stair, two blocks as big as the stair
+    squeezed flat and moved aside. Left out until 2026-12-23, they filled the stair, and the
+    upper half of Orewell (T_Cliff_S) had no way down"""
+    vs = [tuple(v) for v in ce.get("VertexData", [])]
+    t = ce.get("Transform") or {}
+    x, y, z, w = t.get("Rotation", (0.0, 0.0, 0.0, 1.0))
+    to, sc = t.get("Translation", (0.0, 0.0, 0.0)), t.get("Scale3D", (1.0, 1.0, 1.0))
+    if max(map(abs, (x, y, z, *to, *(abs(k) - 1 for k in sc)))) < 1e-4:
+        return vs
+    out = []
+    for v in vs:
+        a, b, c = (v[k] * abs(sc[k]) for k in range(3))
+        tx, ty, tz = 2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)
+        out.append((a + w * tx + y * tz - z * ty + to[0], b + w * ty + z * tx - x * tz + to[1],
+                    c + w * tz + x * ty - y * tx + to[2]))
+    return out
+
+
 def box_corners(c, rot, hx, hy, hz):
     m = rotmat(*rot)
     out = []
@@ -580,7 +600,7 @@ def main():
                 continue
             ag = pr.get("AggGeom", {}) or {}
             for ce in ag.get("ConvexElems", []):
-                vs = [tuple(v) for v in ce.get("VertexData", [])]
+                vs = hull_corners(ce)
                 if vs:
                     els.append(("c", vs))
             for be in ag.get("BoxElems", []):
@@ -680,7 +700,7 @@ def main():
         m = rotmat(*rot)
         for ce in (agg.get("ConvexElems", []) if isinstance(agg, dict) else []):
             pts = []
-            for v in ce.get("VertexData", []):
+            for v in hull_corners(ce):
                 d = apply(m, (v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]))
                 pts.append((loc[0] + d[0], loc[1] + d[1], loc[2] + d[2]))
             if pts:
