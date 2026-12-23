@@ -1083,7 +1083,8 @@ Open:
   marker sounds like what its icon is pinned to (`cue` in `M.minimap_markers`): a hidden
   item like a chest, a person like a person, an exit like an exit. A save point, a story
   spot, a boss fight and an object to examine have no radar sound: `marker.flac` (cue 13), a
-  struck bar at 880 Hz made of four sines and a click. People play at the places' level
+  bell of the user's own since the same day (451, 1253 and 2342 Hz, ringing for 0.55 s; the
+  first was a struck bar at 880 Hz made of four sines and a click). People play at the places' level
   (cue 14, `npc.flac` again): on the radar they are 8 dB under them at your ear. In a log:
   `GUIDE start ... cat=door sound=shop`.
   - Found on the way: a plan through passages, stopped and resumed, went on as it had

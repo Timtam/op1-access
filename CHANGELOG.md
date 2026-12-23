@@ -112,7 +112,7 @@ turns that section into the next version and uses it as the release notes.
   map marker sounded like an exit, so you heard a door wherever you went. Now a chest sounds
   like a chest and an inn like a shop from the first step, through doors and passages too.
   Hidden items sound like chests and marked people like people. Save points, story spots,
-  boss fights and objects to examine have a new sound, a small bell (`marker.flac`). People
+  boss fights and objects to examine have a new sound, a bell (`marker.flac`). People
   are louder than on the radar, where many of them sound at once.
 - The guide is heard on long straight ways as well. Its sound was at the next turn, and more
   than 19 m away every radar sound fades out, 25 m away it is gone. Now it comes from there,

@@ -8622,10 +8622,11 @@ local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep 
 -- after the sound (up to a second): a cue never starts again before its end, so it held
 -- passages, buildings and shops at one ping in ~1.6 s whatever the distance.
 -- (13, 14: the guide's marker and people, as loud as the places at your ear, rendered 1.5 m
--- off: chest -15.3 LUFS, exit -15.0, building -15.3, shop -18.2; the marker's bell -15.0 --
--- the ear gains 3 dB on its middle tones --, people -17.1, on the radar -23.6. npc.flac's
--- short click gets no louder, its peak is at the limit.)
-local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4, [13] = -19.3, [14] = -16.4 }
+-- off: chest -15.3 LUFS, exit -15.0, building -15.3, shop -18.2; the marker's bell -15.7 (the
+-- user's since 2026-12-23; the first one, of one tone in the ear's best range, needed 3 dB
+-- less), people -17.1, on the radar -23.6. npc.flac's short click gets no louder, its peak
+-- is at the limit.)
+local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4, [13] = -16.4, [14] = -16.4 }
 -- THE WALLS' SOUND (2026-12-22, user: a wall.flac, "much quieter than all the other sounds,
 -- so that it is pleasant to hear"; "it is to run on in a loop, differ between the walls by
 -- the pitch alone, and get louder and quieter by how far they are"). One file, loaded once
