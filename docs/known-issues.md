@@ -410,6 +410,33 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **No way out of a tight corner, and from a house's door to no shop — fixed 2026-12-23,
+  checked on the rebuilt collision, not yet walked in the game.** The user ("he finds no way
+  from here, why not?"); the log had two spots.
+  - Verlassene Kathedrale (T_Snow_M_B), (880,679): a corner between a torch, the chest just
+    opened and the church's door. Out of it leads one gap, toward -y, 85 wide between torch
+    and door; the body is 80. A step's lines lie 84 apart, so the grid and its slides (22,
+    44) missed it. A shifted grid's start (815,744) was taken because one thin line passed
+    the chest's corner, between chest and torch, 77 apart: the walk stood there, the ray
+    after it got stuck saw nothing, no wall was learned, and the same route came five times.
+    Now where the lines find no straight step, the player's own capsule is pushed through
+    (`NV.body_step`, `NV.body_way`: the wall radar's `M.wall_push`; such a step costs 4 more,
+    `ROUTE cells` shows it as a slid one); a shifted start must be reachable that way too,
+    and its floor is held against the floor under you, not against the body's middle
+    (`NV.shift_leg_ok`); and where a walk gets stuck with nothing before the ray, the body
+    says what stops it (`NV.body_stop`; log: "nothing ahead for the ray, the body stops at").
+  - How they got in there: the walk's step toward the chest after "Arrived" (0.18 s, 80 on),
+    with "Öffnen, Eingabe" already said. No step any more once a chest's or hidden item's
+    prompt is up (`NV.item_prompt_up`).
+  - Nordkamp (T_Snow_M_A), (430,2560), at a house's door: every shop without a keeper "not
+    reachable". Their search has its own ledge rule (`NV.stepin_rise_ok`: the floor halfway
+    must lie about halfway); the ramp before the door begins level for 50, so it was 24 off
+    (20 allowed). Now what the other routes' rule takes for a slope (`NV.rise_ok`) will do.
+  Offline (scripts/router-sim, `chest=`, `leg=stepin`, `follow.lua`) the old version does in
+  both spots what the log says, the new one finds the way and walks it (6.8 s to the target
+  from the corner). To check in the game: Backspace from that corner; at a chest "Öffnen"
+  and no step after it.
+
 - **A person behind a house's wall (the old man in Goldstade) — fixed 2026-12-21, checked
   on the level's rebuilt collision, not yet walked in the game.** The user (Goldstade,
   T_Sea_M_B, "check the old man's position"): the old man (NPC_TSeaM_B_N003A, placed at

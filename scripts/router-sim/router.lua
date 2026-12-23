@@ -5,14 +5,17 @@
 --     opts.events = event boxes whose event would start: { ev = M.evt_box_fires' result },
 --     opts.doors = house doors as M.door_list has them: { name, x, y, z, cx, cy, cz, nx, ny,
 --     open = no door of its own },
---     opts.norise = no ledge rule, opts.log = a function for the router's log lines)
+--     opts.norise = no ledge rule, opts.nobody = no pushes of the player's body, as with a
+--     shim without them, opts.log = a function for the router's log lines)
 --   Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk) -> res ("found" / "fail"), node,
 --     job (floors z, not the pawn's height; walls = { {x1, y1, x2, y2}, ... } learned walls;
 --     legchk = how the last leg is traced, NV.leg_target: true a chest, "person", "door",
---     "spot", nil none)
+--     "spot", nil none; "stepin" = a shop without a keeper, NV.is_stepin: its own search)
 --   Router.cells(NV, R, node) -> the game's "ROUTE cells" text, the route's points
 --   Router.open(W, x, y, z) -> how many solids around that point were left out
 --   Router.door("cx,cy,nx,ny,cz[,open]") -> a door for opts.doors
+--   Router.chest(x, y, z, yaw) -> the solid a chest is there (the level files have none: the
+--     game places them, PlacementInfoData)
 --   Router.floor_of(W, x, y, spec) -> a floor: a number, "top" or "under<z>"
 local Router = {}
 
@@ -34,7 +37,15 @@ function Router.new(src, W, opts)
       if cls == "LevelTrigger_C" then return exits end
       return cls == "EventTriggerBP_C" and events or {}
     end,
-    evt_box_fires = function(o) return o.ev end }
+    evt_box_fires = function(o) return o.ev end,
+    -- (the player's body pushed, as M.body_sweep does in the game)
+    BODY = { r = 40, hh = 80, step = 45, walk = 0.64 }, body_native = not opts.nobody,
+    body_sweep = function(ax, ay, az, bx, by, bz, r, hh)
+      assert(not opts.nobody, "a push without M.body_native")
+      local _, hit, oh = W.sweep(ax, ay, az, bx, by, bz, r, hh, "pawn")
+      if not hit then return false end
+      return true, oh.Distance, oh.Normal.X, oh.Normal.Y, oh.Normal.Z, oh.Up, oh.Inside
+    end }
   -- the "whole area" box comes from the field objects: the level's own extent here
   local b = W.bounds
   local objects = { { x = b[1], y = b[2] }, { x = b[3], y = b[4] } }
@@ -57,6 +68,7 @@ function Router.new(src, W, opts)
   local cut = cutter(src)
   local code = "local NV = { STEP = 130 }\nlocal M = M\nlocal function log(s) LOG(s) end\n"
     .. "local line_blocked = line_blocked\nlocal LEVEL_THRESH = 250\n"
+    .. cut("M.WALL_PACE, M.WALL_SPAN =", "-- one side as the wall radar and its spoken scan take it")
     .. cut("local function cellkey(", "local function nav_route_finish(")
     .. cut("-- FLOORS, NOT HEIGHTS", "-- A body-wide straight corridor")
     .. cut("NV.heap_push = function(", "NV.route_job = function(")
@@ -68,6 +80,7 @@ function Router.new(src, W, opts)
   NV.DIRS8 = NV.DIRS8 or { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
   NV.people_scan = function() return {} end
   if opts.norise then NV.rise_ok = function() return true end end
+  NV.mod = M   -- (for the tests: M.BODY, M.wall_push)
   return NV
 end
 
@@ -78,6 +91,9 @@ function Router.search(NV, sx, sy, sz, tx, ty, tz, walls, legchk)
     NV.wall_add(v[1], v[2], v[3], v[4], sz + 82)
   end
   local R = NV.route_job("walk", tx, ty, tz, sx, sy, sz + 82)
+  if legchk == "stepin" then   -- (as nav_route_begin sets it up)
+    R.stepin, R.groundch, legchk = true, "pawn", false
+  end
   R.legchk = legchk or false   -- (the last leg's kind, NV.leg_target: true chest, "person", "door", "spot")
   local res, node, R0
   while true do
@@ -152,6 +168,27 @@ function Router.door(spec)
   assert(#v == 5, "door=cx,cy,nx,ny,cz[,open]")
   return { name = "door " .. spec, x = v[1], y = v[2], z = v[5], cx = v[1], cy = v[2], cz = v[5], nx = v[3],
     ny = v[4], open = spec:find(",open", 1, true) ~= nil }
+end
+
+-- a chest's solid: opened or shut (ObjMD_Treasure_A_01, A_02) it is one invisible box, 100
+-- wide and 300 high, from 40 behind its spot to 120 before it (the way it faces)
+function Router.chest(x, y, z, yaw)
+  local c, s = math.cos(math.rad(yaw or 0)), math.sin(math.rad(yaw or 0))
+  local pl, b = {}, { math.huge, -math.huge, math.huge, -math.huge }
+  local function face(nx, ny, nz, d)
+    for _, v in ipairs({ nx, ny, nz, d }) do pl[#pl + 1] = v end
+  end
+  local along, side = x * c + y * s, -x * s + y * c   -- (the spot in its own directions)
+  face(c, s, 0, along + 120); face(-c, -s, 0, 40 - along)
+  face(-s, c, 0, side + 50); face(s, -c, 0, 50 - side)
+  face(0, 0, 1, z + 300); face(0, 0, -1, -z)
+  for _, a in ipairs({ -40, 120 }) do
+    for _, o in ipairs({ -50, 50 }) do
+      local px, py = x + a * c - o * s, y + a * s + o * c
+      b = { math.min(b[1], px), math.max(b[2], px), math.min(b[3], py), math.max(b[4], py) }
+    end
+  end
+  return { 3, b[1], b[2], b[3], b[4], z, z + 300, pl }
 end
 
 function Router.floor_of(W, x, y, spec)

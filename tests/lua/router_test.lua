@@ -478,8 +478,11 @@ test("a doorway hardly wider than the body: along its middle, by its house door"
         return { doors = { { name = "door", x = 25, y = 0, z = 50, cx = 35, cy = 0, cz = 50, nx = 1, ny = 0, open = open } } }
     end
     for _, x in ipairs({ -650, -605, -585 }) do   -- (each lies otherwise to the wall)
-        local NV = Router.new(source, room())
+        local NV = Router.new(source, room(), { nobody = true })
         assert(Router.search(NV, x, 12, 0, 700, 12, 0) ~= "found", "the grid alone misses the doorway")
+        -- (with the player's own body it is found without the door: NV.body_step)
+        NV = Router.new(source, room())
+        assert(Router.search(NV, x, 12, 0, 700, 12, 0) == "found", x .. ": the body doesn't find the doorway")
         -- open: both ways through, on its middle line
         for _, way in ipairs({ 1, -1 }) do
             NV = Router.new(source, room(), doors(true))
@@ -501,6 +504,180 @@ test("a doorway hardly wider than the body: along its middle, by its house door"
         local cells = Router.cells(NV, R, node)
         assert(cells:find("D"), "no door step: " .. cells)
     end
+end)
+
+-- THE CORNER BESIDE THE CHURCH'S DOOR (user 2026-12-23, the Verlassene Kathedrale: "he finds
+-- no way from here, why not?"). You at (0, 0), in a corner between a chest just opened, a
+-- torch and the church's door. Out of it leads only the gap toward -y between torch and door,
+-- 85 wide, the body 80. The step's lines lie 84 apart: the grid misses it unless you stand
+-- within half a unit of its middle. Between torch and chest are 77, too little for the body,
+-- but one thin line went through, to a shifted grid's start: the walk stood there and
+-- planned the same way again, five times over.
+local Follow = dofile(repo .. "/scripts/router-sim/follow.lua")
+local function corner(gap)
+    return World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),     -- the ground
+        box(3, -116, -44, -75, -3, 0, 300),            -- the torch
+        box(3, gap - 44, 300, -1500, -22, 0, 400),     -- the door and the church's front
+        box(3, 90, 300, -22, 300, 0, 400),
+        box(3, -40, 90, 74, 200, 0, 300),              -- the chest
+    })
+end
+local function walked(W, NV, node, R)
+    local how, x, y, t = Follow.walk(W, NV, Follow.points(NV, R, node), 30)
+    return how == "there", string.format("%s at (%.0f,%.0f) after %.1f s", how, x, y, t)
+end
+
+test("a gap just wide enough for the body, off the grid's lines: found, and walked", function()
+    for _, t in ipairs({ { -600, -300 }, { -100, -900 }, { -900, 400 } }) do
+        local W = corner(85)
+        local NV = Router.new(source, W)
+        local res, node, R = Router.search(NV, 0, 0, 0, t[1], t[2], 0)
+        assert(res == "found", "no route: pops " .. tostring(R.pops))
+        assert(not R.shifted, "over a shifted grid")
+        local cells, pts = Router.cells(NV, R, node)
+        assert(pts[2] and pts[2].y < -75 and math.abs(pts[2].x) < 5, "not out through the gap: " .. cells)
+        assert((R.nbody or 0) > 0, "not by the body")
+        local ok, how = walked(W, NV, node, R)
+        assert(ok, how .. ": " .. cells)
+    end
+end)
+
+test("a gap narrower than the body: no way, not over a shifted grid either", function()
+    for _, gap in ipairs({ 78, 85 }) do   -- (85: a shim that can't push the body)
+        local NV = Router.new(source, corner(gap), { nobody = gap == 85 })
+        local res, _, R = Router.search(NV, 0, 0, 0, -600, -300, 0)
+        assert(res ~= "found", gap .. " wide: found a way out, pops " .. tostring(R.pops))
+        assert(gap == 85 or not R.shifted, gap .. " wide: a shifted grid's start past the chest's corner")
+    end
+end)
+
+test("a step through a narrow gap costs more: the wide way round wins if it is as short", function()
+    -- a wall with a gap 85 wide where the lines miss it by 10 and one 300 wide, both as far off
+    local NV = Router.new(source, World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -1500, -250 - 32, 300, 340, 0, 400),
+        box(3, -250 + 53, 110, 300, 340, 0, 400),
+        box(3, 410, 1500, 300, 340, 0, 400),
+    }))
+    local res, node, R = Router.search(NV, 0, 0, 0, 0, 800, 0)
+    assert(res == "found", "no route: pops " .. tostring(R.pops))
+    local cells, pts = Router.cells(NV, R, node)
+    for _, q in ipairs(pts) do assert(q.x > -100, "through the narrow gap: " .. cells) end
+end)
+
+test("the way to a shifted grid's start: as wide as the body, and on your floor", function()
+    local function leg(solids, ax, ay, az, nobody)
+        local t = { box(3, -1500, 1500, -1500, 1500, -100, 0) }
+        for _, b in ipairs(solids) do t[#t + 1] = b end
+        local NV = Router.new(source, World.load(t), { nobody = nobody })
+        NV.walls = { key = nil, list = {} }
+        return NV.shift_leg_ok({ traces = 0 }, nil, nil, { x = 0, y = 0, z = 82 }, 0, ax, ay, az)
+    end
+    local down = World.load({ { 3, -1500, 1500, -1500, 1500, -900, 900,   -- a slope: 30 lower at (65, 65)
+        { -1, 0, 0, 1500, 1, 0, 0, 1500, 0, -1, 0, 1500, 0, 1, 0, 1500, 0, 0, -1, 900,
+          0.29424, 0, 0.95573, 0 } } })
+    assert(leg({}, 65, 65, 0), "free ground")
+    for _, nobody in ipairs({ false, true }) do
+        assert(leg({ box(3, 20, 200, 20, 200, 0, 100) }, 65, 65, 100, nobody) == false, "on top of a crate")
+        -- (two corners 77 apart, the way between them)
+        assert(leg({ box(3, -30, 2.8, 57.2, 300, 0, 300), box(3, 57.2, 300, -30, 2.8, 0, 300) }, 65, 65, 0, nobody) == false,
+            "through a gap narrower than the body")
+        assert(leg({ box(3, -30, 0, 60, 300, 0, 300), box(3, 60, 300, -30, 0, 0, 300) }, 65, 65, 0, nobody) == true,
+            "a gap 85 wide")
+        local NV = Router.new(source, down, { nobody = nobody })
+        NV.walls = { key = nil, list = {} }
+        assert(NV.shift_leg_ok({ traces = 0 }, nil, nil, { x = 0, y = 0, z = 82 }, 0, 65, 65, -20), "a little downhill")
+    end
+end)
+
+-- THE RAMP AT A HOUSE'S DOOR (user 2026-12-23, Nordkamp: from the door every shop without a
+-- keeper "not reachable"). From where you stand the ground stays level for 50, then falls by
+-- 98 within 100: halfway to the next cell it is still 24 off the middle height, which the
+-- shops' own rule took for a ledge.
+local function door_ramp(edge)
+    local k = 1 / math.sqrt(1 + 0.98 * 0.98)
+    local s = {
+        box(3, -50, 200, -300, 300, 0, 100),           -- before the door
+        box(3, -1500, -50, -300, 300, -100, 2),        -- the street
+        box(3, 200, 260, -300, 300, 0, 500),           -- the house
+        box(3, -1500, 260, 300, 340, -100, 500),       -- (no way round)
+        box(3, -1500, 260, -340, -300, -100, 500),
+    }
+    if not edge then   -- the ramp: z = 100 + 0.98 (x + 50), x -150..-50
+        s[#s + 1] = { 3, -150, -50, -300, 300, 0, 100,
+            { -1, 0, 0, 150, 1, 0, 0, -50, 0, -1, 0, 300, 0, 1, 0, 300, 0, 0, -1, 0, -0.98 * k, 0, k, 149 * k } }
+    end
+    return World.load(s)
+end
+test("to a shop without a keeper: down the ramp at a house's door, but not off a ledge", function()
+    local NV = Router.new(source, door_ramp())
+    local res, node, R = Router.search(NV, 0, 0, 100, -900, 0, 2, nil, "stepin")
+    assert(res == "found", "the ramp: no route, pops " .. tostring(R.pops))
+    -- (and up again, from the street)
+    res, node, R = Router.search(NV, -910, 0, 2, 100, 0, 100, nil, "stepin")
+    assert(res == "found", "up the ramp: no route, pops " .. tostring(R.pops))
+    NV = Router.new(source, door_ramp(true))
+    res, node, R = Router.search(NV, 0, 0, 100, -900, 0, 2, nil, "stepin")
+    assert(res ~= "found", "off the ledge")
+    res, node, R = Router.search(NV, -910, 0, 2, 100, 0, 100, nil, "stepin")
+    assert(res ~= "found", "up the ledge")
+end)
+
+-- STUCK WHERE THE RAY SEES NOTHING: the body says what is in the way (NV.body_stop), and
+-- NV.learn_wall keeps the next route out of there
+local function stuck(W, nobody)
+    local NV = Router.new(source, W, { nobody = nobody })
+    local code = assert(source:match("(NV%.wall_line = function%(.-\nNV%.learn_wall = function%(.-\nend)\n"), "no NV.learn_wall")
+    NV.mod.actor_people = nil
+    assert(load(code, "=learn_wall", "t", setmetatable({ NV = NV, M = NV.mod, line_blocked = W.line_blocked, NV_TRACE = "pawn",
+        StaticFindObject = function() return {} end, log = function() end }, { __index = _G })))()
+    NV.walls = { key = nil, list = {} }
+    return NV
+end
+test("stuck with nothing before the ray: a gap narrower than the body, a low fence", function()
+    local ground = box(3, -1500, 1500, -1500, 1500, -100, 0)
+    local gap = { ground, box(3, 60, 130, 38.5, 400, 0, 300), box(3, 60, 130, -400, -38.5, 0, 300) }   -- 77 wide
+    local fence = { ground, box(2, 60, 70, -400, 400, 0, 60) }
+    for name, s in pairs({ gap = gap, fence = fence }) do
+        local NV = stuck(World.load(s))
+        local d = NV.body_stop(nil, 0, 0, 82, 1, 0, 90)
+        assert(d and d >= 0 and d < 60, name .. ": " .. tostring(d))
+        -- walking on to a point behind it: a wall is learned there, across the way
+        NV.path, NV.wp, NV.goal = { { x = 0, y = 0 }, { x = 300, y = 0 }, { x = 700, y = 0 } }, 2, { x = 700, y = 0, z = 0 }
+        assert(NV.learn_wall(nil, 0, 0, 82), name .. ": nothing learned")
+        assert(NV.walls_cross(NV.walls.list, 0, 0, 200, 0), name .. ": the wall isn't across the way")
+        assert(not NV.walls_cross(NV.walls.list, -20, -200, -20, 200), name .. ": nor in the place you stand in")
+        -- a shim that can't push: as before, nothing
+        NV = stuck(World.load(s), true)
+        NV.path, NV.wp, NV.goal = { { x = 0, y = 0 }, { x = 300, y = 0 }, { x = 700, y = 0 } }, 2, { x = 700, y = 0, z = 0 }
+        assert(not NV.learn_wall(nil, 0, 0, 82), name .. ": learned without pushes")
+    end
+end)
+test("askew before a doorway: no wall across it", function()
+    local W = World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, 60, 130, 72, 400, 0, 300), box(3, 60, 130, -400, -28, 0, 300) })   -- 100 wide, its middle 22 aside
+    local NV = stuck(W)
+    assert(NV.body_stop(nil, 0, 0, 82, 1, 0, 90) == nil, "the body gets through from 15 or 30 beside")
+end)
+
+-- AT THE CHEST, "OPEN, ENTER" ALREADY SAID: no step toward it (it pushed the user into that corner)
+test("arrived with the item's prompt up: no step", function()
+    local code = assert(source:match("(NV%.item_prompt_up = function%(.-\nend)\n"), "no NV.item_prompt_up")
+    local NV, M = {}, {}
+    assert(load(code, "=item_prompt_up", "t", setmetatable({ NV = NV, M = M }, { __index = _G })))()
+    NV.prompt_is_item = function(ia) return ia.item end
+    local ia = { addr = 0x1234, item = true }
+    assert(not NV.item_prompt_up(ia), "no prompt")
+    M.popup_said = "Open, Enter"
+    M.popup_target_cls, M.popup_target_addr = "TreasureBoxBP_C", 0x1234
+    assert(NV.item_prompt_up(ia), "this chest's prompt")
+    M.popup_target_addr = 0x9999
+    assert(not NV.item_prompt_up(ia), "another chest's")
+    M.popup_target_cls = "HouseEnterTriggerBP_C"
+    ia.item = false
+    assert(not NV.item_prompt_up(ia), "a door's")
+    assert(not NV.item_prompt_up(nil), "no item")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

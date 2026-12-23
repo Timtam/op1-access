@@ -49,6 +49,7 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
     build\shim\lua.exe scripts\router-sim\route.lua scripts\Mods\OP1Access\Scripts\main.lua
         <dir>\F_Mount_1_1.lua <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose]
         [exitbox=...] [eventbox=...] [wall=...] [wallacross=...] [open=...] [door=...] [leg=...]
+        [chest=...] [nobody]
 
 - Positions come from the session log: `WALLTICK ... pos=(x,y)` every 2 s, `EXIT goal`
   lines, targets' `REACH ... dz=`. A floor is a number, `top` (the highest floor there)
@@ -74,6 +75,11 @@ Since 2026-12-22 also what was missing before; a file written earlier lacks it:
   from chest 03 to chest 07 the whole area has no way round the story's box at the top of
   the ramp,
   `route.lua ... D_Snow_2_1.lua 18 -1539 under600 5140 350 under1000 eventbox=3780,910,500,200,1000`.
+- `chest=x,y,z[,yaw]` puts a chest there: the game places them (PlacementInfoData), the
+  level files have none. Shut or opened it is an invisible box, 100 wide, from 40 behind its
+  spot to 120 before it, 300 high. `leg=stepin` searches as for a shop without a keeper
+  (`NV.is_stepin`: the floors by the capsule's profile, its own ledge rule); `nobody` without
+  pushes of the player's body (`NV.body_step`), as with a shim that can't do them.
 - `wall=x1,y1,x2,y2` adds a wall a walk learned where it got stuck (`NV.learn_wall`), from
   the log's `NAVWALK learned a wall from (x1,y1) to (x2,y2)`; `wallacross=wx,wy,vx,vy`
   reads the older line `learned a wall at (wx,wy) across (vx,vy)` (before 2026-12-13: 200
@@ -179,7 +185,7 @@ south part's lower floor, which the walk had called "not reachable":
 - Channel 0 (the router's floor and wall traces) sees the meshes and the fence boxes, not
   the blocking volumes; the capsule's profile (`NV_TRACE`) sees everything. A trace that
   starts inside a solid hits at 0, as in the game.
-- Only the search: no walking, no people, no battles; doors only as given (`door=`; their
+- Only the search (its walk: `follow.lua`, below): no people, no battles; doors only as given (`door=`; their
   collision is in the level: shut, unless `open=`), and so the walls learned from bumps
   (`wall=`). The area box comes from the level's own extent, not from the field objects.
 - The terrain stops a trace that comes from above it, none from below, as a heightfield
@@ -210,6 +216,29 @@ three shifted grids): 1200 on eight levels, none lost, 24 won, one longer (Stein
 and made climbs on steep snow slopes (F_Snow_2_2) go round.
 For 2026-12-21's (the middle of a doorway, `NV.door_slide`): 480 on six levels with their
 doors (`door=`), none lost, 23 won, all of them out of Yvon's room upstairs (D_Mount_2_2).
+
+## Does the walk get through?
+
+    build\shim\lua.exe scripts\router-sim\follow.lua scripts\Mods\OP1Access\Scripts\main.lua
+        <dir>\T_Snow_M_B.lua 880 679 1201 -2268 -1445 901 chest=920,770,1200
+
+searches a way and walks it: the points as the walk gets them, the walk's own steering (the 8
+directions of the arrow keys, waypoints pushed off walls, stuck after 1.2 s on the spot) and
+the body of `walk.lua`. A route the search finds can still be one the body gets stuck on.
+
+    build\shim\lua.exe scripts\router-sim\follow.lua <old main.lua> <new main.lua>
+        <dir>\T_Snow_S.lua <n> <seed> <maxd> at=x,y[,floor] ... [tight] [time=60]
+
+does that for `n` random searches with two versions (both files' names must begin with
+`main`) and prints the searches only one of them finishes, then how many each found and
+walked. The starts are around the `at=` places and on the routes found; `tight`: each in a
+narrow place, less than 110 between two walls. Failed searches of the whole area end after
+6 s here. For 2026-12-23's changes (the body through narrow gaps, `NV.body_step`; the way to
+a shifted grid's start, `NV.shift_leg_ok`): 284 searches from ordinary places in ten towns
+and 119 in ten dungeons and routes, none lost; 482 from narrow places in the towns, 8 fewer
+walks that got stuck, 2 more that got there, none lost but from two starts on or inside a wall.
+Of the walks out of narrow places a third still gets stuck, before and after, many of them
+from spots nobody gets to.
 
 ## Walking, and what the wall radar says
 

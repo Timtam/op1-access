@@ -42,6 +42,16 @@ turns that section into the next version and uses it as the release notes.
 - The walker finds narrow doorways from everywhere in a room. The one of Yvon's room
   upstairs is hardly wider than your character, and from some spots in the room the walker
   missed it and found no way out.
+- The walker gets you out of tight corners. In the Verlassene Kathedrale you could stand
+  between an opened chest, a torch and the church's door, where the only gap is hardly
+  wider than your character. The walker missed it, tried a narrower one behind the chest
+  instead, and planned the same way again each time it got stuck. Now it tries narrow gaps
+  with your character's real size, and what stops you there it remembers.
+- The walker no longer pushes you into such a corner: when a chest or a hidden item already
+  says “Open”, it stays where it is and doesn't take the last step toward it.
+- The walker finds shops without a keeper from the top of a short ramp, as in front of a
+  house's door in Nordkamp. It took the ramp for a ledge, and from there every inn and
+  shop of that kind was “not reachable”.
 - “Not reachable” is checked again on another floor and after a story scene. When the
   story gets you out of a pit in Yvon's birthplace, the list still called everything in
   the hall above “not reachable”, as it had been from the pit.

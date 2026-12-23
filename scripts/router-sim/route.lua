@@ -16,9 +16,12 @@
 --   around that point left out: a door the game had open, repeatable),
 --   door=cx,cy,nx,ny,cz[,open] (a house door the router may plan through: its doorway's
 --   middle, the plane's normal, the height, "open" for one without a door of its own;
---   level-dump.py ... doors lists a level's; repeatable), leg=chest|person|door|spot (the target's
---   last leg is traced as the walk does it, NV.leg_target: a chest at knee height, a person
---   at head height, a door, another side; default none).
+--   level-dump.py ... doors lists a level's; repeatable), leg=chest|person|door|spot|stepin (the
+--   target's last leg is traced as the walk does it, NV.leg_target: a chest at knee height, a
+--   person at head height, a door, another side; stepin: a shop without a keeper, the whole
+--   search by its rules, NV.is_stepin; default none), chest=x,y,z[,yaw] (a chest stands there:
+--   the level files have none; repeatable), nobody (no pushes of the player's body, as with a
+--   shim without them).
 -- Exit code 0 = found, 1 = not reachable.
 local function dirof(p)
   for i = #p, 1, -1 do
@@ -28,7 +31,7 @@ local function dirof(p)
   return ""
 end
 if #arg < 8 then
-  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [door=cx,cy,nx,ny,cz[,open]] [leg=chest|person|door|spot]\n")
+  io.stderr:write("usage: lua route.lua <main.lua> <world.lua> <sx> <sy> <sfloor> <tx> <ty> <tfloor> [path] [norise] [noch0fences] [verbose] [exitbox=cx,cy,w,h[,fx,fy]] [eventbox=cx,cy,w,h[,cz]] [wall=x1,y1,x2,y2] [wallacross=wx,wy,vx,vy] [open=x,y,z] [door=cx,cy,nx,ny,cz[,open]] [leg=chest|person|door|spot|stepin] [chest=x,y,z[,yaw]] [nobody]\n")
   os.exit(2)
 end
 local f = assert(io.open(arg[1], "rb"))
@@ -52,14 +55,16 @@ local OPEN = {}
 -- door=cx,cy,nx,ny,cz[,open]: a house door (HouseEnterTriggerBP_C) as M.door_list has it: a
 -- blocked step across its plane, within its width, is a door step (NV.route_slice)
 local DOORS = {}
--- leg=chest|person|door|spot: how the walk traces the target's last leg (NV.leg_target)
-local LEGS = { chest = true, person = "person", door = "door", spot = "spot" }
+-- leg=chest|person|door|spot|stepin: how the walk traces the target's last leg (NV.leg_target)
+local LEGS = { chest = true, person = "person", door = "door", spot = "spot", stepin = "stepin" }
 local LEG = nil
+-- chest=x,y,z[,yaw]: a chest's collision
+local CHESTS = {}
 for i = 9, #arg do
   local spec = arg[i]:match("^exitbox=(.+)$")
   local lspec = arg[i]:match("^leg=(.+)$")
   if lspec then
-    assert(LEGS[lspec] ~= nil, "leg=chest|person|door|spot")
+    assert(LEGS[lspec] ~= nil, "leg=chest|person|door|spot|stepin")
     LEG = LEGS[lspec]
     spec = nil
   end
@@ -68,7 +73,13 @@ for i = 9, #arg do
   local ospec = arg[i]:match("^open=(.+)$")
   local dspec = arg[i]:match("^door=(.+)$")
   local espec = arg[i]:match("^eventbox=(.+)$")
-  if espec then
+  local cspec = arg[i]:match("^chest=(.+)$")
+  if cspec then
+    local v = {}
+    for num in cspec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
+    assert(#v >= 3, "chest=x,y,z[,yaw]")
+    CHESTS[#CHESTS + 1] = v
+  elseif espec then
     local v = {}
     for num in espec:gmatch("[^,]+") do v[#v + 1] = tonumber(num) end
     assert(#v >= 4, "eventbox=cx,cy,w,h[,cz]")
@@ -110,11 +121,13 @@ end
 local World = dofile(dirof(arg[0]) .. "world.lua")
 local Router = dofile(dirof(arg[0]) .. "router.lua")
 for i, spec in ipairs(DOORS) do DOORS[i] = Router.door(spec) end
-local W = World.load(arg[2], { ch0_fences = not opt.noch0fences })
+local level = dofile(arg[2])
+for _, v in ipairs(CHESTS) do level[#level + 1] = Router.chest(v[1], v[2], v[3], v[4]) end
+local W = World.load(level, { ch0_fences = not opt.noch0fences })
 for _, v in ipairs(OPEN) do
   print(string.format("open (%.0f,%.0f,%.0f): %d solids left out", v[1], v[2], v[3], Router.open(W, v[1], v[2], v[3])))
 end
-local NV = Router.new(src, W, { exits = EXITS, events = EVENTS, doors = DOORS, norise = opt.norise,
+local NV = Router.new(src, W, { exits = EXITS, events = EVENTS, doors = DOORS, norise = opt.norise, nobody = opt.nobody,
   log = function(s) if opt.verbose then print(s) end end })
 
 local sx, sy, tx, ty = tonumber(arg[3]), tonumber(arg[4]), tonumber(arg[6]), tonumber(arg[7])
@@ -130,7 +143,7 @@ if res == "found" and #EVENTS > 0 then
   print(node.ev and ("through " .. node.ev.label .. " (" .. (R.evt_hit or 0) .. " steps into events weighed)")
     or "around every event")
 end
-if LEG ~= nil then
+if LEG ~= nil and LEG ~= "stepin" then
   -- (no cell with a clear last leg: the game walks to the nearest refused one, nav_route_finish)
   print(string.format("last legs refused: %d%s", R.nleg or 0, (res ~= "found" and R.legbest)
     and string.format("; none clear, the walk goes to cell %d,%d, %.0f from the target", R.legbest.x, R.legbest.y,

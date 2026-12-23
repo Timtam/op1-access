@@ -9401,11 +9401,14 @@ M.WALL_PACE, M.WALL_SPAN = 0.2, 335
 -- frame the wall takes the rest, and the character gains only a quarter back (10000 units/s
 -- a second, 60 frames)
 M.slide_speed = function(t) return t >= 0.75 and t or 0.25 * t / (1 - t) end
-M.wall_push = function(ksl, p, d, px, py, pz, len)
+-- For the walker's router (NV.body_way) too: out, if given, takes where the body gets to when
+-- nothing stops it (x, y, z: your middle); it is only half a unit slimmer then, or a gap of
+-- 77 between a chest and a torch would do for a body 80 wide.
+M.wall_push = function(ksl, p, d, px, py, pz, len, out)
     local B, PACE, SPAN = M.BODY, M.WALL_PACE, M.WALL_SPAN
     -- what is pushed: your body from a step's height up (1 over what you step onto), 2 slimmer
     -- (a wall you touch isn't in the way)
-    local r, lift = B.r - 2, (B.step - 3) / 2
+    local r, lift = B.r - (out and 0.5 or 2), (B.step - 3) / 2
     local hh = B.hh - 2 - lift
     local free = len - B.r                  -- so far on, nothing within len has stopped you
     local x, y, z = px, py, pz
@@ -9502,7 +9505,9 @@ M.wall_push = function(ksl, p, d, px, py, pz, len)
         if not a then return from > 0 and (mark or from) + B.r or nil end   -- (in something from the start: says nothing)
         if gone >= free then
             count(slid, slid_v, 1, slid_on)
-            return mark and got < PACE * spent and mark + B.r or nil
+            if mark and got < PACE * spent then return mark + B.r end
+            if out then out.x, out.y, out.z = x, y, z end
+            return nil
         end
         if nx then
             local dn = d.dx * nx + d.dy * ny
@@ -14623,7 +14628,7 @@ NV.route_widen = function(R, whole)
     W.stepin, W.ofl_p, W.pl_all, W.groundch, W.legchk = R.stepin, R.ofl_p, R.pl_all, R.groundch, R.legchk
     W.traces, W.pops, W.started, W.saidlong = R.traces, R.pops, R.started, R.saidlong
     W.cpu, W.ticks, W.ran = R.cpu, R.ticks, R.ran
-    W.nroom, W.npawn, W.ntight = R.nroom, R.npawn, R.ntight
+    W.nroom, W.npawn, W.ntight, W.nbody = R.nroom, R.npawn, R.ntight, R.nbody
     W.shifted, W.pops0, W.shift_i = R.shifted, R.pops0, R.shift_i
     W.trailpre, W.trail_n = R.trailpre, R.trail_n
     if pad == 40 then
@@ -14662,8 +14667,8 @@ end
 -- a passage about 150-210 wide is open on some alignments only: from the study's chest 3
 -- the search found a pocket of 6 cells, and one small step aside the whole way
 -- (97 cells). Shifted by half a cell, one of the two grids fits every passage 150 or
--- wider. The new start must be reachable: a floor within 100 of yours, a clear line to
--- it. Diagonal shifts first (they move both axes). A shifted search that dies at its own
+-- wider. The new start must be reachable: a floor within 100 of yours, a way there as wide
+-- as the body (NV.shift_leg_ok). Diagonal shifts first (they move both axes). A shifted search that dies at its own
 -- start (<= 3 cells; at the study's chest 3 the first one had no open step) tries the
 -- next shift -- cheap; one that explored an area ends the route's tries.
 NV.SHIFTS = { { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
@@ -14672,6 +14677,29 @@ NV.SHIFTS = { { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 0 }, { -1, 0 }, {
 -- The eight shifts are three grids: the four diagonal ones one (65,65 and -65,-65 lie a
 -- cell apart), the two along x another, the two along y the third.
 NV.shift_kind = function(d) return (d[1] ~= 0 and d[2] ~= 0) and 1 or (d[1] ~= 0 and 2 or 3) end
+-- From you to a shifted start: does the body get there? (2026-12-23, the Verlassene
+-- Kathedrale: until then one line, from 137 over the floor, had to be clear, and the new
+-- floor was held against the height of your middle, 82 over yours. It passed 29 beside a
+-- chest's corner between the chest and a torch, 77 apart: the walk stood there, planned the
+-- same way again and again, five times over. And a start could lie on top of a torch, but
+-- not on a floor 20 below yours.) bf: the floor under you; az: the start's
+NV.shift_leg_ok = function(R, ksl, p, base, bf, ax, ay, az)
+    local dx, dy = ax - base.x, ay - base.y
+    local l = math.sqrt(dx * dx + dy * dy)
+    dx, dy = dx / l, dy / l
+    if NV.walls_cross(NV.walls_here(), base.x, base.y, ax, ay, base.z) then return false end
+    if M.body_native then
+        local off, fe = NV.body_way(R, p, base.x, base.y, bf, dx, dy, l)
+        if M.body_native then return off ~= nil and math.abs(off) <= 40 and math.abs(fe - az) <= NV.FLOOR_SAME end
+    end
+    for _, o in ipairs({ 0, 39, -39 }) do   -- (without pushes: three lines, by the body's profile)
+        R.traces = R.traces + 1
+        local ok, hit = line_blocked(ksl, p, base.x + dy * o, base.y - dx * o, bf + 55, ax + dy * o, ay - dx * o,
+            az + 55, NV_TRACE)
+        if not ok or hit then return false end
+    end
+    return true
+end
 NV.route_shift = function(R, why)
     local i0 = (R.shift_i or 0) + 1
     if R.shifted and (R.pops or 0) > 3 then
@@ -14689,6 +14717,7 @@ NV.route_shift = function(R, why)
     end
     if R.whole and why == "cap" then return nil end
     local base = R.shifted or { x = R.px, y = R.py, z = R.pz }
+    local bf = base.z - (M.pfoot or 82)   -- (the floor under you)
     local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
     local p = get_player_obj()
     if not (ksl and p) then return nil end
@@ -14715,8 +14744,7 @@ NV.route_shift = function(R, why)
             end
         end
         if okf and hitf then
-            local az = dist and (top - dist) or base.z
-            local okl, hitl = line_blocked(ksl, p, base.x, base.y, base.z + 55, ax, ay, az + 55)
+            local az = dist and (top - dist) or bf
             -- (the walk goes from you to that start first: not through a person -- the
             -- traces don't see people, and a start 65 beyond a guard in a narrow street
             -- bumped into him four times, 2026-11-22)
@@ -14724,7 +14752,7 @@ NV.route_shift = function(R, why)
             if who then
                 log(string.format("ROUTE shifted start #%d (%d,%d) past a person: skipped", i, d[1] * h, d[2] * h))
             end
-            if math.abs(az - base.z) <= 100 and okl and not hitl and not who then
+            if math.abs(az - bf) <= 100 and not who and NV.shift_leg_ok(R, ksl, p, base, bf, ax, ay, az) then
                 local W = NV.route_job(R.mode, R.ox, R.oy, R.oz, ax, ay, az, R.pad, R.wbox)
                 W.shifted, W.shift_i, W.whole = base, i, R.whole
                 W.gcache3 = R.gcache3   -- (NV.rise_ok's probes are by world point)
@@ -14733,7 +14761,7 @@ NV.route_shift = function(R, why)
                 W.pops0 = R.shifted and R.pops0 or R.pops
                 W.traces, W.started, W.saidlong = R.traces, R.started, R.saidlong
                 W.cpu, W.ticks, W.ran = R.cpu, R.ticks, R.ran
-                W.nroom, W.npawn, W.ntight = R.nroom, R.npawn, R.ntight
+                W.nroom, W.npawn, W.ntight, W.nbody = R.nroom, R.npawn, R.ntight, R.nbody
                 W.trailpre, W.trail_n = R.trailpre, R.trail_n
                 if R.whole then   -- (the whole area again, without caches)
                     W.maxtr = R.traces + NV.whole_traces(W)
@@ -15300,7 +15328,11 @@ end
 -- rules there (test_inn.lua: a corner cut through the inn's base wall, and a 96 ledge
 -- taken as a step because the knee-high line rose with it):
 -- a rise over 45 between two cells is a step only on stairs (the floor halfway about
--- halfway up), not at a ledge
+-- halfway up), not at a ledge. Or by the other routes' rule (NV.rise_ok, written later:
+-- floor clearly between the two levels at a quarter, half or three quarters of the step):
+-- the ramp at a house's door in Nordkamp begins 50 from where you stand, so halfway the
+-- floor was still 24 off, a "ledge", and from there no way led to any shop without a keeper
+-- (2026-12-23).
 NV.stepin_rise_ok = function(R, ksl, p, best, nx, ny, zb)
     local bz = best.z
     if best.k == R.startk and not R.shifted then bz = R.pz - (M.pfoot or 82) end
@@ -15310,8 +15342,8 @@ NV.stepin_rise_ok = function(R, ksl, p, best, nx, ny, zb)
     local ay = R.py + best.y * NV.STEP + (best.oy or 0)
     local bx, by = R.px + nx * NV.STEP, R.py + ny * NV.STEP
     local zm = NV.ground_at(R, ksl, p, (ax + bx) / 2, (ay + by) / 2, math.max(bz, zb))
-    if not zm then return false end
-    return math.abs(zm - (bz + zb) / 2) <= math.abs(dz) / 4
+    if zm and math.abs(zm - (bz + zb) / 2) <= math.abs(dz) / 4 then return true end
+    return NV.rise_ok(R, ksl, p, best, ax, ay, bx, by, zb)
 end
 -- ...and the capsule's trace hitting something is a wall, unless a person stands at the
 -- line (people are the people rules' business: kept away from, or named)
@@ -15374,6 +15406,77 @@ NV.door_slide = function(R, best, d, qx, qy, cx, cy)
     end
     return nil
 end
+-- THE PLAYER'S OWN BODY THROUGH A NARROW PLACE (2026-12-23, the Verlassene Kathedrale, user:
+-- "he finds no way from here, why not?"). Behind the chest just opened, beside the church's
+-- door, stands a torch: 85 between it and the door, the only way out of that corner, and the
+-- body is 80 wide. The three lines of a step are 84 apart, so they fit through such a gap
+-- only within half a unit of its middle; the slides (22 and 44) missed it, and with any gap
+-- up to 106 wide it was luck whether the grid lay right. So where a straight step's middle
+-- is clear, a side line hits and no slide fits, the player's own capsule is pushed there
+-- (NV.body_way), sliding round what it touches as in walking. Without the shim's pushes
+-- (M.body_native): as before.
+--
+-- The body held on the way (ux, uy) (of length 1) from (x, y) on the floor f for len, as if
+-- you held an arrow key that way (M.wall_push: along what it touches, up and down slopes and
+-- steps) -> how far aside it comes out (toward (uy, -ux)) and the floor there; nil: something
+-- stops it, or leads it away. R (or nil): the job its pushes count for, as traces.
+NV.body_way = function(R, p, x, y, f, ux, uy, len)
+    if not M.body_native then return nil end
+    local foot, out = M.pfoot or 82, {}
+    if R then R.traces = R.traces + 4 end
+    local hd = M.wall_push(nil, p, { dx = ux, dy = uy }, x, y, f + foot, len + M.BODY.r, out)
+    if hd or not out.x or not M.body_native then return nil end
+    local s = (out.x - x) * uy - (out.y - y) * ux
+    if math.abs(s) > NV.STEP / 2 then return nil end
+    return s, out.z - foot
+end
+-- a cell's floor (the start's z is the player's middle, on a grid not shifted)
+NV.node_floor = function(R, n)
+    if n.k == R.startk and not R.shifted then return R.start_floor or (R.pz - (M.pfoot or 82)) end
+    return n.z
+end
+-- The straight step d from cell `best` to (nx, ny) with the body itself, for NV.slide_step:
+-- from where the cell's walker stands, or a step aside to a slide's place first
+-- -> the offset { ox, oy, pre =, body = true }, the floor there | nil
+NV.body_step = function(R, ksl, p, best, d, nx, ny)
+    if not M.body_native then return nil end
+    local qx, qy = d[2], -d[1]
+    local bo_x, bo_y = best.ox or 0, best.oy or 0
+    local ax, ay = R.px + best.x * NV.STEP + bo_x, R.py + best.y * NV.STEP + bo_y
+    local s0, a0 = bo_x * qx + bo_y * qy, bo_x * d[1] + bo_y * d[2]
+    local fa = NV.node_floor(R, best)
+    local function floor_at(s)
+        local bx, by = R.px + nx * NV.STEP + qx * s, R.py + ny * NV.STEP + qy * s
+        local zb = NV.ground_at(R, ksl, p, bx, by, best.z)
+        if not zb or math.abs(zb - fa) > 200 then return nil end
+        if R.stepin then return math.abs(zb - fa) <= NV.RISE_FREE and zb or nil end
+        return NV.rise_ok(R, ksl, p, best, ax, ay, bx, by, zb) and zb or nil
+    end
+    for i, s in ipairs({ s0, 0, 22, -22, 44, -44 }) do
+        local zb = (i == 1 or math.abs(s - s0) > 5) and floor_at(s)
+        if zb then
+            local x, y, ok = ax, ay, true
+            if i > 1 then
+                local w = s > s0 and 1 or -1
+                local off = NV.body_way(R, p, ax, ay, fa, qx * w, qy * w, math.abs(s - s0))
+                ok = off ~= nil and math.abs(off) <= 5
+                x, y = ax + qx * (s - s0), ay + qy * (s - s0)
+            end
+            local off, fe
+            if ok then off, fe = NV.body_way(R, p, x, y, fa, d[1], d[2], NV.STEP - a0) end
+            local e = off and s + off
+            if e and math.abs(e) <= NV.STEP / 2 and math.abs(fe - zb) <= NV.FLOOR_SAME then
+                if math.abs(e) < 3 then e = 0 end   -- (as good as the grid's own line)
+                zb = floor_at(e)
+                if zb then
+                    R.nbody = (R.nbody or 0) + 1
+                    return { qx * e, qy * e, pre = i > 1 and { x = x, y = y, z = fa } or nil, body = true }, zb
+                end
+            end
+        end
+    end
+    return nil
+end
 NV.slide_step = function(R, ksl, p, best, d, nx, ny)
     local used = 0
     local qx, qy = d[2], -d[1]                     -- across the step (straight steps: unit)
@@ -15419,7 +15522,10 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
             local pre = nil
             local ok = corridor(ax, ay, best.z, bx, by, zb)
             if not ok and s ~= 0 then
-                local sx, sy = R.px + best.x * NV.STEP + qx * s, R.py + best.y * NV.STEP + qy * s
+                -- (sideways only: from a cell slid along this step's way, back to the grid's
+                -- line ran into the very wall it had slid away from)
+                local side = s - (bo_x * qx + bo_y * qy)
+                local sx, sy = ax + qx * side, ay + qy * side
                 if math.abs(sx - ax) + math.abs(sy - ay) > 1 then
                     local zs, u2 = NV.ground_at(R, ksl, p, sx, sy, best.z)
                     used = used + u2
@@ -15455,7 +15561,11 @@ NV.slide_step = function(R, ksl, p, best, d, nx, ny)
             end
         end
     end
-    if sk then R.slcache[sk] = false end
+    local t0 = R.traces
+    local so, zb = NV.body_step(R, ksl, p, best, d, nx, ny)
+    used = used + (R.traces - t0)
+    if sk then R.slcache[sk] = so and { so, zb } or false end
+    if so then return true, so, zb, used end
     return nil, nil, nil, used
 end
 
@@ -15520,12 +15630,12 @@ NV.route_slice = function(R, budget, itercap, deadline)
                 -- for every diagonal, and its side lines 40 out as for a straight step (both
                 -- hit: too narrow; one: it grazes a wall, "soft"). One open beside it: the
                 -- corner rule as before (the way around that corner is the open step). Not
-                -- from a slid point, not on step-in routes. (scripts/router-sim on the
-                -- level's collision: the strip before the bend -> the chest, NOT reachable
-                -- -> found.)
+                -- from a slid point. (scripts/router-sim on the level's collision: the strip
+                -- before the bend -> the chest, NOT reachable -> found.) On step-in routes too
+                -- since 2026-12-23: a passage is as wide for a shop as for a chest.
                 local tight = false
                 if inbox and diag and (fromslid or not (open4[d[1] .. ",0"] and open4["0," .. d[2]])) then
-                    if fromslid or R.stepin or open4[d[1] .. ",0"] or open4["0," .. d[2]] then
+                    if fromslid or open4[d[1] .. ",0"] or open4["0," .. d[2]] then
                         inbox = false
                     else
                         tight = true
@@ -15674,10 +15784,7 @@ NV.route_slice = function(R, budget, itercap, deadline)
                             local tw = R.ecache[tk]
                             if tw == nil then tw = R.ecache["t" .. nk .. ">" .. best.k] end
                             if tw == nil then
-                                local fz = best.z   -- (the start: the floor under the player)
-                                if best.k == R.startk and not R.shifted then
-                                    fz = R.start_floor or (R.pz - (M.pfoot or 82))
-                                end
+                                local fz = NV.node_floor(R, best)
                                 local ax0, ay0 = R.px + best.x * NV.STEP, R.py + best.y * NV.STEP
                                 local bx0, by0 = R.px + nx * NV.STEP, R.py + ny * NV.STEP
                                 tw = false
@@ -15802,6 +15909,7 @@ NV.route_slice = function(R, budget, itercap, deadline)
                     -- diagonal passage's step likewise (c[8])
                     local slid = so and (so[1] ~= 0 or so[2] ~= 0)
                     if slid or c[8] then step = step + 1 end
+                    if so and so.body then step = step + 3 end   -- (a tight squeeze: NV.body_step)
                     -- AN EVENT ON THE WAY: dear, any other way wins (NV.event_boxes)
                     local evhit = nil
                     local evb = NV.event_boxes and NV.event_boxes(R)
@@ -15825,6 +15933,7 @@ NV.route_slice = function(R, budget, itercap, deadline)
                         local h = math.max(hx, hy) + 0.41421 * math.min(hx, hy)
                         NV.heap_push(R.open, { x = c[1], y = c[2], z = c[3], k = nk, g = ng, f = ng + 1.2 * h,
                             ox = slid and so[1] or nil, oy = slid and so[2] or nil, pre = so and so.pre or nil,
+                            body = so and so.body or nil,
                             ev = best.ev or (evhit and evhit.ev) or nil })
                     end
                 end
@@ -16855,6 +16964,24 @@ NV.wall_line = function(cx, cy, vx, vy, hl, hr)
     local wx, wy = cx + nx * 15, cy + ny * 15
     return wx - ux * back, wy - uy * back, wx + ux * on, wy + uy * on
 end
+-- STUCK WHERE THE RAY SEES NOTHING (2026-12-23, the Verlassene Kathedrale): between a chest
+-- and a torch 77 apart the ray went through, no wall was learned, and the same route came
+-- five times over. The body knows: a gap narrower than it, a low fence, a beam at its head.
+-- You at (px, py, pz), walking (vx, vy) for len: does the body get through, from where you
+-- stand or from 15 and 30 beside it? -> nil: it does (you only stood askew), or it can't be
+-- pushed; else how far on your middle gets.
+NV.body_stop = function(p, px, py, pz, vx, vy, len)
+    local f = pz - (M.pfoot or 82)
+    for _, s in ipairs({ 0, 15, -15, 30, -30 }) do
+        local w = s > 0 and 1 or -1
+        local off = s == 0 and 0 or NV.body_way(nil, p, px, py, f, vy * w, -vx * w, math.abs(s))
+        if off and math.abs(off) < 5
+            and NV.body_way(nil, p, px + vy * s, py - vx * s, f, vx, vy, len) then return nil end
+        if not M.body_native then return nil end
+    end
+    local hd = M.wall_push(nil, p, { dx = vx, dy = vy }, px, py, pz, len + M.BODY.r, {})
+    return hd and M.body_native and math.max(0, hd - M.BODY.r) or nil
+end
 NV.learn_wall = function(p, px, py, pz)
     local wp = NV.path and NV.path[NV.wp]
     if not wp then return false end
@@ -16868,9 +16995,15 @@ NV.learn_wall = function(p, px, py, pz)
     local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
     if not ksl then return false end
     local ok, hit, info = line_blocked(ksl, p, px, py, pz + 30, px + vx * 90, py + vy * 90, pz + 30, NV_TRACE)
-    if not (ok and hit) then return false end
-    local d = 40
-    pcall(function() if type(info.Distance) == "number" then d = info.Distance end end)
+    if not ok then return false end
+    local d, stop = 40, nil
+    if hit then
+        pcall(function() if type(info.Distance) == "number" then d = info.Distance end end)
+    else
+        stop = M.body_native and vl > 20 and NV.body_stop(p, px, py, pz, vx, vy, math.min(90, vl))
+        if not stop then return false end
+        d = stop + M.BODY.r
+    end
     local cx, cy = px + vx * d, py + vy * d
     if g and (cx - g.x) ^ 2 + (cy - g.y) ^ 2 < 120 * 120 then return false end
     local okp, people = pcall(NV.people_scan, px, py, pz)
@@ -16881,6 +17014,14 @@ NV.learn_wall = function(p, px, py, pz)
                 return false, q   -- (the person: nav_walk_watch waits for them to walk on)
             end
         end
+    end
+    if stop then
+        -- (the body's middle can't cross here: a wall 35 to each side, just before you)
+        local wx, wy = px + vx * (stop + 12), py + vy * (stop + 12)
+        if not NV.wall_add(wx + vy * 35, wy - vx * 35, wx - vy * 35, wy + vx * 35, pz) then return false end
+        log(string.format("NAVWALK learned a wall from (%.0f,%.0f) to (%.0f,%.0f), walking (%.2f,%.2f), nothing ahead for the ray, the body stops at %.0f; %d in this area",
+            wx + vy * 35, wy - vx * 35, wx - vy * 35, wy + vx * 35, vx, vy, stop, #NV.walls.list))
+        return true
     end
     local side, sd = {}, {}
     for i, s in ipairs({ 1, -1 }) do   -- (left, right)
@@ -16913,6 +17054,14 @@ end
 -- talking / the save point / a chest work with Enter right away. The walker stops
 -- facing its last step, which may point past the target, and up to 170 away -- the
 -- headmaster at 158 gave no talk hint; a 60 ms tap moved nothing. Not exits / doors.
+-- Not at a chest or a hidden item whose prompt is up already (2026-12-23, the Verlassene
+-- Kathedrale: "Öffnen, Eingabe" was there, and the step pushed you 80 on, between the chest,
+-- a torch and the church's door, into a corner 85 wide at its mouth): Enter opens it from
+-- where you stand.
+NV.item_prompt_up = function(ia)
+    if not (ia and M.popup_said and NV.prompt_is_item(ia)) then return false end
+    return not (M.popup_target_cls == "TreasureBoxBP_C" and M.popup_target_addr ~= ia.addr)
+end
 NV.face_goal = function(retry)
     local g = NV.goal
     if not g or g.cat == "exit" or g.cat == "door" or g.cat == "building" or g.cat == "event" then return end
@@ -16926,6 +17075,7 @@ NV.face_goal = function(retry)
         tx, ty = g.face.x, g.face.y
         local ia = NV.iapproach
         if ia then ia.px, ia.py, ia.next = px, py, os.clock() + 1.0 end
+        if NV.item_prompt_up(ia) then ia.next = os.clock(); return end   -- (nav_tick looks at once)
         -- ...or of a person (NV.person_spot): the steps until the game picks them, again
         local gp = g.person
         if gp and not retry then
@@ -16951,6 +17101,11 @@ NV.face_goal = function(retry)
             local x, y, z = read_actor_pos(t.actor)
             NV.iapproach = { addr = a, tries = 0, next = os.clock() + 1.0, x = x or tx, y = y or ty,
                 z = z or g.z, px = px, py = py, spots = {} }
+            if NV.item_prompt_up(NV.iapproach) then
+                log("NAVWALK at the item's prompt (on arrival): no step")
+                NV.iapproach.next = os.clock()
+                return
+            end
         end
     end
     if t and g.key and NV.tkey(t) == g.key then   -- a wandering NPC: where it is now
@@ -17724,7 +17879,7 @@ nav_drive = function()   -- per FRAME from the tick hooks: steer by holding arro
     if NV.face then
         -- after "Arrived": a short tap toward the target so the character faces it --
         -- the save point said "Save point" only after a manual tap left (2026-11-14)
-        if os.clock() < NV.face.till then
+        if os.clock() < NV.face.till and not NV.item_prompt_up(NV.iapproach) then
             NV.held_t = NV.held_t or {}
             for k in pairs(NV.face.held) do NV.held_t[k] = os.clock() end
             pcall(function() shim.HoldKeys(NV.face.u, NV.face.d, NV.face.l, NV.face.r) end)
