@@ -17539,7 +17539,7 @@ end
 -- "Arrived". Stopped by Shift+Backspace or Backspace, and silently by another level (its
 -- points are the old one's). Paused with the radar (menus, scenes, battles): nav_tick.
 M.GUIDE_SLOT = BEACON_HARDCAP - 1   -- (the last object slot: beacon_step leaves it to the guide)
-NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T = 90, 350, 3.0
+NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T, NV.GUIDE_FAR = 90, 350, 3.0, 1000
 -- the sound of a target (an entry of the navigator's list): its category's, a marker's by
 -- what it stands for (M.minimap_markers' cue)
 NV.guide_cue = function(t)
@@ -17664,7 +17664,17 @@ NV.guide_tick = function()   -- nav_tick, while exploring
     -- the ping: at the player's height, unless the waypoint is on another floor
     local wz = w.z and (w.z + 90) or pz
     if math.abs(wz - pz) < 150 then wz = pz end
-    pcall(function() shim.AudioSetSource(M.GUIDE_SLOT, true, w.x, w.y, wz, g.cue) end)
+    -- ...and never farther off than NV.GUIDE_FAR, in the waypoint's direction. The radar's
+    -- sounds fade out from 1875 on and are gone at 2500 (BEACON_RANGE), but a straight leg can
+    -- be longer: 9 of the 76 routes in the user's logs of 2026-12-22/23 had one over 1875,
+    -- the longest 3801 -- there the guide was hardly heard or not at all
+    local wx, wy = w.x, w.y
+    local d = math.sqrt((wx - px) ^ 2 + (wy - py) ^ 2)
+    if d > NV.GUIDE_FAR then
+        local k = NV.GUIDE_FAR / d
+        wx, wy, wz = px + (wx - px) * k, py + (wy - py) * k, pz + (wz - pz) * k
+    end
+    pcall(function() shim.AudioSetSource(M.GUIDE_SLOT, true, wx, wy, wz, g.cue) end)
 end
 
 nav_drive = function()   -- per FRAME from the tick hooks: steer by holding arrow keys

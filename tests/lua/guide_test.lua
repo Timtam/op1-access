@@ -244,6 +244,22 @@ test("off the route: planned again with the same sound", function()
     assert(sounding() == CH.shop, "again the shop's")
 end)
 
+test("a long straight leg: heard from 10 m off in its direction, then where it ends", function()
+    pick({ cat = "chest", key = "c", x = 3800, y = 0, z = 0 })
+    press(true)
+    begun = nil
+    env.nav_walk_begin_path({ { x = 0, y = 0 }, { x = 2280, y = 3040, z = 400 }, { x = 3800, y = 0 } }, "traced route")
+    NV.guide_tick()
+    local s = sources[M.GUIDE_SLOT]              -- (3800 away, 3:4, 490 up: at the walker's height)
+    assert(math.abs(s.x - 600) < 0.01 and math.abs(s.y - 800) < 0.01, string.format("(%.1f,%.1f)", s.x, s.y))
+    assert(math.abs(s.z - 490 * 1000 / 3800) < 0.01, "as steep as the way there: " .. s.z)
+    me.x, me.y = 1800, 2400                      -- 800 before its end: the sound is there
+    NV.guide_tick()
+    s = sources[M.GUIDE_SLOT]
+    assert(s.x == 2280 and s.y == 3040 and s.z == 490, string.format("(%.1f,%.1f,%.1f)", s.x, s.y, s.z))
+    assert(NV.GUIDE_FAR <= 1250, "within the radar's range, well before its sounds fade out")
+end)
+
 -- the minimap: one icon of each kind, on an actor
 test("the minimap's markers tell what they stand for", function()
     local function actor(name, a, x) return { name = name, a = a, x = x, y = 0, z = 0,

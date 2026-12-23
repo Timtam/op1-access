@@ -342,9 +342,11 @@ game's.
   can walk straight at it; the other radar sounds pause meanwhile. A chest in a house
   sounds like a chest all the way, also on the way to the house's door. A map marker
   sounds like what it stands for, a hidden item like a chest, a marked person like a
-  person; save points, story spots and boss fights have a bell of their own. Far off the
-  route for a few seconds, it plans again from where you are; at the end you hear “Arrived”.
-  At a shut door it stops at the door: open it, then press Shift + Backspace again.
+  person; save points, story spots and boss fights have a bell of their own. On a long
+  straight way the sound comes from the right direction, but never from farther than 10 m,
+  so it stays audible. Far off the route for a few seconds, it plans again from where you
+  are; at the end you hear “Arrived”. At a shut door it stops at the door: open it, then
+  press Shift + Backspace again.
 
 ### Path actions
 

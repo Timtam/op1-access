@@ -1037,6 +1037,10 @@ Open:
   - Found on the way: a plan through passages, stopped and resumed, went on as it had
     begun (`V.guide`), so Shift + Backspace walked and Backspace guided. The key decides now
     (`NV.via_resume`).
+  - Also: the sound sat at the route's next point, however far. Radar sounds fade out from
+    1875 on and are gone at 2500, and 9 of the 76 routes in the logs of 2026-12-22/23 had a
+    straight leg over 1875 (the longest 3801). Now at most 1000 off, in the point's
+    direction (`NV.GUIDE_FAR`).
 
 - **A hidden sound goes by the way round what hides it: by the user's log and offline, not
   heard yet (2026-12-22).** User in Nordkamp: "beside the door on my right, of the house I
