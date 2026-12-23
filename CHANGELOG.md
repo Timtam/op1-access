@@ -69,6 +69,10 @@ turns that section into the next version and uses it as the release notes.
   their fastest only within 1.2 m; their pauses now grow quicker from there on as well, so
   from 3 m they come half as often as beside you. The guide (Shift + Backspace) follows the
   same rule but never pauses that long, since you steer by it.
+- Exits sound from the place where you walk into them. The radar went by the game's exit
+  object, which can stand elsewhere: the way from Steingrad up to the Steingrad-Höhen
+  sounded 11 m off, and 35 of the game's 416 exits more than 1.5 m. Another 22 were silent
+  where you come in through them, because the radar took them for an exit on another floor.
 - The radar no longer hears walls where there are none. Someone who walks along with you,
   because you guide or allure them, counted as a wall close behind you wherever you went,
   and after a battle or a new area as a wall on every side. In houses and caves they also

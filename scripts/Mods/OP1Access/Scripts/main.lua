@@ -9135,10 +9135,25 @@ local function beacon_step()   -- driven by radar_pump while beacon_on
                 end
                 if o.spot then ox, oy, oz = o.spot[1], o.spot[2], o.spot[3] end
             end
+            -- an exit sounds from its trigger box (M.exit_spot), on your level all the way up
+            -- the box; fixed, so found once -- with a look first whether its memory still holds
+            -- it, as this reads more than its place
+            local b = nil
+            if ox and o.cat == "exit" then
+                if o.box == nil then
+                    local okb, eb = false, nil
+                    if M.handle_ok(o.h) then okb, eb = pcall(M.exit_spot, o.actor) end
+                    o.box = okb and eb or false
+                end
+                b = o.box or nil
+                if b then ox, oy, oz = b.x, b.y, math.max(b.lo, math.min(b.hi, pz)) end
+            end
             if ox then
                 local dx, dy = ox - px, oy - py
                 local d2 = dx * dx + dy * dy
-                if d2 <= r2 and math.abs((oz or pz) - pz) <= LEVEL_THRESH then
+                local level
+                if b then level = pz >= b.from and pz <= b.to else level = math.abs((oz or pz) - pz) <= LEVEL_THRESH end
+                if d2 <= r2 and level then
                     near[#near + 1] = { idx = idx, d2 = d2, x = ox, y = oy, z = oz, cat = o.cat }
                 end
             end
@@ -13502,6 +13517,29 @@ end
 M.exit_box_dist = function(actor, x, y)
     local b = NV.exit_box(actor)
     return b and NV.box_dist(b, x, y) or nil
+end
+-- WHERE AN EXIT SOUNDS FROM on the radar (2026-12-23). It was its actor's root, which the
+-- walker gave up for the box long ago (NV.exit_point): of the game's 416 exits 35 sounded more
+-- than 1.5 m from the place you go to, the way from Steingrad up to the Steingrad-Höhen 11 m,
+-- and 22 were silent where you come in through them, their root more than a floor over or under
+-- you. Now: on the box's middle line, straight across from the exit's SpawnPoint -- the
+-- walker's first choice too, and a read is enough, no trace. Its height is the box's, lo to hi:
+-- you set it off anywhere in it. It is heard (from .. to, for your middle) wherever your body is
+-- as high as the box, and within a floor of where it lets you in. nil: no box read
+M.exit_spot = function(actor)
+    local b = NV.exit_box(actor)
+    if not b then return nil end
+    local ux, uy, hl = b.fx, b.fy, b.ex
+    if b.ey > b.ex then ux, uy, hl = -b.fy, b.fx, b.ey end
+    local s, z = 0, b.cz
+    pcall(function()
+        local l = actor.SpawnPoint:K2_GetComponentLocation()
+        s, z = (l.X - b.cx) * ux + (l.Y - b.cy) * uy, l.Z
+    end)
+    s = math.max(-hl, math.min(hl, s))
+    local lo, hi, body = b.cz - b.ez, b.cz + b.ez, M.pfoot or 82
+    return { x = b.cx + s * ux, y = b.cy + s * uy, lo = lo, hi = hi,
+             from = math.min(lo - body, z - LEVEL_THRESH), to = math.max(hi + body, z + LEVEL_THRESH) }
 end
 -- does the step a -> b cross the box grown by m? (Liang-Barsky, in the box's frame)
 NV.box_seg_hit = function(b, ax, ay, bx, by, m)

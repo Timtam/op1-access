@@ -1053,6 +1053,18 @@ Open:
 
 ## Navigation
 
+- **Where an exit sounds from: by the level files, the logs and the tests, not heard yet
+  (2026-12-23).** Found while putting the map markers on the radar. An exit sounded from its
+  actor's root, which the walker gave up for the trigger box on 2026-11-18. Of the game's
+  416 exits 35 sounded more than 1.5 m from the place you go to (T_Mount_L_A's to
+  T_Mount_L_B: 11 m). The radar's rule for floors (250 up or down) went by the root as well:
+  22 exits were silent at the height of their own SpawnPoint, and D_Snow_3_1_A's fifth one
+  right in front of it, its root 267 over you. Now (`M.exit_spot`) an exit sounds from its
+  box's middle line, straight across from the SpawnPoint -- the walker's own goal at 54 of
+  the 56 exits in the logs, 1 m beside it at the other two -- and from your height as far as
+  the box reaches. It is heard wherever your body is as high as the box, and within 250 of
+  where it lets you in.
+
 - **How fast the radar pings: fastest only right beside a thing. By the tests, not heard yet
   (2026-12-23).** User: "the zone around objects in which they ping fastest is quite large.
   Can we make it smaller, so that the last metres tell clearly when you really stand
