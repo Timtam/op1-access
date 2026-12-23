@@ -90,7 +90,8 @@ NV.route_begin = env.nav_route_begin
 for _, n in ipairs({ "leg_target", "target_in_house", "path_blocker", "nudge_wp", "trail_retry", "through_door" }) do
     NV[n] = function() return nil end
 end
-for _, n in ipairs({ "is_stepin", "list_stale", "walked_in_here", "door_leg_near", "walk_in_first", "is_noroute" }) do
+for _, n in ipairs({ "is_stepin", "list_stale", "walked_in_here", "door_leg_near", "walk_in_first", "is_noroute",
+    "corridor_clear" }) do
     NV[n] = function() return false end
 end
 

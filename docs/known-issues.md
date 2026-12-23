@@ -422,6 +422,56 @@ against one Eissentinel in the study dungeon. Weaknesses in the game's tile orde
 
 ## Walker (user report 2026-11-14)
 
+- **Every chest and hidden item walked to, offline — 2026-12-23, not yet walked in the
+  game.** "Unreachable chest" is the report the user makes most often, so all of the game's
+  734 chests and 152 hidden items were walked to on the rebuilt collision, from where the game
+  puts you as you come in, opened, and walked back from (`scripts/router-sim/chests.lua`,
+  `docs/router-sim.md`).
+  One is out of reach from every way in: D_Mount_2_2 chest 02 lies in the pit in Yvon's
+  birthplace, which only the story gets you out of; from inside it the way is found. What was
+  wrong:
+  - *The way ended at the chest's middle*, or up to a cell from it, with a clear line there. A
+    chest's solid reaches 120 behind its spot and 50 to each side: from behind, that line ran
+    into the chest itself. Zeph's house in Klarach (TrsrBx_River_TS_03 in a niche open only
+    at its back), Goldstade's tavern (T_Sea_M_A chest 04, in the corner behind a table), a
+    house in Stromfurt (T_River_M_B chest 02, between a bed and a table): the walk ended
+    outside the house. Now it ends where the game itself offers to open it
+    (`NV.CHEST_BOXES`, `NV.open_face`, `NV.chest_cell`): the box you carry, up to 100 ahead,
+    touches the chest's or the one before its lid, from any side, with nothing between that
+    can't be walked through. `ROUTE ends where it opens, at (x,y)` in the log. Hidden items
+    too, by their own box (HdnPnt_River_TS_01 behind a hedge: "Arrived" 168 from it on the
+    wrong side).
+  - *From a terrace 200 above the chest* (Goldstade, T_Sea_M_B chest 04) the way ended at the
+    railing over it, 150 from it: the trace for the chest's floor began inside its own solid
+    and told nothing, so no floor was the wrong one. Its spot is its floor: all 886 stand within
+    40 of it (`NV.target_floor`).
+  - *The step after "Arrived"* went for its middle, diagonally as well, and then you face
+    left or right, past it (the Verfallene Mine, D_Cliff_2_3 chest 03, from behind). Now it is
+    the one arrow key it opens with, and with no "Open" after two steps you turn away and
+    back: the game offers it only as a touch begins, and takes it away as either of its two
+    boxes loses you.
+  - *"Another side"* never found one at a chest: the line to it ended inside the chest. And
+    often it wasn't even asked: where nothing stops you, the step after "Arrived" takes you up
+    to 120 on, and more than 80 from where you had arrived counted as you walking off -- not a
+    word more. Now that counts from the end of the mod's own step. A side of the chest you
+    haven't stood at comes first, and only a place with room for your body.
+  - *The straight way* (no search when it is free; also when a search found none) was three
+    lines level with your middle, 112 over the floor you stand on: over every table, hedge and
+    fence, and over a wall when you stood a bit higher. In the user's log (Leismühl, 14:04:
+    "ROUTE fail", "Walking, direct, total 3798") it ended at a wall 4 s later. Now your body
+    goes along it over the ground (`NV.corridor_clear`), and after a search that found nothing
+    it must come out on the target's own floor too.
+  - *Stuck near enough to the target, so "Arrived"*: this rule came after the step aside, which
+    always came first, so it never ran. The logs have it 0 times in 871 walks; instead four
+    new routes along the same last leg and "Walk interrupted". Now it is asked first
+    (`NV.stuck_there`), for a chest by the game's rule, and once more at the end
+    (`NV.walk_gaveup`). A wall is learned right before a chest too: until then what stood
+    within 120 of its middle was taken for the chest (Goldstade's terrace has a railing 165
+    before it, the same way five times).
+  - *Half a step where no whole one is clear* (Stillschnee, House_A, a hidden item behind a
+    table): over all four grids the way changed grids only along clear whole steps. Now half
+    a step may be clear by itself (`NV.half_clear`).
+
 - **A way that needs one grid here and another there — fixed 2026-12-23, checked on the
   rebuilt collision, not yet walked in the game.** Found while every town's doors were
   checked for the next entry. In Flammhuld (T_Snow_L_A) no way led from in front of House_A,

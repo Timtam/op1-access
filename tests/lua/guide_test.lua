@@ -45,6 +45,7 @@ local env = {
     nav_route_begin = function(mode, x, y, z) begun = { mode = mode, x = x, y = y, z = z } end,
     nav_walk_stop = function() end, nav_announce = function() end, NAV_CLASSES = { { name = "chest" } },
     nav_target = function() return NV.list[NV.idx] end,
+    line_blocked = function() return true, false end, NV_TRACE = "pawn",
 }
 local function run(code, name)
     assert(load(code, "=" .. name, "t", env))()
@@ -58,7 +59,11 @@ run(assert(source:match("\n(M%.GUIDE_CUE = %b{})"), "no M.GUIDE_CUE"), "GUIDE_CU
 run(assert(source:match("\n(M%.GUIDE_SLOT = [^\n]+)\n"), "no M.GUIDE_SLOT"), "GUIDE_SLOT")
 run(assert(source:match("\n(NV%.GUIDE_REACH, [^\n]+)\n"), "no NV.GUIDE_REACH"), "GUIDE_REACH")
 run(assert(source:match("\n(NV%.GUIDE_PINGS = [^\n]+)\n"), "no NV.GUIDE_PINGS"), "GUIDE_PINGS")
+for _, n in ipairs({ "CHEST_BOXES", "ITEM_BOXES", "PERSON_LEG_UP" }) do
+    run(assert(source:match("\n(NV%." .. n .. " = [^\n]+)\n"), "no NV." .. n), n)
+end
 for _, n in ipairs({ "NV.guide_cue", "NV.guide_begin", "NV.guide_stop", "NV.guide_arrived", "NV.seg_dist",
+    "NV.boxes_of", "NV.open_ahead", "NV.open_face", "NV.opens_from", "NV.opens_here", "NV.at_goal",
     "NV.guide_tick", "NV.via_begin", "NV.via_step", "NV.via_leg", "NV.via_final", "NV.via_resume",
     "NV.resume_index", "NV.resume_paused", "M.minimap_markers" }) do grab(n) end
 grab("nav_walk_begin_path", true)
@@ -67,7 +72,7 @@ grab("nav_walk_start", true)
 -- what the walk's start asks around it
 NV.tpos = function(t) return t.x, t.y, t.z end
 NV.tkey = function(t) return t.key end
-NV.leg_target = function(_, cat) return cat == "chest" and "chest" or nil end
+NV.leg_target = function(_, cat) return cat == "chest" end
 NV.is_stepin = function() return false end
 NV.list_stale = function() return false end
 NV.list_refresh = function() return false end
@@ -145,6 +150,19 @@ test("straight to a target: its sound", function()
     reset(); guided({ cat = "shop", key = "s", x = 800, y = 100, z = 0 }, CH.shop)
     reset(); guided({ cat = "exit", key = "e", x = 800, y = 100, z = 0 }, CH.exit)
     reset(); guided({ cat = "building", key = "b", x = 800, y = 100, z = 0 }, CH.building)
+end)
+
+-- (2026-12-23: 226 before a chest its box is in reach already, NV.CHEST_BOXES)
+test("a chest: there as soon as the game offers to open it", function()
+    M.tr_native = true
+    guided({ cat = "chest", key = "c", x = 900, y = 0, z = 0 }, CH.chest)
+    me.x = 640
+    NV.guide_tick()
+    assert(NV.guide, "there 260 before it")
+    me.x = 680
+    NV.guide_tick()
+    M.tr_native = nil
+    assert(not NV.guide and said[#said] == "Arrived", "still guided 220 before it: " .. tostring(said[#said]))
 end)
 
 local door = { x = 500, y = -300, z = 0 }

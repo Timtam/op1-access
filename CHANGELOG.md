@@ -58,6 +58,31 @@ turns that section into the next version and uses it as the release notes.
   missed two.
 - When a target can't be reached, the walker says so in about half the time. It no longer
   searches again from further back on your way where it has looked already.
+- The walker brings you to chests from the side they can be opened from. The game offers
+  “Open” from every side of a chest, up to a good step away, and also across a table or a
+  bed. The walker wanted to get close to the chest's middle in a straight line, and took
+  the chest's own back for a wall. In Zeph's house in Klarach a chest stands in a niche that
+  is open only behind it: the walker went around half the town and said “Arrived” outside,
+  at the house's wall. In the tavern in Goldstade and in a house in Stromfurt it ended
+  behind a table or on the street. Now the way ends where the game really offers to open the
+  chest, and only there. The same goes for hidden items, as for one behind a hedge in
+  Klarach, and for the guide (Shift + Backspace). From the terrace above a chest in Goldstade
+  the walker takes the stairs down instead of walking against the railing again and again.
+- After “Arrived” at a chest the walker turns you squarely towards it. Diagonally the game
+  let you look past it, and “Open” didn't come. When it still doesn't, the walker turns away
+  and back once, and then tries the chest's other sides, one after the other. It meant to do
+  that before, but never found another side, or took its own last step for you walking off.
+- The walker no longer walks straight into things. When nothing stood in the way at chest
+  height, it went straight for the target: over tables, hedges and low walls, where you got
+  stuck. In Leismühl it did so even after it had found no way: “Walking, direct”, and a
+  moment later you stood at a wall. Now it goes straight only where your character really
+  gets through, and otherwise looks for a way.
+- A walk that gets stuck on its last steps ends properly. With a person or a save point
+  right in front of you it took the same way again four times and then said “Interrupted”.
+  Now you hear “Arrived”. In front of a chest it remembers what stands in the way and goes
+  around it.
+- The walker finds the way where the only free lane between a table and a wall lies beside
+  its grid, as in a house in Stillschnee.
 - The walker gets you out of tight corners. In the Verlassene Kathedrale you could stand
   between an opened chest, a torch and the church's door, where the only gap is hardly
   wider than your character. The walker missed it, tried a narrower one behind the chest

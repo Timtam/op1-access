@@ -677,7 +677,7 @@ test("over all four grids: as near to the target as each of them by itself", fun
     assert(search_said(W, 0, 0, 0, 0, 540, 0) ~= "found", "from further than a cell and a half")
 end)
 
-test("half a step goes along clear steps only: not past a post, not over an edge", function()
+test("half a step only where it is clear: not past a post, not over an edge", function()
     -- (a post between the grids' columns, an edge 60 down between their rows)
     local W = field_with(function(t)
         t[#t + 1] = box(3, 45, 85, 45, 85, 0, 300)
@@ -701,6 +701,25 @@ test("half a step goes along clear steps only: not past a post, not over an edge
         box(3, -1500, 1500, -1540, -1500, -200, 400), box(3, -1500, 1500, 1500, 1540, -200, 400),
     })
     assert(search_said(T, 0, 0, 0, 900, 65, -150) ~= "found", "down into the trench")
+end)
+
+-- (2026-12-23, House A in Stillschnee: between its door, a table and the wall not one whole step
+-- is clear; the hidden item behind the table was reached through the house's outer wall)
+test("two lanes half a step apart, no whole step across: half a step by itself", function()
+    for _, off in ipairs({ 50, 65, 75 }) do
+        for _, ab in ipairs({ { 280, 380 }, { 345, 435 } }) do   -- (both 100 wide; they overlap in x there)
+            local a, b = ab[1], ab[2]
+            local W = World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0), box(3, -1000, -60, -1000, 1000, 0, 400),
+                box(3, -60, b, -1000, -50, 0, 400), box(3, -60, a, 50, 1000, 0, 400),
+                box(3, b, 1000, -1000, off - 50, 0, 400), box(3, a, 1000, off + 50, 1000, 0, 400),
+                box(3, 1000, 1100, -1000, 1000, 0, 400) })
+            local what = string.format("%d aside at %d-%d: ", off, a, b)
+            local res, node, R, NV = search_said(W, 0, 0, 0, 900, off, 0)
+            assert(res == "found" and R.halves, what .. "no route, pops " .. tostring(R.pops))
+            local ok, how = walked(W, NV, node, R)
+            assert(ok, what .. how .. ": " .. Router.cells(NV, R, node))
+        end
+    end
 end)
 
 test("NV.covered: a search over all four grids came by there, on that floor", function()
@@ -808,6 +827,145 @@ test("no clear last leg anywhere: the nearest one of all the searches", function
     local res, _, R, NV2, said = search_said(W, 30, 0, 0, 0, 800, 0, nil, true)
     assert(res ~= "found" and NV2.near_leg(R), "no nearest leg: " .. said)
     assert(NV2.near_leg(R).legbest_d < 160, "not the nearest: " .. NV2.near_leg(R).legbest_d)
+end)
+
+-- A CHEST FROM BEHIND (2026-12-23, Zeph's house in Klarach): it stands in a niche that is open
+-- at its back only. Its own solid reaches 120 that way, so the leg to 80 short of its spot ran
+-- into the chest itself: "a wall", and the way over the whole town went in through the house's
+-- outer wall
+local function niche(fence)
+    local t = {
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -70, -50, -1500, 1500, 0, 400),         -- the house's front, before the chest
+        box(3, -50, 200, 60, 80, 0, 400),              -- the niche's two sides
+        box(3, -50, 200, -80, -60, 0, 400),
+        Router.chest(0, 0, 0),
+    }
+    if fence then t[#t + 1] = box(3, 140, 150, -60, 60, 0, fence) end
+    return World.load(t)
+end
+test("a chest from behind: its own box is no wall, a fence it opens across neither, a wall is", function()
+    for _, y in ipairs({ -10, 0, 15 }) do
+        for _, h in ipairs({ 0, 120 }) do
+            local NV = Router.new(source, niche(h > 0 and h))
+            local res, node, R = Router.search(NV, 700, y, 0, 0, 0, 0, nil, true)
+            assert(res == "found" and (h > 0 or not R.nleg), string.format("from y %d, fence %d: %s, %s legs refused", y, h, res, tostring(R.nleg)))
+            assert(R.px + node.x * NV.STEP + (node.ox or 0) > 150 and R.pops < 20, "another way: pops " .. R.pops)
+        end
+        local NV = Router.new(source, niche(400))
+        local res, node, R = Router.search(NV, 700, y, 0, 0, 0, 0, nil, true)
+        assert(res ~= "found" and NV.near_leg(R), string.format("from y %d: through the wall", y))
+    end
+end)
+test("NV.chest_edge: how far a chest's own box reaches, toward each side", function()
+    local NV = Router.new(source, niche())
+    local d = 1 / math.sqrt(2)
+    for _, q in ipairs({ { -1, 0, 40 }, { 1, 0, 120 }, { 0, 1, 50 }, { 0, -1, 50 }, { d, d, 50 / d }, { -d, -d, 40 / d },
+        { 12 / 13, 5 / 13, 130 }, { 12 / 13, -5 / 13, 130 } }) do
+        local r = NV.chest_edge(q[1], q[2])
+        assert(math.abs(r - q[3]) < 1e-6, string.format("(%.2f,%.2f): %.1f, not %.1f", q[1], q[2], r, q[3]))
+        -- (and so the solid itself has it: a ray from that side)
+        local W = niche()
+        local _, hit, oh = W.line_blocked(nil, nil, q[1] * (r + 5), q[2] * (r + 5), 250, 0, 0, 250, "pawn")
+        assert(hit and math.abs(oh.Distance - 5) < 0.01, string.format("(%.2f,%.2f): the solid begins elsewhere", q[1], q[2]))
+    end
+end)
+
+-- WHERE THE GAME OFFERS TO OPEN A CHEST (2026-12-23, its Blueprints): your box, 100 ahead, 32 to
+-- each side, 18 to 146 over your feet, turned to one of four sides, touches the chest's solid or
+-- the box before its lid
+test("NV.open_face: which side to face for a chest, and how far on first", function()
+    local NV = Router.new(source, niche())
+    local C, I = NV.CHEST_BOXES, NV.ITEM_BOXES
+    for _, q in ipairs({
+        { C, -226, 0, 0, "1,0 0" }, { C, -240, 0, 0, "1,0 14" },       -- from the front: the box before its lid
+        { C, 216, 0, 0, "-1,0 0" }, { C, 260, 40, 0, "-1,0 44" },      -- from behind
+        { C, 0, 146, 0, "0,-1 0" }, { C, 60, -190, 0, "0,1 44" },      -- from its sides
+        { C, -120, -120, 0, "0,1 0" }, { C, -120, 100, 0, "0,-1 0" },  -- off its front corners
+        { C, 170, 100, 0, "nil" }, { C, -230, 90, 0, "nil" },          -- past a corner: no side helps
+        { C, -130, 0, 200, "1,0 0" }, { C, -170, 0, 200, "1,0 34" },   -- from a ledge over it: its solid is 300 high
+        { C, -90, 0, 285, "nil" }, { C, -90, 0, -130, "1,0 0" }, { C, -90, 0, -145, "nil" },
+        { I, -130, 0, 0, "1,0 0" }, { I, 0, 160, 0, "0,-1 24" }, { I, 100, 100, 0, "nil" }, { I, -100, 0, 70, "nil" } }) do
+        local fx, fy, need = NV.open_face(q[1], q[2], q[3], q[4])
+        local got = fx and string.format("%d,%d %d", fx, fy, need) or "nil"
+        assert(got == q[5], string.format("at (%d,%d), %d over it: %s, not %s", q[2], q[3], q[4], got, q[5]))
+    end
+end)
+-- (a chest's spot in the corner of a room, "x" the body's way: behind a table that reaches over
+-- its whole front, Goldstade's tavern -- no cell within one of its middle is free but outside)
+local function tavern()
+    return World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, 125, 145, -600, 400, 0, 400),           -- the back wall, right behind the chest
+        box(3, -600, 145, 60, 80, 0, 400),             -- the wall to its left
+        box(3, -600, -580, -600, 80, 0, 400),          -- the room's other two, a doorway in the far one
+        box(3, -600, -400, -620, -600, 0, 400), box(3, -240, 145, -620, -600, 0, 400),
+        box(3, -170, -50, -200, 60, 0, 90),            -- the table before the chest
+        box(3, -50, 125, -200, -110, 0, 90),           -- and one beside it
+        Router.chest(0, 0, 0),
+    })
+end
+test("a chest behind tables: the way ends where the game opens it, not at its middle", function()
+    for _, s in ipairs({ { -350, -900 }, { -320, -350 }, { -480, -200 } }) do
+        local W = tavern()
+        local NV = Router.new(source, W)
+        local res, node, R = Router.search(NV, s[1], s[2], 0, 0, 0, 0, nil, true)
+        assert(res == "found", string.format("from (%d,%d): %s", s[1], s[2], res))
+        local o = R.opens
+        assert(o and o.x < -205 and o.y > -200, "it opens somewhere else: " .. (o and string.format("(%.0f,%.0f)", o.x, o.y) or "at its middle"))
+        local pts = Follow.points(NV, R, node)
+        assert(pts[#pts] == o, "the walk goes on to its middle")
+        local how, x, y = Follow.walk(W, NV, pts, 60)
+        assert(how == "there" and NV.open_face(NV.CHEST_BOXES, x, y, 0), string.format("%s at (%.0f,%.0f)", how, x, y))
+    end
+    -- without the game's rule (a person there, say): no way, only the nearest refused leg
+    local res = Router.search(Router.new(source, tavern()), -350, -900, 0, 0, 0, 0, nil, "item")
+    assert(res ~= "found", "a hidden item is not opened across a table")
+end)
+-- the way ends where "Open" comes up, not a step before it; and from where you stand, if it
+-- opens there
+test("the way to a chest: on to where it opens; none when it opens from the start", function()
+    local W = World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0), Router.chest(0, 0, 0) })
+    for _, x in ipairs({ -765, -790, -820 }) do   -- (cells 245 to 300 before it)
+        local NV = Router.new(source, W)
+        local res, node, R = Router.search(NV, x, 0, 0, 0, 0, 0, nil, true)
+        local o = res == "found" and R.opens
+        local need = o and select(3, NV.open_face(NV.CHEST_BOXES, o.x, o.y, 0))
+        assert(need == 0, string.format("from %d: %s, %s to go", x, o and string.format("(%.0f,%.0f)", o.x, o.y) or res, tostring(need)))
+    end
+    local NV = Router.new(source, World.load({ box(3, -1500, 1500, -1500, 1500, -100, 0) }))
+    local res, node, R = Router.search(NV, 125, 0, 0, 0, 0, 0, nil, "item")
+    assert(res == "found" and node.k == R.startk and R.opens and R.opens.x == 125, "a hidden item right before you: " .. res)
+end)
+-- (a hidden item in Klarach lies behind a hedge: "Arrived" 168 from it, on the wrong side)
+test("a hidden item behind a hedge: the way ends on the side it can be picked up from", function()
+    local NV = Router.new(source, World.load({
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, 60, 150, -500, 700, 0, 90),             -- the hedge
+    }))
+    for _, y in ipairs({ -40, 0, 200 }) do
+        local res, node, R = Router.search(NV, 600, y, 0, 0, 0, 0, nil, "item")
+        assert(res == "found", res)
+        local o = R.opens
+        assert(o and NV.open_face(NV.ITEM_BOXES, o.x, o.y, 0) and o.x < 60, string.format("from y %d: %s", y,
+            o and string.format("ends at (%.0f,%.0f)", o.x, o.y) or "ends at its middle"))
+    end
+end)
+-- A CHEST UNDER A TERRACE (2026-12-23, Goldstade): its own height is its floor; the trace from
+-- over it began inside it and told nothing
+test("a chest 200 under a terrace: its own floor is the goal, not the terrace over it", function()
+    local t = {
+        box(3, -1500, 1500, -1500, 1500, -100, 0),
+        box(3, -1500, -200, -1500, 1500, 0, 200),      -- the terrace before it, steps down at one end
+        box(3, -200, -190, -1500, 900, 200, 320),      -- its railing
+        Router.chest(0, 0, 0),
+    }
+    for i = 1, 4 do t[#t + 1] = box(3, -300 + i * 100, -200 + i * 100, 900, 1500, 0, 200 - 40 * i) end
+    local W = World.load(t)
+    local NV = Router.new(source, W)
+    assert(NV.target_floor(nil, {}, 0, 0, 0, true) == 0 and not NV.floor_at(nil, {}, 0, 0, 0), "the chest's floor")
+    local res, node, R = Router.search(NV, -600, 0, 200, 0, 0, 0, nil, true)
+    assert(res == "found" and node.z < 100, "it ends on the terrace: " .. tostring(node and node.z))
 end)
 
 -- (the offline world: D_Plain_3_Job lies on a volume two million wide, a minute to load)
