@@ -221,10 +221,23 @@ turns that section into the next version and uses it as the release notes.
 
 ### Menus
 
+- The character select after New Game speaks anew. It read out map coordinates at every step,
+  said “reversing” and “blocked” for reasons that don't exist, and kept a traveler's
+  introduction back until the question whether to begin with them, which it then held up for
+  half a minute. Now you hear name, job, path action, talent and the introduction as soon as
+  the cursor rests on a traveler, and anywhere else who is nearest and which way: “Nearest:
+  Cyrus, right and a little up”. While you hold a key it only names the travelers you pass,
+  so nothing is cut off by the key's repeats. It says when you are at the edge of the map,
+  and when you press Enter where nobody is. N lists all eight with the way to each, the
+  nearest first. The game's own keys for the next and the previous traveler, O and Q (RB and
+  LB), are read as well; they were silent.
+- Page Up and Page Down no longer work behind the question “Begin your adventure as …?”.
+  They went on to another traveler there without a word, and “Yes” began that one's story.
 - In Chinese, texts of several lines are read without extra full stops. The mod set one at
   nearly every line break, behind the text's own commas and in the middle of sentences, in
   almost every description of a skill. In German two of the travelers' introductions had one
   too many.
+- Ctrl + F10 says the name of the screen in your language. It was always English.
 
 ## [0.3.0] - 2026-12-20
 

@@ -1113,6 +1113,18 @@ Open:
 
 ## Menus
 
+- **The character select's new speech: in unit tests only (2026-12-23).** Rewritten after
+  the user's "das Sprach-Feedback gefällt mir hier immer noch nicht so richtig": the poll
+  says a traveler with the introduction once the cursor rests on them, their name in
+  passing, and elsewhere the nearest one with the way (M.cs_step, M.cs_where;
+  tests/lua/char_select_test.lua plays the screen's Blueprint at 60 frames a second and
+  follows what is said from 300 places). There never was a momentum: the cursor goes 500
+  units a second while a key is held and stops with it. To check in the game: the log's `CS`
+  lines (`CS full: 0 (-40,-320)`, `CS stands: (60,0)`, `CS Enter on no one`, `CS
+  SelectDownMove: 1`), whether the screen's name, the game's own line and "Am nächsten:
+  Cyrus, rechts und etwas höher" come one after the other when it opens, and whether "Hier
+  ist kein Charakter" comes on Enter (the hook on OnMenuDecide; its first use logs `CS:
+  Enter hooked: true`).
 - **A long list's row when no row shows the cursor: in a unit test only (2026-12-17).**
   The lists scroll virtually (ListWidget_C bytecode: GetItemWidgetForVirtualScroll,
   RefreshActiveItemText): `ItemWidgetList_ActiveItems` holds MaxItemNum widgets (13 by

@@ -13,7 +13,7 @@ local source = f:read("a")
 f:close()
 local function cut(what, pattern) return (assert(source:match(pattern), "main.lua has no " .. what)) end
 local vars  = cut("the press's variables", "\n(local bump_arrow_t .-local wall_blocked[^\n]*\n)")
-local press = cut("on_arrow_log", "\nlocal function on_arrow_log%(kname%)\n(.-)\n    do return end")
+local press = cut("on_arrow_log", "\nlocal function on_arrow_log%(kname%)\n(.-)\nend\n")
 local step  = cut("bump_step", "\n(local BUMP_CUE = 6\n.-\nlocal function bump_step%(%).-\nend\n)")
 local spot  = cut("M.press_spot", "\n(M%.press_spot = function%(%).-\nend\n)")
 

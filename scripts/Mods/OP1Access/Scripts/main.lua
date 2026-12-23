@@ -733,7 +733,7 @@ end
 OP1_NO_CREATED = true   -- NotifyOnNewObject widget-created (off -- was the crash)
 OP1_NO_TICK = false     -- EventManagerBP:ReceiveTick (pump driver, on)
 OP1_NO_TALK = false     -- NPC Talk hook (on)
-OP1_NO_CS   = false     -- char-select OnCursor (on)
+OP1_NO_CS   = false     -- the character select's Enter (on)
 
 M.speak = speak; M.silence = silence; M.log = log
 
@@ -755,7 +755,7 @@ local SCENE_LABELS = {
     TitleMainMenu_01_C       = N_("Title menu"),
     TitleOptionScene_C       = N_("Options"),
     TitleLoadScene_C         = N_("Load game"),
-    TitlePlayerSelect_C      = N_("Choose your character"),
+    TitlePlayerSelect_C      = N_("Character select"),
     -- Top-level in-game menus (route via KSUIManager too, kept as fallback)
     MainMenuWidget_C         = N_("Main menu"),
     MainMenuItemListWidget_C = N_("Items"),
@@ -904,7 +904,6 @@ local scene_widgets = {}  -- list of {widget_uobject, class_name, label, addr}
 -- from earlier code without being captured as globals at compile time.
 local poll_character_select
 local poll_dialog
-local find_visible_instance
 local cs_live_instance
 -- The poll loop's "currently-shown screen" (set in poll_active_menu). Hoisted
 -- here so the construction hook can dedup its char-select screen-name announce
@@ -922,11 +921,6 @@ local cs_last_err = nil  -- last distinct error from the char-select announcer (
 local dialog_widgets = {}    -- all constructed UICommonDialogBP_C instances
 local dlg_visible    = false -- was a dialog on-screen last tick (open/close edge)
 local dlg_last_focus = nil   -- last announced answer index
--- Mute char-select coordinate read-outs briefly after a more-important
--- announce (screen name, character) so coords don't step on them. Declared
--- here (before poll_active_menu) so the screen-name announce can set it.
-local CS_COORD_MUTE  = 30    -- ~1.5s at 50ms/poll
-local cs_coord_mute  = 0     -- polls remaining
 
 -- Add a widget to the scene_widgets registry, deduped by its live MEMORY ADDRESS
 -- against the current registry (NOT a permanent per-class flag). This matters because
@@ -991,21 +985,6 @@ local function on_widget_created(NewObject)
     scene_widgets[#scene_widgets + 1] = { NewObject, cls, label, nil, M.handle and M.handle(NewObject) or nil }
     if cls == "TitlePlayerSelect_C" then
         cs_instance = NewObject
-        -- "Choose your character" normally comes from the poll loop's visibility
-        -- check -- but that loop intermittently dies after a level load. So also
-        -- announce it event-driven here, gated so cached/never-shown instances
-        -- built at launch stay silent: after a short delay, only if the screen is
-        -- actually on-screen (cs_live_instance reads a live cursor) and the loop
-        -- hasn't already named it.
-        -- (the widget reads on the game thread, like the screen polls: M.in_gt)
-        ExecuteWithDelay(500, function() M.in_gt(function()
-            if last_polled_class == "TitlePlayerSelect_C" then return end
-            if not cs_live_instance or not cs_live_instance() then return end
-            last_polled_class = "TitlePlayerSelect_C"
-            last_spoken_class = "TitlePlayerSelect_C"
-            cs_coord_mute = CS_COORD_MUTE
-            speak(tr(label))
-        end) end)
     end
 
     -- Do NOT announce on construction. At launch the game builds dozens of menu
@@ -1373,7 +1352,6 @@ local function poll_active_menu()
             M.scr_said_t = os.clock()
             speak(tr(best_label))          -- screen name (interrupts)
             M.await_first_item = true      -- the next item queues after this name (open)
-            cs_coord_mute = CS_COORD_MUTE   -- don't let coords step on the new screen name
             pending_polled_class, pending_polled_n = nil, 0
         end
     end
@@ -1385,9 +1363,7 @@ local function poll_active_menu()
     poll_title_selection(best_class)
     if M.trace then log("TR active cs") end
 
-    -- Bespoke path for TitlePlayerSelect_C — the free-cursor character
-    -- map. Reads the localized name + class from PlayerPanel_C's
-    -- on-screen UTextBlocks, which the game updates as the cursor hovers.
+    -- The character select, a map with a free cursor (poll_character_select).
     -- Wrapped so a throw inside surfaces in the log (the outer LoopAsync pcall
     -- would otherwise swallow it). Log each distinct error once. Guarded because
     -- the loop can tick once before poll_character_select is assigned at load.
@@ -7112,9 +7088,7 @@ pcall(RegisterKeyBind, Key.F12, { ModifierKey.CONTROL }, function()
 end)
 
 -- ---------------------------------------------------------------------------
--- PlayerPanel_C read helpers. The panel shows the focused traveler's
--- localized name / job / path-action / talent as on-screen UTextBlocks.
--- Shared by the Page Up/Down cycle and the poll-driven announcer below.
+-- The text of a widget's text block ("NameText" of the character select's panel), or nil.
 -- ---------------------------------------------------------------------------
 
 local function read_text_block(panel, field)
@@ -7130,200 +7104,196 @@ local function read_text_block(panel, field)
     return s and s ~= "" and s or nil
 end
 
--- Build the localized "name. class. path-action. talent." string from a
--- (presumed-settled) PlayerPanel_C instance. Returns nil if the panel
--- hasn't populated its name field at all.
-local function build_player_panel_string(panel)
-    local name = read_text_block(panel, "NameText")
-    if not name then return nil end
-    local job        = read_text_block(panel, "JobText")
-    local pa_label   = read_text_block(panel, "FieldCommandText")
-    local pa_value   = read_text_block(panel, "FieldCommand")
-    local spec_label = read_text_block(panel, "SpecificText")
-    local spec_value = read_text_block(panel, "Specific")
+-- ---------------------------------------------------------------------------
+-- CHARACTER SELECT (TitlePlayerSelect_C): the map with the eight travelers after "New
+-- game". Rewritten 2026-12-23, when the user still didn't like what it said: bare map
+-- coordinates for every step, a traveler named only if the cursor was on them 140 ms after
+-- the key went down, and their introduction not before the question "Begin your adventure
+-- as ...?", which it held up for half a minute.
+-- How the screen works (its cooked Blueprint):
+--   * The arrow keys (W A S D, the left stick) move a cursor at a steady 500 units a
+--     second while they are held, and it stops with the key: there is no momentum. 100
+--     units off the middle of the screen it stays and the map scrolls under it instead,
+--     up to the map's edges (M.CS_EDGE).
+--   * Within 45 units of a traveler the cursor is ON them (FindingPlayer; Select = which):
+--     their figure lights up, and the panel shows name, job, path action, talent and a few
+--     sentences about them. A small pull takes the cursor to their shoulder (+20, -40), so
+--     it stays with them once the key is let go.
+--   * SelectDownMove / SelectUpMove go straight to the next / the previous traveler. The
+--     game calls them for O and Q (RB and LB on the pad), the mod for Page Down and Page Up.
+--   * Enter on a traveler asks the question; anywhere else nothing at all happens.
+--   * Sequence: 3 = the map zooms in, 0 = the cursor is yours, 1 = the question is open,
+--     4 and 2 = decided, 5 = back to the title.
+-- What the mod says: a traveler with everything the panel shows, once the cursor rests on
+-- them (just the name while it rushes past); anywhere else, once it stands still, who is
+-- nearest and which way. All of it comes from the poll, never from a key's event: so it is
+-- the same whatever moved the cursor, and it comes when the hand rests -- a screen reader
+-- cuts off its speech at every repeat of a key that is held.
+-- ---------------------------------------------------------------------------
+M.CS_FAST = 300      -- units a second: only a key or the stick moves it so (the pull: up to 270)
+M.CS_PASS = 0.08     -- seconds on a traveler with the key still down: their name, in passing
+M.CS_STILL = 0.12    -- seconds without a move: it stands
+-- how far off, along one axis: no need to go there (the other way passes within the 45);
+-- a tap or two; more than most of a second
+M.CS_ALONG, M.CS_BIT, M.CS_FAR = 30, 120, 400
+M.CS_WAYS = {
+    left = { N_("a little left"), N_("left"), N_("far left") },
+    right = { N_("a little right"), N_("right"), N_("far right") },
+    up = { N_("a little up"), N_("up"), N_("far up") },
+    down = { N_("a little down"), N_("down"), N_("far down") },
+}
+-- the cursor's farthest places on the map: where the scrolling ends (the game's parameter
+-- TITLE_PLAYERSELECT_SCROLLMAX) and the cursor's 100 units on the screen (.._CURSORCLIP)
+M.CS_EDGE = { left = -1100, right = 700, up = -450, down = 800 }
+M.CS_EDGES = { left = N_("left edge of the map"), right = N_("right edge of the map"),
+    up = N_("upper edge of the map"), down = N_("lower edge of the map") }
+-- Select (the order the game goes through them) -> the traveler's number (M.TRAVELERS)
+M.CS_WHO = { [0] = 6, 2, 1, 0, 3, 7, 5, 4 }
+M.CS_KEYS = { 0x25, 0x26, 0x27, 0x28, 0x57, 0x41, 0x53, 0x44 }   -- the arrows, W A S D
 
-    local parts = { name }
-    if job then parts[#parts + 1] = job end
-    if pa_value then
-        parts[#parts + 1] = pa_label and (pa_label .. ": " .. pa_value) or pa_value
+-- which way (dx, dy) lies, the longer way first: "far down and a little right"
+M.cs_lie = function(dx, dy)
+    local function way(d, less, more)
+        local a = math.abs(d)
+        if a <= M.CS_ALONG then return nil end
+        local w = M.CS_WAYS[d < 0 and less or more]
+        return tr(w[a <= M.CS_BIT and 1 or (a < M.CS_FAR and 2 or 3)])
     end
-    if spec_value then
-        parts[#parts + 1] = spec_label and (spec_label .. ": " .. spec_value) or spec_value
+    local h, v = way(dx, "left", "right"), way(dy, "up", "down")
+    if h and v then
+        if math.abs(dy) > math.abs(dx) then h, v = v, h end
+        return h .. tr(" and ") .. v
     end
+    return h or v or tr("here")
+end
+-- the edges of the map the cursor is at: it goes no further that way
+M.cs_edges = function(x, y)
+    local E, out = M.CS_EDGE, {}
+    if x <= E.left then out[1] = tr(M.CS_EDGES.left) elseif x >= E.right then out[1] = tr(M.CS_EDGES.right) end
+    if y <= E.up then out[#out + 1] = tr(M.CS_EDGES.up) elseif y >= E.down then out[#out + 1] = tr(M.CS_EDGES.down) end
+    return out
+end
+M.cs_name = function(i)
+    local id = M.CS_WHO[i]
+    if not id then return "?" end
+    return M.gt_label("ePLAYABLE_CHARA_NAME_0" .. id) or M.TRAVELERS[id]
+end
+-- what the screen shows now: the cursor on the screen (cx, cy) and on the whole map (x, y:
+-- without the scrolling, PlayerPositionMoved), and who it is on (Select, nil: no one)
+M.cs_sight = function(inst)
+    local cx, cy, mx, my, on, sel
+    pcall(function() local t = inst.PlayerSelectCursor_41.RenderTransform.Translation; cx, cy = t.X, t.Y end)
+    pcall(function() local p = inst.PlayerPositionMoved; mx, my = p.X, p.Y end)
+    pcall(function() on, sel = inst.FindingPlayer == true, inst.Select end)
+    if type(cx) ~= "number" or type(cy) ~= "number" or type(mx) ~= "number" or type(my) ~= "number" then return nil end
+    return { cx = cx, cy = cy, x = cx - mx, y = cy - my, who = on and type(sel) == "number" and math.floor(sel) or nil }
+end
+-- the eight travelers as seen from the cursor, the nearest first; nil: their places are not
+-- there yet (ItemPlayerPosition, on the screen like the cursor: they scroll with the map)
+M.cs_people = function(inst, see)
+    local l = {}
+    local ok = pcall(function()
+        inst.ItemPlayerPosition:ForEach(function(_, v)
+            local e = v:get()
+            local dx, dy = e.X - see.cx, e.Y - see.cy
+            l[#l + 1] = { i = #l, dx = dx, dy = dy, d = math.sqrt(dx * dx + dy * dy) }
+        end)
+    end)
+    if not ok or #l < 8 or (l[1].dx == l[2].dx and l[1].dy == l[2].dy) then return nil end
+    table.sort(l, function(a, b) return a.d < b.d end)
+    return l
+end
+-- the panel's texts: "full" all of them, "short" name and job, "name"; nil: not filled yet
+-- (the design's "1234")
+M.cs_text = function(inst, how)
+    local panel
+    pcall(function() panel = inst.PlayerPanel_147 end)
+    local name = panel and read_text_block(panel, "NameText")
+    if not name or name == "1234" then return nil end
+    if how == "name" then return name end
+    local parts = { name, read_text_block(panel, "JobText") }
+    if how == "full" then
+        for _, f in ipairs({ { "FieldCommandText", "FieldCommand" }, { "SpecificText", "Specific" } }) do
+            local label, value = read_text_block(panel, f[1]), read_text_block(panel, f[2])
+            if value then parts[#parts + 1] = label and (label .. ": " .. value) or value end
+        end
+        -- (the introduction comes last: whoever only wants to know who it is goes on by then)
+        parts[#parts + 1] = read_text_block(panel, "PlayerDetail")
+    end
+    return M.join_text(parts)
+end
+
+-- What to say now, nil: nothing. "full": it came to rest on a traveler, "name": it rushes
+-- past one, "still": a key was pressed, and it is on the same one all the same, "where": it
+-- stands on no one. st = what the last polls saw, see = M.cs_sight, held = one of the keys
+-- that move it is down.
+M.cs_step = function(st, now, see, held)
+    local d = st.t and math.sqrt((see.x - st.x) ^ 2 + (see.y - st.y) ^ 2) or 0
+    local fast = st.t ~= nil and now > st.t and d / (now - st.t) > M.CS_FAST
+    if d > 0.5 or held then st.moved = now end
+    if held then st.press = true end
+    st.t, st.x, st.y = now, see.x, see.y
+    if see.who then
+        if see.who ~= st.who then st.who, st.said, st.on, st.spot = see.who, nil, now, nil end
+        if not fast and not held then
+            local what = (st.said ~= "full" and "full") or (st.press and "still") or nil
+            st.said, st.press = "full", nil
+            return what
+        end
+        if not st.said and now - st.on >= M.CS_PASS then st.said = "name"; return "name" end
+        return nil
+    end
+    -- (Page Up / Page Down: it is on the next traveler with the game's next frame)
+    if st.paged and now - st.paged < 0.3 then return nil end
+    st.who = nil
+    if st.moved and now - st.moved < M.CS_STILL then return nil end
+    -- the same place again only after a key that didn't get it any further
+    if st.spot and not st.press and math.abs(see.x - st.spot.x) + math.abs(see.y - st.spot.y) < 1 then return nil end
+    st.spot, st.press = { x = see.x, y = see.y }, nil
+    return "where"
+end
+-- "Therion, far left and a little down"; while it goes on about the same traveler only the
+-- way: "left". nil: the places are not there yet
+M.cs_where = function(st, inst, see, now, first)
+    local l = M.cs_people(inst, see)
+    if not l then return nil end
+    local i, lie = l[1].i, M.cs_lie(l[1].dx, l[1].dy)
+    if first then lie = trf("Nearest: %s, %s", M.cs_name(i), lie)
+    elseif st.near ~= i or now - (st.last or 0) > 10 then lie = M.cs_name(i) .. ", " .. lie end
+    st.near = i
+    local parts = M.cs_edges(see.x, see.y)
+    parts[#parts + 1] = lie
     return table.concat(parts, ". ")
 end
-
--- ---------------------------------------------------------------------------
--- Character-select (TitlePlayerSelect_C) announcer.
---
--- Free-cursor world map: a cursor glides around (the game eases
--- PlayerPositionMoved, an FVector2D) over 8 travelers at fixed points.
---
--- Hard-won facts from runtime logs:
---   * FindingPlayer (bool) IS the reliable on/off-traveler signal: true while
---     the cursor is on a traveler, false in empty space. (It looked dead in an
---     earlier pass only because those samples were taken after the cursor had
---     already left the traveler.)
---   * NameText is correct while FindingPlayer is true, but STICKY afterwards
---     (keeps the last name in empty space), so it must be gated by FindingPlayer.
---   * ItemPlayerPosition currently reads back as all-(0,0) and PlayerName as
---     opaque wrappers, so the "direction to nearest traveler" hint isn't
---     possible yet (deferred); empty space just reports coordinates. The
---     cs_load_positions / cs_nearest_* helpers below are kept for that future.
---
--- Announce model: on a traveler, speak the panel immediately (on name change).
--- In empty space, speak coordinates once the cursor SETTLES (same rounded cell
--- for CS_SETTLE_TICKS polls) -- one readout per pause, not a stream while
--- easing and not throttled away. Identical messages dedup. Driven by the 50ms
--- poll, gated on cs_live_instance().
--- ---------------------------------------------------------------------------
-
-local CS_SETTLE_TICKS = 2    -- polls the cursor cell must hold before speaking coords (~100ms)
-local CS_GAP_TICKS    = 8    -- max polls between coord readouts during a sustained sweep (~400ms)
-
--- Y-axis sense of the cursor space (for the deferred direction hint).
-local CS_MAP_Y_DOWN = true
-
--- Announcer state, reset on leaving the screen.
-local cs_last_char      = nil  -- last traveler name announced (don't repeat it)
-local cs_last_cell      = nil  -- last coordinate cell announced (dedup)
-local cs_settle_key     = nil  -- cell currently waiting to settle
-local cs_settle_n       = 0    -- consecutive polls cs_settle_key has held
-local cs_gap            = 0    -- polls since the last coordinate readout (sweep throttle)
-local cs_lastlog_key    = nil  -- last diagnostic key logged (one line per change)
-local cs_hb             = 0    -- heartbeat throttle counter (diagnostic)
-local cs_item_positions = nil  -- (deferred hint) cached anchors, currently all (0,0)
-local cs_pos_diag       = nil  -- (deferred hint) bounding-box diagonal
-local cs_min_sep        = nil  -- (deferred hint) min pairwise distance
-local cs_learned_names  = {}   -- (deferred hint) traveler index -> name
-local cs_known          = {}   -- learned traveler name -> {sx,sy,n} position centroid
-local cs_cursor_pos            -- forward decl (defined below; Page Up/Down learns via it)
--- Anchor (ItemPlayerPosition) -> cursor-space mapping. Measured from a full
--- cycle-through (all 8 travelers): the anchor frame equals the cursor frame
--- shifted by a CONSTANT, i.e. cursor = (anchor.x + 12, anchor.y - 24). Delta x
--- was exactly +12 for every traveler, delta y -24/-25 -- so the anchors ARE the
--- travelers' cursor-space positions plus the cursor's fixed resting offset. This
--- is why the nearest guide can know all 8 at screen-open with no navigation.
--- Each anchor's PlayerName (ePLAYABLE_CHARA_NAME_0X) gives enum index -> traveler.
-local CS_ANCHOR_NAME = { [0] = "Ophilia", [1] = "Cyrus", [2] = "Tressa", [3] = "Olberic",
-                         [4] = "Primrose", [5] = "Alfyn", [6] = "Therion", [7] = "H'aanit" }
-local CS_NAME_IDX = {}; for i, n in pairs(CS_ANCHOR_NAME) do CS_NAME_IDX[n] = i end
-local CS_ANCHOR_OFF_X, CS_ANCHOR_OFF_Y = 12, -24  -- cursor = anchor + this (measured, all 8)
-
-local function is_placeholder_name(name)
-    return not name or name == "" or name == "1234"
-end
-
--- Read the travelers' fixed map anchors WITHOUT visiting each: ItemPlayerPosition
--- (FVector2D[]) for positions, PlayerName (FName[]) for names. This read came
--- back all-zeros earlier (likely before the screen finished placing travelers),
--- so we RETRY every call and cache ONLY once the values look real (>=3 entries
--- with actual spread). Diagnostic-logged so a run shows if the game exposes them.
-local cs_anchor_try = 0
-local function cs_load_positions(instance)
-    if cs_item_positions then return cs_item_positions end
-    cs_anchor_try = cs_anchor_try + 1
-    local names = {}
-    pcall(function()
-        local arr = instance.PlayerName
-        if arr and arr.ForEach then
-            arr:ForEach(function(_, v)
-                local s
-                pcall(function() s = v:get():ToString() end)   -- FName element
-                if not s or s == "" then s = value_to_string(v) end
-                names[#names + 1] = s
-            end)
-        end
-    end)
-    local positions, idx, sample = {}, 0, nil
-    pcall(function()
-        local arr = instance.ItemPlayerPosition
-        if arr and arr.ForEach then
-            arr:ForEach(function(_, v)
-                idx = idx + 1
-                local vx, vy
-                pcall(function() local e = v:get(); vx, vy = e.X, e.Y end)
-                if type(vx) ~= "number" then pcall(function() vx, vy = v.X, v.Y end) end
-                if not sample then sample = string.format("x=%s,y=%s", tostring(vx), tostring(vy)) end
-                if type(vx) == "number" and type(vy) == "number" then
-                    local raw = names[idx]
-                    local ei = tonumber(tostring(raw):match("(%d+)%s*$"))
-                    positions[#positions + 1] = {
-                        x = vx, y = vy, idx = ei,
-                        name = (ei ~= nil and CS_ANCHOR_NAME[ei]) or raw,
-                    }
-                end
-            end)
-        end
-    end)
-    local minx, miny, maxx, maxy
-    for _, p in ipairs(positions) do
-        minx = math.min(minx or p.x, p.x); maxx = math.max(maxx or p.x, p.x)
-        miny = math.min(miny or p.y, p.y); maxy = math.max(maxy or p.y, p.y)
+-- N: all eight, the nearest first
+M.cs_list = function(inst, see)
+    local out = {}
+    for _, e in ipairs(M.cs_people(inst, see) or {}) do
+        out[#out + 1] = (e.i == see.who) and trf("%s, here", M.cs_name(e.i)) or (M.cs_name(e.i) .. ", " .. M.cs_lie(e.dx, e.dy))
     end
-    local spread = maxx and ((maxx - minx) + (maxy - miny)) or 0
-    if cs_anchor_try <= 15 then
-        log(string.format("CS anchors try %d: n=%d spread=%.1f sample(%s) name1=%s",
-            cs_anchor_try, #positions, spread, sample or "none", tostring(names[1])))
-    end
-    if #positions >= 3 and spread > 5 then
-        cs_item_positions = positions
-        for _, p in ipairs(positions) do
-            log(string.format("CS anchor: %s at (%.1f, %.1f)", tostring(p.name), p.x, p.y))
-        end
-        return cs_item_positions
-    end
-    return nil   -- not populated yet; retry on a later call
+    return #out > 0 and table.concat(out, ". ") or nil
 end
-
--- Index (and distance) of the traveler nearest (x, y); nil if none loaded.
-local function cs_nearest_index(positions, x, y)
-    local bi, bd
-    for i, p in ipairs(positions) do
-        local dx, dy = p.x - x, p.y - y
-        local d = dx * dx + dy * dy
-        if not bd or d < bd then bi, bd = i, d end
-    end
-    if not bi then return nil end
-    return bi, math.sqrt(bd)
+M.cs_held = function()
+    if not (shim and shim.KeyScan) then return false end
+    local ok, mask = pcall(shim.KeyScan, M.CS_KEYS)
+    return ok and type(mask) == "number" and mask ~= 0
 end
-
--- (dx, dy) cursor->target -> 8-point compass word. Honors CS_MAP_Y_DOWN.
-local function cs_direction_word(dx, dy)
-    if not CS_MAP_Y_DOWN then dy = -dy end  -- normalize so +dy points south
-    local ax, ay = math.abs(dx), math.abs(dy)
-    if ax < 0.5 and ay < 0.5 then return tr("here") end
-    local horiz = (dx >= 0) and "east" or "west"
-    local vert  = (dy >= 0) and "south" or "north"
-    if ax > ay * 2.5 then return tr(horiz) end
-    if ay > ax * 2.5 then return tr(vert) end
-    return tr(vert .. "-" .. horiz)
+-- Enter where no traveler is: the game stays silent. Its own event (the key may be another
+-- one) only leaves a note for the poll.
+M.cs_hook = function()
+    if M.cs_hooked or OP1_NO_CS then return end
+    M.cs_hooked = true
+    local ok, err = pcall(RegisterHook, "/Game/UI/Title/BP/Scene/TitlePlayerSelect.TitlePlayerSelect_C:OnMenuDecide",
+        M.fg_guard(function() if M.cs then M.cs.decide = os.clock() end end))
+    log("CS: Enter hooked: " .. tostring(ok) .. (ok and "" or " " .. tostring(err)))
 end
-
--- Distance word relative to the map's own scale; nil => mid-range, omitted.
-local function cs_distance_word(d)
-    if not cs_pos_diag then return nil end
-    local frac = d / cs_pos_diag
-    if frac < 0.10 then return tr("very near")
-    elseif frac < 0.22 then return tr("near")
-    elseif frac >= 0.45 then return tr("far") end
-    return nil
-end
-
--- "Ophilia south-east, near" for the traveler nearest (x, y); nil if unknown.
--- Prefers the localized name learned while hovering; falls back to PlayerName.
-local function cs_nearest_hint(instance, x, y)
-    local positions = cs_load_positions(instance)
-    if not positions then return nil end
-    local i, d = cs_nearest_index(positions, x, y)
-    if not i then return nil end
-    local p = positions[i]
-    local nm = cs_learned_names[i]
-    if not nm or nm == "" then nm = (p.name and p.name ~= "" and p.name) or "Traveler" end
-    local s = nm .. " " .. cs_direction_word(p.x - x, p.y - y)
-    local dist = cs_distance_word(d)
-    if dist then s = s .. ", " .. dist end
-    return s
+-- Page Up "up", Page Down "down", N "list": done by the next poll. Nothing while the
+-- question is open -- Page Down went on to another traveler under it, and "Yes" to "as
+-- Ophilia?" began the story of the one after her.
+M.cs_key = function(what)
+    local st = M.cs
+    if not st or dlg_visible then return end
+    st.want, st.want_t = what, os.clock()
 end
 
 -- Pick the LIVE, on-screen TitlePlayerSelect_C and its cursor position. Several
@@ -7399,9 +7369,13 @@ poll_dialog = function()
         -- before the dialog), so the screen/item pollers would dedup it and stay silent.
         -- Clear their dedup so it re-announces.
         if dlg_visible then
-            -- ...except the character select left with "Ja": the adventure starts, and
-            -- "Choose your character" came again before the first scene (2026-11-15)
-            if not (last_polled_class == "TitlePlayerSelect_C" and dlg_last_focus == 0) then
+            -- ...except the character select: "Ja" starts the adventure (its name came again
+            -- before the first scene, 2026-11-15), and after "Nein" its own poll says where
+            -- you are (M.cs.back; the screen's Sequence tells the two apart, not the answer
+            -- focused last: Escape means "Nein" from "Ja" too)
+            if last_polled_class == "TitlePlayerSelect_C" then
+                if M.cs then M.cs.back = true end
+            else
                 last_polled_class = nil
             end
             last_select_owner, last_select_value = nil, nil
@@ -7496,16 +7470,11 @@ poll_dialog = function()
     if not dlg_visible then
         dlg_visible, dlg_last_focus = true, ef
         M.dlg_over_load = M.dlg_load_question(M.sl_save_mode, M.sl_seen_t, os.clock(), #buttons)
-        -- If the dialog is over the character-select screen, read the focused
-        -- traveler's full description (PlayerPanel.PlayerDetail, a KSTextBlock)
-        -- so the confirm reads e.g. "You are Ophilia, a Cleric... Begin? Yes".
+        -- Over the character select the question stands alone: "Begin your adventure as
+        -- Ophilia? No". (Her introduction came before it until 2026-12-23, half a minute of
+        -- it; it is read on the map now, where the panel shows it.)
         local desc = nil
-        local cinst = cs_live_instance()
-        if cinst then
-            local panel
-            pcall(function() panel = cinst.PlayerPanel_147 end)
-            if panel then desc = read_text_block(panel, "PlayerDetail") end
-        end
+        local over_cs = last_polled_class == "TitlePlayerSelect_C" and cs_live_instance() ~= nil
         -- a path-action result panel under the dialog (Scrutinize: the NPC's age,
         -- statement and the information gained) -- the dialog itself only says "OK"
         -- (not inside an event: that reader runs FindAllOf). Only that result dialog:
@@ -7519,7 +7488,7 @@ poll_dialog = function()
         end
         -- the other path actions' questions: the item (Purchase / Steal) or the person's
         -- panel (Challenge / Provoke / Guide / Allure) in front
-        if not desc and not result_dlg and M.fc_dialog_desc then
+        if not desc and not result_dlg and not over_cs and M.fc_dialog_desc then
             local okd, d = pcall(M.fc_dialog_desc, inst)
             if okd and d then desc = d end
         end
@@ -7529,7 +7498,7 @@ poll_dialog = function()
         if not desc and M.battle_now and M.bt and M.bt.rate_line then desc = M.bt.rate_line end
         -- (the purchase question names the item in its caption already: said twice)
         if desc and desc == caption then desc = nil end
-        if not desc and not result_dlg and #buttons >= 2 and M.fc_busy and M.fc_target_name then
+        if not desc and not result_dlg and not over_cs and #buttons >= 2 and M.fc_busy and M.fc_target_name then
             local okf, busy = pcall(M.fc_busy)
             if okf and busy then
                 local okn, nm = pcall(M.fc_target_name)
@@ -7569,226 +7538,85 @@ poll_dialog = function()
     return true
 end
 
--- Forward-declared (poll_character_select) so poll_active_menu can call it.
--- Runs every poll tick; gates on cs_live_instance() (readable cursor position),
--- NOT on the flaky widget-visibility/registry signals that kept starving it.
---
--- FindingPlayer and Select proved dead here (stuck at false/0 even while
--- hovering Ophilia -- they track the discrete Page Up/Down path, not the free
--- cursor), so on/off-traveler is decided geometrically from ItemPlayerPosition
--- vs the live PlayerPositionMoved. Candidate signals are still logged so the
--- next pass can confirm.
+-- The character select, every poll (from poll_active_menu, not while a dialog is open)
 poll_character_select = function()
-    local instance, x, y = cs_live_instance()
-
-    -- Heartbeat (~1/s) so the log shows the gating truth even when silent:
-    -- how many candidates exist, how many are visible, how many readable.
-    cs_hb = cs_hb + 1
-    if cs_hb >= 20 then
-        cs_hb = 0
-        if not cs_item_positions then cs_load_positions(instance) end  -- retry anchors
-        local n, vis, rd = 0, 0, 0
-        for i = 1, #scene_widgets do
-            if scene_widgets[i][2] == "TitlePlayerSelect_C" and M.sw_ok(scene_widgets[i]) then
-                n = n + 1
-                local w = scene_widgets[i][1]
-                if widget_is_visible(w) then vis = vis + 1 end
-                local px
-                pcall(function() local p = w.PlayerPositionMoved; if p then px = p.X end end)
-                if px ~= nil then rd = rd + 1 end
-            end
-        end
-        if vis > 0 or instance then     -- not once a second for the whole game after it
-            log(string.format("CS hb: cands=%d vis=%d readable=%d picked=%s",
-                n, vis, rd, tostring(instance ~= nil)))
-        end
-    end
-
-    if not instance or not x or not y then
-        cs_last_char, cs_last_cell, cs_settle_key, cs_settle_n, cs_lastlog_key, cs_gap = nil, nil, nil, 0, nil, 0
-        cs_item_positions, cs_pos_diag, cs_min_sep, cs_learned_names = nil, nil, nil, {}
-        cs_coord_mute = 0
+    local inst = cs_live_instance()
+    local now = os.clock()
+    local st = M.cs
+    if not inst then
+        if st and now - st.seen > 0.5 then M.cs = nil end
         return
     end
-
-    if cs_coord_mute > 0 then cs_coord_mute = cs_coord_mute - 1 end
-
-    -- Character / coordinate announce is now handled by the OnCursor* hooks
-    -- (correct instance, event-driven). Skip the poll-driven announce to avoid
-    -- double-speak / wrong-instance reads. (Heartbeat + anchor load above still
-    -- run, for the nearest-character guide.)
-    do return end
-
-    local finding = false
-    pcall(function() finding = (instance.FindingPlayer == true) end)
-    local panel
-    pcall(function() panel = instance.PlayerPanel_147 end)
-    local name = panel and read_text_block(panel, "NameText") or nil
-
-    local cx, cy = math.floor(x + 0.5), math.floor(y + 0.5)
-    local cell = string.format("%d,%d", cx, cy)
-
-    -- (Cursor slow-down via writing InputScale was REVERTED: writing that live
-    -- property every tick froze input and crashed the game. Don't write live
-    -- UObject properties from the poll loop. The cursor stays at native speed;
-    -- the periodic coordinate readout below softens the fast glides instead.)
-
-    -- One diagnostic line per cell change (+ confirmable-signal candidates).
-    if cell ~= cs_lastlog_key then
-        cs_lastlog_key = cell
-        local selC, selP, dec
-        pcall(function() selC = instance.SelectCharacter end)
-        pcall(function() selP = instance.SelectPlayer end)
-        pcall(function() dec  = instance.IsDecide end)
-        log(string.format("CS: pos=(%.1f,%.1f) find=%s selC=%s selP=%s dec=%s name=%s",
-            x, y, tostring(finding), tostring(selC), tostring(selP), tostring(dec), tostring(name)))
+    if not st then st = {}; M.cs = st; M.cs_hook() end
+    st.seen = now
+    if last_polled_class ~= "TitlePlayerSelect_C" then return end   -- the screen's name comes first
+    -- (the first lines wait for the ones before them, later ones cut them off)
+    local function say(text) speak(text, st.began == true); st.began, st.last = true, now end
+    if not st.named then
+        st.named, M.await_first_item = true, false
+        local help = M.gt_label("TITLE_PLAYER_HELP_DETAIL")   -- (the line at the bottom of the screen)
+        if help then speak(help, false) end
     end
-
-    -- Character: announce immediately on arrival at / change of traveler. The
-    -- panel is read only while FindingPlayer is true (NameText is sticky
-    -- otherwise). FindingPlayer spans a sizable zone, so coordinates below must
-    -- still run while on a traveler, or it becomes a silent dead spot.
-    if finding and not is_placeholder_name(name) then
-        -- Learn this traveler's map position (centroid of its FindingPlayer
-        -- zone) so the nearest-character guide can point to it later. NameText
-        -- is reliable while FindingPlayer is true, so `name` is correct here.
-        local kk = cs_known[name]
-        if not kk then kk = { sx = 0, sy = 0, n = 0 }; cs_known[name] = kk end
-        kk.sx, kk.sy, kk.n = kk.sx + x, kk.sy + y, kk.n + 1
-        if name ~= cs_last_char then
-            cs_last_char = name
-            local s = build_player_panel_string(panel) or name
-            if s and s ~= "" then
-                speak(s)
-                -- Don't let the arrival cell's coords interrupt the character.
-                cs_last_cell, cs_gap = cell, 0
-                cs_settle_key, cs_settle_n = cell, CS_SETTLE_TICKS
-                cs_coord_mute = CS_COORD_MUTE
-            end
+    local seq, ready
+    pcall(function() seq, ready = inst.Sequence, inst.SelectButtonCheck end)
+    if type(seq) == "number" and seq ~= 0 then return end   -- zooming in; decided; leaving
+    local see = M.cs_sight(inst)
+    if not see then return end
+    if st.back then
+        -- the question was answered with "No"
+        st.back, st.want, st.decide, st.press = nil, nil, nil, nil
+        st.who, st.said = see.who, "full"
+        say(M.join_text({ tr("Character select"), M.cs_text(inst, "short") }))
+        return
+    end
+    if st.want and now - st.want_t > 3 then st.want = nil end
+    if st.want == "list" then
+        st.want, st.near = nil, nil
+        local s = M.cs_list(inst, see)
+        if s then say(s) end
+        return
+    elseif st.want and ready ~= false then   -- (SelectButtonCheck: one jump per frame)
+        local fn = st.want == "down" and "SelectDownMove" or "SelectUpMove"
+        st.want, st.hinted = nil, true
+        local ok, err = pcall(function() inst[fn](inst) end)
+        local s = ok and M.cs_text(inst, "full")
+        log(string.format("CS %s: %s", fn, ok and tostring(inst.Select) or tostring(err)))
+        if s then
+            st.who, st.said, st.paged, st.near, st.spot, st.press = math.floor(inst.Select), "full", now, nil, nil, nil
+            say(s)
         end
-    else
-        cs_last_char = nil  -- empty space / panel not ready: re-announce on return
+        return
     end
-
-    -- Coordinates: speak when the cell changed AND either the cursor just
-    -- settled (you paused -> one clean readout per move) or it's been a while
-    -- mid-sweep (so holding a key gives periodic updates instead of silence
-    -- between the start and end of a long glide).
-    cs_gap = cs_gap + 1
-    if cell ~= cs_settle_key then
-        cs_settle_key, cs_settle_n = cell, 0
-    else
-        cs_settle_n = cs_settle_n + 1
-    end
-    if cs_coord_mute <= 0 and cell ~= cs_last_cell
-        and (cs_settle_n == CS_SETTLE_TICKS or cs_gap >= CS_GAP_TICKS) then
-        cs_last_cell, cs_gap = cell, 0
-        speak(trf("%d, %d", cx, cy))
+    local ev = M.cs_step(st, now, see, M.cs_held())
+    local nobody = st.decide and now - st.decide < 0.5 and not see.who
+    st.decide = nil
+    if nobody or ev == "where" then
+        local s = M.cs_where(st, inst, see, now, nobody or not st.began)
+        if s then
+            log(string.format("CS %s: (%.0f,%.0f)", nobody and "Enter on no one" or "stands", see.x, see.y))
+            say(nobody and (tr("No traveler here.") .. " " .. s) or s)
+        else
+            st.spot = nil   -- (the places are not there yet: at the next poll)
+        end
+    elseif ev then
+        local s = M.cs_text(inst, ev == "full" and "full" or "name")
+        if s then
+            log(string.format("CS %s: %d (%.0f,%.0f)", ev, see.who, see.x, see.y))
+            st.near = nil
+            say(s)
+        else
+            st.said = nil
+        end
+    elseif st.began and not st.hinted and now - math.max(st.last, st.moved or 0) >= M.HINT_DELAY then
+        st.hinted = true
+        speak(tr("Page Up and Page Down go from one traveler to the next."), false)
     end
 end
 
--- (No Tick hook: RegisterHook on the title BP's Tick returns false -- the BP
--- class isn't loaded at script-init time, so the hook can't bind. Liveness is
--- handled by cs_live_instance() in the poll loop instead.)
-
--- ---------------------------------------------------------------------------
--- TitlePlayerSelect cycle helper.
---
--- The character-select screen is a free-cursor map (each traveler is placed
--- at a fixed point in screen space; sighted players move a free cursor
--- around to pick one). Without sight, free movement is unusable. We bind
--- Page Up/Down to the game's own SelectUpMove / SelectDownMove BP
--- functions, which discretely cycle through the 8 travelers and update the
--- visual cursor position so a subsequent confirm picks the announced one.
--- ---------------------------------------------------------------------------
-
-find_visible_instance = function(cls)
-    for i = #scene_widgets, 1, -1 do
-        local entry = scene_widgets[i]
-        if entry[2] == cls and M.sw_ok(entry) then
-            local w = entry[1]
-            local alive = false
-            pcall(function() alive = w and w:IsValid() end)
-            if alive and widget_is_visible(w) then return w end
-        end
-    end
-    return nil
-end
-
--- Cycle helper. Calls TitlePlayerSelect_C's own SelectUpMove / SelectDownMove
--- BP functions — those wrap UICursorDecrementLoop / IncrementLoop and also
--- drive the visual cursor on the map, so a confirm press after cycling
--- lands on the announced character.
---
--- Speech: read the panel synchronously and speak immediately if the data
--- is real. This keeps Page Up/Down latency near zero on the common path.
--- We then stamp the poll-driven announcer's settle key with this traveler
--- so it skips re-announcing the same change (otherwise we'd double-speak on
--- every press). If the panel still has the "1234" placeholder (only happens
--- on the first press after entering the screen), we leave the announcement
--- to the poll loop, which will pick it up once the game's Tick finishes
--- populating the data.
-local function cycle_player_select(direction)
-    -- Detect char-select via cs_live_instance() (the instance whose cursor reads
-    -- back) -- NOT last_polled_class, which the poll loop sets. When the loop dies
-    -- after a load, the old gate left Page Up/Down dead even on the screen.
-    local instance = cs_live_instance()
-    if not instance then
-        speak(tr("Character cycle is only active on character select"))
-        return
-    end
-
-    local fn_name = (direction > 0) and "SelectDownMove" or "SelectUpMove"
-    local called = false
-    pcall(function() instance[fn_name](instance); called = true end)
-    if not called then
-        log("cycle: " .. fn_name .. " call failed (BP function not callable)")
-        speak(tr("Cycle unavailable"))
-        return
-    end
-
-    local panel = nil
-    pcall(function() panel = instance.PlayerPanel_147 end)
-    local name = panel and read_text_block(panel, "NameText") or nil
-    if is_placeholder_name(name) then return end  -- defer to poll loop
-
-    local combined = build_player_panel_string(panel)
-    if not combined or combined == "" then return end
-
-    speak(combined)
-
-    -- Mark this traveler as announced so the poll-driven announcer doesn't
-    -- immediately repeat it, and mute coords so the cursor's jump onto the
-    -- traveler doesn't read out over the character name.
-    cs_last_char = name
-    cs_coord_mute = CS_COORD_MUTE
-
-    -- Page Up/Down lands the cursor ON the cycled-to traveler, so this doubles as
-    -- the position-learning pass for the N-key nearest guide: once the jump
-    -- settles, record the cursor position under this traveler's name. Paging
-    -- through the roster once teaches N everyone -- no manual map hunting. Guard
-    -- with the name (skip if the user has already paged on) so fast paging never
-    -- files a mid-jump position under the wrong traveler.
-    local learn_name = name
-    ExecuteWithDelay(300, function() M.in_gt(function()   -- (game thread)
-        local live = cs_live_instance()
-        if not live then return end
-        local panel2 = nil
-        pcall(function() panel2 = live.PlayerPanel_147 end)
-        local now_name = panel2 and read_text_block(panel2, "NameText") or nil
-        if now_name ~= learn_name then return end
-        local x, y = cs_cursor_pos(live)
-        if not x or not y then return end
-        local kk = cs_known[learn_name]
-        if not kk then kk = { sx = 0, sy = 0, n = 0 }; cs_known[learn_name] = kk end
-        kk.sx, kk.sy, kk.n = kk.sx + x, kk.sy + y, kk.n + 1
-    end) end)
-end
-
--- Page Up/Down serve TWO features from ONE binding (double-registering a key in
--- UE4SS is undefined): traveler cycling in char-select, nav-target cycling in the
--- field. The nav section (later in the file) installs its handler into nav_keys;
--- when it claims the press (returns true), char-select cycling is skipped.
+-- Page Up/Down serve several screens from ONE binding (double-registering a key in
+-- UE4SS is undefined): the world map's places, the navigator's targets in the field, the
+-- travelers of the character select. The first two (later in the file) install their
+-- handlers into nav_keys and return true when the press is theirs.
 nav_keys = nav_keys or {}
 do
     local up, down = nil, nil
@@ -7798,7 +7626,7 @@ do
         local ok = pcall(RegisterKeyBind, up, function()
             if nav_keys.wm and nav_keys.wm(-1) then return end   -- the world map's places
             if nav_keys.obj and nav_keys.obj(-1) then return end
-            cycle_player_select(-1)
+            M.cs_key("up")
         end)
         log("Bound Page Up cycle: " .. tostring(ok))
     end
@@ -7806,63 +7634,14 @@ do
         local ok = pcall(RegisterKeyBind, down, function()
             if nav_keys.wm and nav_keys.wm(1) then return end   -- the world map's places
             if nav_keys.obj and nav_keys.obj(1) then return end
-            cycle_player_select(1)
+            M.cs_key("down")
         end)
         log("Bound Page Down cycle: " .. tostring(ok))
     end
 end
 
--- Shared one-shot char-select announce: speaks the hovered traveler (when on
--- one), else the cursor cell. Deduped via cs_last_char/cs_last_cell so it can be
--- driven by BOTH the poll loop and the arrow keys with no double-speak -- and so
--- the arrow keys keep char-select working when the poll loop has died. Carries no
--- loop-tick state (no settle/gap, no cs_coord_mute), so it is safe from a keybind.
-local function cs_announce(instance, x, y)
-    if not instance or not x or not y then return end
-    local finding = false
-    pcall(function() finding = (instance.FindingPlayer == true) end)
-    local panel
-    pcall(function() panel = instance.PlayerPanel_147 end)
-    local name = panel and read_text_block(panel, "NameText") or nil
-    local cx, cy = math.floor(x + 0.5), math.floor(y + 0.5)
-    local cell = string.format("%d,%d", cx, cy)
-    if finding and not is_placeholder_name(name) then
-        -- Learn this traveler's cursor position (in the current cursor space) so the
-        -- nearest-character guide (N) can point to it. Averaged over visits.
-        local kk = cs_known[name]
-        if not kk then kk = { sx = 0, sy = 0, n = 0 }; cs_known[name] = kk end
-        kk.sx, kk.sy, kk.n = kk.sx + x, kk.sy + y, kk.n + 1
-        if name ~= cs_last_char then
-            cs_last_char = name
-            cs_last_cell = cell          -- don't read the arrival coords over the name
-            local s = build_player_panel_string(panel) or name
-            if s and s ~= "" then speak(s) end
-        end
-    else
-        cs_last_char = nil
-        if cell ~= cs_last_cell then
-            cs_last_cell = cell
-            speak(trf("%d, %d", cx, cy))
-        end
-    end
-end
-
--- Arrow keybinds. Jobs: (1) diagnostic KEY log; (2) NO-OP FEEDBACK with a
--- reason -- the cursor has momentum, so reversing direction stalls ~3-4 presses
--- (and map edges block it). When a press moves the cursor zero distance we say
--- "reversing" (the press was opposite the last steady direction) or "blocked"
--- (otherwise) plus the held coordinate, so a dead press is never silent and you
--- know WHY; (3) learn each arrow's world direction from steady runs, for the
--- nearest-character guide. Reads only; debounced; does not consume the key.
-local CS_OPP = { UP_ARROW = "DOWN_ARROW", DOWN_ARROW = "UP_ARROW",
-                 LEFT_ARROW = "RIGHT_ARROW", RIGHT_ARROW = "LEFT_ARROW" }
-local cs_press_n    = 0
-local cs_press_last = nil  -- pos string at the previous press, to flag "no move"
-local cs_noop_gen   = 0
-local cs_prev_key   = nil  -- previous arrow press
-local cs_move_key   = nil  -- last arrow that produced steady movement
-local cs_pp_x, cs_pp_y = nil, nil  -- previous press cursor pos (numbers)
-local cs_key_delta  = {}   -- arrow -> {dx,dy} sign of the world movement it causes
+-- The arrow keys (they keep doing what the game has them for): for the radar when one went
+-- down, and a step's look round at once; for the character select that there was one.
 local radar_pump   -- forward decl: assigned in the radar-pump section (field radar driver)
 local bump_arrow_t   = 0.0   -- last arrow keypress time (bump detection, any screen)
 local bump_arrow_key = nil   -- which arrow ("UP_ARROW", ...)
@@ -7875,48 +7654,7 @@ local function on_arrow_log(kname)
     if M.press_spot then pcall(M.press_spot) end
     -- (after the key's own work: M.in_gt)
     if radar_pump then M.in_gt(function() pcall(radar_pump, "key") end) end
-    do return end   -- superseded by the OnCursor* hooks (correct instance + event-driven)
-    if dlg_visible then return end          -- a confirm dialog owns the keys; stay quiet
-    local inst, x, y = cs_live_instance()
-    if not inst or not x or not y then return end
-    cs_press_n = cs_press_n + 1
-    local here = string.format("%.1f,%.1f", x, y)
-    local moved = (cs_press_last == nil) or (here ~= cs_press_last)
-    log(string.format("KEY %s #%d pos=(%s) movedSinceLastPress=%s",
-        kname, cs_press_n, here, tostring(moved)))
-
-    -- Learn this arrow's direction from a steady run (same key as the previous
-    -- press AND the cursor actually moved -> not an overshoot/switch press).
-    if cs_prev_key == kname and moved and cs_pp_x then
-        local dx, dy = x - cs_pp_x, y - cs_pp_y
-        if math.abs(dx) > math.abs(dy) and math.abs(dx) >= 0.5 then
-            cs_key_delta[kname] = { dx = (dx > 0 and 1 or -1), dy = 0 }; cs_move_key = kname
-        elseif math.abs(dy) >= 0.5 then
-            cs_key_delta[kname] = { dx = 0, dy = (dy > 0 and 1 or -1) }; cs_move_key = kname
-        end
-    end
-    cs_prev_key = kname
-    cs_pp_x, cs_pp_y = x, y
-    cs_press_last = here
-
-    -- No-op feedback (debounced): if the cursor hasn't moved ~250ms later, say
-    -- why + the held coordinate, so a dead press is never silent.
-    local px, py, pressed = math.floor(x + 0.5), math.floor(y + 0.5), kname
-    cs_noop_gen = cs_noop_gen + 1
-    local mygen = cs_noop_gen
-    ExecuteWithDelay(250, function() M.in_gt(function()   -- (game thread)
-        if mygen ~= cs_noop_gen then return end          -- superseded by a newer press
-        if dlg_visible then return end                   -- a dialog opened during the wait
-        local i2, x2, y2 = cs_live_instance()
-        if not i2 or not x2 or not y2 then return end
-        local cx2, cy2 = math.floor(x2 + 0.5), math.floor(y2 + 0.5)
-        if cx2 == px and cy2 == py then                  -- cursor never moved
-            local label = (cs_move_key and pressed == CS_OPP[cs_move_key]) and tr("reversing") or tr("blocked")
-            speak(trf("%s, %d, %d", label, cx2, cy2))
-        else
-            cs_announce(i2, x2, y2)       -- moved: announce where we landed (works w/o the loop)
-        end
-    end) end)
+    if M.cs then M.cs.press = true end
 end
 do
     for _, kn in ipairs({ "UP_ARROW", "DOWN_ARROW", "LEFT_ARROW", "RIGHT_ARROW" }) do
@@ -7929,95 +7667,12 @@ do
     end
 end
 
--- Nearest-character guide (bound to N). Points at the closest traveler whose
--- position we've learned (by hovering it, or cycling Page Up/Down which moves
--- the cursor onto each). It speaks the ARROW KEYS to press to get there --
--- learned from your own movement, so it's correct regardless of the map's odd
--- axis orientation -- plus the traveler's coordinates.
-local CS_KEYWORD = { UP_ARROW = "up", DOWN_ARROW = "down",
-                     LEFT_ARROW = "left", RIGHT_ARROW = "right" }
--- Arrow->direction mapping for the full-map cursor space (cs_cursor_pos = on-screen
--- cursor MINUS map scroll, which negates BOTH axes vs the raw scroll the old table
--- was measured against): RIGHT=+X, LEFT=-X, DOWN=+Y, UP=-Y. Confirmed live --
--- pressing Left took the cursor x from 17 to -33, i.e. Left decreases x.
-local CS_KEY_DEFAULT = { UP_ARROW = { dx = 0, dy = -1 }, DOWN_ARROW = { dx = 0, dy = 1 },
-                         LEFT_ARROW = { dx = -1, dy = 0 }, RIGHT_ARROW = { dx = 1, dy = 0 } }
-local function cs_key_toward(axis, want)
-    for kn, d in pairs(cs_key_delta) do             -- learned (authoritative)
-        if axis == "x" and d.dx == want then return kn end
-        if axis == "y" and d.dy == want then return kn end
-    end
-    for kn, d in pairs(CS_KEY_DEFAULT) do            -- observed-default fallback
-        if axis == "x" and d.dx == want then return kn end
-        if axis == "y" and d.dy == want then return kn end
-    end
-    return nil
-end
--- Full-map cursor position = on-screen cursor (PlayerSelectCursor_41 render
--- transform, clamped +/-100) minus the map scroll (PlayerPositionMoved). Both the
--- cursor announce and the N guide use this so they share one coordinate space.
-cs_cursor_pos = function(inst)
-    if not inst then return nil, nil end
-    local cx, cy, mx, my
-    pcall(function() local t = inst.PlayerSelectCursor_41.RenderTransform.Translation; cx = t.X; cy = t.Y end)
-    pcall(function() local p = inst.PlayerPositionMoved; mx = p.X; my = p.Y end)
-    if type(cx) ~= "number" or type(cy) ~= "number" then return nil, nil end
-    return cx - (type(mx) == "number" and mx or 0), cy - (type(my) == "number" and my or 0)
-end
-
-local function announce_nearest()
-    local inst = cs_live_instance()
-    if not inst then return end
-    local cx, cy = cs_cursor_pos(inst)   -- same full-map cursor space as the announce
-    if not cx or not cy then return end
-
-    -- Travelers in cursor space, known from screen-open with NO navigation:
-    -- anchor (ItemPlayerPosition, populates shortly after open) + the measured
-    -- constant offset that maps the anchor frame onto the cursor frame. Page
-    -- Up/Down's learned centroids (cs_known) override per-traveler with the exact
-    -- measured spot, so the guide self-corrects if the offset is ever off.
-    cs_load_positions(inst)            -- retry until the anchors populate
-    local by_name = {}
-    if cs_item_positions then
-        for _, a in ipairs(cs_item_positions) do
-            if a.name then
-                by_name[a.name] = { x = a.x + CS_ANCHOR_OFF_X, y = a.y + CS_ANCHOR_OFF_Y, name = a.name }
-            end
-        end
-    end
-    for nm, k in pairs(cs_known) do
-        if k.n > 0 then by_name[nm] = { x = k.sx / k.n, y = k.sy / k.n, name = nm } end
-    end
-    local cand = {}
-    for _, c in pairs(by_name) do cand[#cand + 1] = c end
-    if #cand == 0 then
-        speak(tr("No characters mapped yet. Give it a second, then try again."))
-        return
-    end
-
-    local bN, bD, tx, ty
-    for _, c in ipairs(cand) do
-        local d = math.sqrt((c.x - cx) ^ 2 + (c.y - cy) ^ 2)
-        if not bD or d < bD then bN, bD, tx, ty = c.name, d, c.x, c.y end
-    end
-    local who = (bN and bN ~= "" and bN ~= "nil") and bN or tr("Character")
-    if bD < 30 then speak(trf("%s, here", who)); return end
-    local dx, dy = tx - cx, ty - cy
-    local parts = {}
-    if math.abs(dy) >= 20 then local kw = cs_key_toward("y", dy > 0 and 1 or -1); if kw then parts[#parts + 1] = tr(CS_KEYWORD[kw]) end end
-    if math.abs(dx) >= 20 then local kw = cs_key_toward("x", dx > 0 and 1 or -1); if kw then parts[#parts + 1] = tr(CS_KEYWORD[kw]) end end
-    if #parts > 0 then
-        speak(trf("%s, %s. At %d, %d", who,
-            table.concat(parts, tr(" and ")), math.floor(tx + 0.5), math.floor(ty + 0.5)))
-    else
-        speak(trf("%s, at %d, %d", who, math.floor(tx + 0.5), math.floor(ty + 0.5)))
-    end
-end
+-- N: where the eight travelers of the character select are
 do
     local k = nil
     pcall(function() k = Key.N end)
-    local ok = k and pcall(RegisterKeyBind, k, announce_nearest)
-    log("Bound nearest-character (N): " .. tostring(ok))
+    local ok = k and pcall(RegisterKeyBind, k, function() M.cs_key("list") end)
+    log("Bound travelers around (N): " .. tostring(ok))
 end
 
 -- Manual "what am I on now" — walks the scene_widgets registry to find
@@ -8037,7 +7692,7 @@ pcall(RegisterKeyBind, Key.F10, { ModifierKey.CONTROL }, function()
     if result_label then
         last_spoken_class = result_class
         last_polled_class = result_class
-        speak(result_label)
+        speak(tr(result_label))
     elseif last_spoken_class then
         speak(tr(SCENE_LABELS[last_spoken_class] or last_spoken_class))
     else
@@ -22431,41 +22086,5 @@ local function install_talk_hook(attempt)
     end
 end
 ExecuteWithDelay(2000, function() install_talk_hook(1) end)
-
--- Char-select cursor: hook the game's OnCursor{Up,Down,Left,Right} input events.
--- The callback's Context is the LIVE instance the game is driving (fixes the old
--- wrong-instance read), and it fires via ProcessInternal -- independent of the
--- poll loop (the decoupling). The move lands a frame later (UpdateInputMove in
--- Tick), so we read the settled position after a short delay, then announce the
--- hovered traveler / cursor cell, or report a no-move (blocked / reversing).
-local cs_cursor_hooked = false
-local cs_cursor_gen    = 0
-local function on_cursor_hook(dir)
-    return function(Context)
-        local inst = Context and Context:get()
-        if not inst then return end
-        cs_cursor_gen = cs_cursor_gen + 1
-        local mygen = cs_cursor_gen
-        ExecuteWithDelay(140, function() M.in_gt(function()   -- (game thread)
-            if mygen ~= cs_cursor_gen then return end        -- superseded by a newer press
-            if dlg_visible then return end                    -- a dialog owns input
-            -- Full-map cursor position (on-screen cursor minus map scroll; see
-            -- cs_cursor_pos). Announce the hovered traveler / cursor cell.
-            local x, y = cs_cursor_pos(inst)
-            if x and y then cs_announce(inst, x, y) end
-        end) end)
-    end
-end
-local function try_hook_cursor()
-    if OP1_NO_CS then return end
-    if cs_cursor_hooked then return end
-    if not cs_instance then ExecuteWithDelay(1000, try_hook_cursor); return end  -- wait for the BP to load
-    cs_cursor_hooked = true
-    for _, dir in ipairs({ "Up", "Down", "Left", "Right" }) do
-        pcall(RegisterHook, "/Game/UI/Title/BP/Scene/TitlePlayerSelect.TitlePlayerSelect_C:OnCursor" .. dir, M.fg_guard(on_cursor_hook(dir)))
-    end
-    log("char-select cursor hooks registered")
-end
-ExecuteWithDelay(3000, try_hook_cursor)
 
 return M

@@ -172,7 +172,7 @@ there is no search.
 ### Character select
 
 **Page Up / Page Down**, the **arrow keys** and **N**, see
-[Character select](#character-select-choose-your-character) below.
+[Choosing your first traveler](#choosing-your-first-traveler) below.
 
 ### Controller
 
@@ -191,8 +191,8 @@ triggers. Everything else stays the game's.
 
 On the world map, the right stick left / right picks the places (like Page Up / Down;
 up / down stays the game's zoom), L3 / R3 go to the previous / next list (like Home / End)
-and LT says the route. At character select the right stick jumps to the previous / next
-traveler. A button you give to a game action in the game's gamepad options stays the
+and LT says the route. At the character select the right stick goes to the previous / next
+traveler, like the game's own LB / RB. A button you give to a game action in the game's gamepad options stays the
 game's.
 
 ### Developer keys
@@ -399,51 +399,42 @@ breaks, knock-outs, status effects and the results with drops.
 Weaknesses come in the game's own tile order, with the unknown ones in place (“weak to
 2 unknown, Dark”), so you can tell what an unknown one can still be.
 
-## Character select (“Choose your character”)
+## Choosing your first traveler
 
-This is the opening screen where you pick your starting traveler. It is a
-free-cursor world map with the eight travelers placed around it. There are two
-ways to get around, and they work together.
-
-### Cycling — the reliable way to choose
+*New Game* opens a map with the eight travelers spread over it. You move a cursor between
+them, and the traveler it is on shows their name, job and introduction. The one you choose
+is the one whose story you begin with.
 
 | Key | Action |
 |-----|--------|
-| **Page Down** | Jump to the next traveler |
-| **Page Up** | Jump to the previous traveler |
+| **Page Down / Page Up** | Straight to the next / previous traveler |
+| **O / Q** | The same with the game's own keys (RB / LB on a controller) |
+| **Arrow keys** or **W A S D** | Move the cursor freely (left stick on a controller) |
+| **N** | Where all eight are from here, the nearest first |
+| **Enter** or **E** | Choose the traveler the cursor is on; the game asks once more |
+| **Backspace** or **Escape** | Back to the title screen |
 
-Each press snaps directly onto a traveler and reads their **name, job, path
-action, and talent** (e.g. *“Ophilia. Cleric. Path action: Guide. Talent:
-Summon”*). This is the dependable way to land exactly on someone — then confirm
-with the game's normal accept button. If you only want to pick a character,
-use this.
+If you only want to hear about the travelers and pick one, Page Down is all you need: it
+goes through all eight and always lands exactly on one.
 
-### Free cursor — spatial exploration
+To explore the map, hold an arrow key. The cursor moves at a steady speed and stops when
+you let go, and close to a traveler it is drawn to them, so you needn't hit them exactly.
 
-| Key | Action |
-|-----|--------|
-| **Arrow keys** | Move the cursor around the map |
-| **N** | Guide to the **nearest** traveler |
+What you hear:
 
-- As you move, it speaks your **coordinates** when the cursor settles, and a
-  traveler's full info when the cursor lands on one.
-- **N** announces the closest traveler, **the arrow keys to press to reach
-  them**, and their coordinates — e.g. *“Cyrus, up and left. At -70, 40.”* This
-  works for all eight from the start; passing over a traveler refines it.
-- If a press does **not** move the cursor, it tells you why — **“reversing”**
-  (you changed direction and the cursor is bleeding off momentum — keep
-  pressing) or **“blocked”** (e.g. a map edge) — followed by your coordinates,
-  so a press is never silent.
-
-### Known limitations
-
-- The cursor is **momentum-driven**: reversing direction stalls for ~3–4 presses
-  before it turns, and it moves in large steps. Precise free-cursor positioning
-  is therefore difficult — for actually selecting a traveler, prefer
-  **Page Up / Page Down**.
-- The "up / down / left / right" guidance assumes the default arrow→map mapping
-  and self-corrects as you move; if a direction ever comes out reversed, it will
-  fix itself after you move that way once.
+- **On a traveler**: name, job, path action, talent and the introduction shown beside them,
+  as in “Ophilia. Cleric. Path Action: Guide. Talent: Summon”, followed by a few sentences
+  about her. The next key press cuts it short.
+- **Anywhere else**: the nearest traveler and the way there, as in “Nearest: Cyrus, right
+  and a little up”. While the same traveler stays the nearest, the next steps give only the
+  way: “a little up”. “A little” is a tap or two, “far” is most of a second or more with the
+  key held.
+- **While you hold a key**: just the names of the travelers you pass. Everything else comes
+  when you let go.
+- **At the edge of the map**: “left edge of the map” and the like, before the nearest
+  traveler.
+- **Enter where nobody is**: “No traveler here” and the nearest one. The game itself does
+  nothing there.
 
 ## How it works
 
@@ -452,7 +443,7 @@ use this.
   `scripts/Mods/OP1Access/Scripts/main.lua`. It finds the focused screen through the
   game's UI manager (its active stack), reads the widgets' fields, and hooks a few
   Blueprint functions (talking to a person, the battle's damage numbers and action
-  banner, the character select's cursor).
+  banner, Enter at the character select).
   Its screen polls run every 50 ms; everything that calls into the game runs on the
   game's own thread.
 - **`OP1AccessShim.dll`** is a small Lua C extension with **Prism** (MPL-2.0) linked
