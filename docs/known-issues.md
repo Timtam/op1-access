@@ -1020,6 +1020,24 @@ Open:
 
 ## Navigation
 
+- **The guide sounded like a door wherever it led: by the user's logs and the tests, not
+  heard yet (2026-12-23).** User: "when I look for a way with Shift + Backspace, it always
+  plays the door sound, wherever I actually go." The guide took its sound from the goal of
+  the leg (`NV.goal.cat`): the door's for a target in a house (cat "door"), the exit's for
+  everything without a radar sound -- all map markers, a passage, a step through a doorway.
+  The three guides in the logs of 2026-12-22 led to a building, a hidden item (a marker)
+  and an inn in a house: door, exit, door. Now the target's own sound goes along with the
+  request (`NV.guide_req`, `NV.guide_cue`) through every leg, a passage plan's too. A
+  marker sounds like what its icon is pinned to (`cue` in `M.minimap_markers`): a hidden
+  item like a chest, a person like a person, an exit like an exit. A save point, a story
+  spot, a boss fight and an object to examine have no radar sound: `marker.flac` (cue 13), a
+  struck bar at 880 Hz made of four sines and a click. People play at the places' level
+  (cue 14, `npc.flac` again): on the radar they are 8 dB under them at your ear. In a log:
+  `GUIDE start ... cat=door sound=shop`.
+  - Found on the way: a plan through passages, stopped and resumed, went on as it had
+    begun (`V.guide`), so Shift + Backspace walked and Backspace guided. The key decides now
+    (`NV.via_resume`).
+
 - **A hidden sound goes by the way round what hides it: by the user's log and offline, not
   heard yet (2026-12-22).** User in Nordkamp: "beside the door on my right, of the house I
   just left, there is one more, but it is hard to place, or it seems to move away from me,

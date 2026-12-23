@@ -125,8 +125,9 @@ Source     g_src[MAX_SOURCES];
 float      g_lx = 0, g_ly = 0, g_lz = 0;   // listener world position
 std::mutex g_mtx;
 
-constexpr int NUM_CUES = 13;                // cue types 0..9 (chest/exit/npc/building/shop/wall/bump/door/pathaction/talk),
-                                            // 10..12 the walls to the right, behind and to the left (5: ahead)
+constexpr int NUM_CUES = 15;                // cue types 0..9 (chest/exit/npc/building/shop/wall/bump/door/pathaction/talk),
+                                            // 10..12 the walls to the right, behind and to the left (5: ahead),
+                                            // 13, 14 the guide's: a map marker's sound, people at its level
 float* g_cueBuf[NUM_CUES] = { nullptr };    // decoded mono @ SR samples per category (null = generated tone)
 int    g_cueLen[NUM_CUES] = { 0 };
 bool   g_cueLoop[NUM_CUES] = { false };     // plays without an end instead of in pings
@@ -174,6 +175,8 @@ float cue_freq(int cueType) {
         case 2:  return 698.0f;  // npc
         case 3:  return 294.0f;  // building entrance (low "doorway")
         case 4:  return 880.0f;  // shop (high)
+        case 13: return 1047.0f; // the guide to a marker without a radar sound of its own
+        case 14: return 698.0f;  // the guide to a person: as the radar's
         case 5:  return 336.0f;  // the walls, only without a wall file: ahead the highest...
         case 10: return 238.0f;  // ...to the right...
         case 12: return 168.0f;  // ...to the left...

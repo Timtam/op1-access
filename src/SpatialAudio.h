@@ -94,7 +94,7 @@ void SA_SetSourcePath(int id, float x, float y, float z, float pathLen, float ga
 // ~100 ms. Its reverb send stays. Open again when the source is switched off.
 void SA_SetOcclusion(int id, float gain, float cutoffHz);
 
-// Load a custom cue sound for a category (cueType 0..12) from a file. Format is
+// Load a custom cue sound for a category (cueType 0..14) from a file. Format is
 // auto-detected: WAV, FLAC, or MP3 (FLAC/MP3 keep files small). Decoded to mono at
 // the engine rate and played per ping in place of the generated tone. The silence after
 // the sound is cut off; with targetLufs (a number) the cue is leveled to that loudness

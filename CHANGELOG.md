@@ -88,6 +88,15 @@ turns that section into the next version and uses it as the release notes.
   stays where it is while you walk by.
 - Invisible barriers no longer muffle like thick rock, and a shop behind a wall no longer
   goes nearly silent.
+- The guide (Shift + Backspace) sounds like the target you chose. It took its sound from the
+  next stop on the way: for everything inside a house that was the house's door, and every
+  map marker sounded like an exit, so you heard a door wherever you went. Now a chest sounds
+  like a chest and an inn like a shop from the first step, through doors and passages too.
+  Hidden items sound like chests and marked people like people. Save points, story spots,
+  boss fights and objects to examine have a new sound, a small bell (`marker.flac`). People
+  are louder than on the radar, where many of them sound at once.
+- A way through several passages that you stopped goes on as the key you press says:
+  Backspace walks, Shift + Backspace guides. It used to go on the way it had begun.
 
 ### Battles
 

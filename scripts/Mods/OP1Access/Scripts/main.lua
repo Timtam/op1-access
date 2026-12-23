@@ -8591,6 +8591,12 @@ local beacon_slotof = {}   -- stable beacon_objs index -> shim slot (declick: on
 local BEACON_RANGE   = 2500     -- fixed audible radius (world units, each direction)
 local BEACON_HARDCAP = 28       -- object beacons use slots 0..27; 28..31 reserved for wall radar
 local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- category -> shim cue/freq
+-- THE GUIDE's sound for each kind of target (NV.guide_cue, Shift+Backspace): the radar's own,
+-- but people as loud as the places (cue 14, npc.* once more: on the radar they are ~11 dB
+-- under them, being many in a town; here only one sound plays), and "marker" (cue 13,
+-- marker.*) for what a map marker stands for without a radar sound of its own: a save point,
+-- the story's spots, boss fights, objects to examine.
+M.GUIDE_CUE = { chest = 0, exit = 1, npc = 14, building = 3, shop = 4, marker = 13 }
 
 -- Custom cue assets: drop chest/exit/npc/building/shop/wall .flac|.mp3|.wav into the
 -- mod's Assets/ folder and they replace the generated tones (played at the same
@@ -8598,7 +8604,8 @@ local CAT_CUE = { chest = 0, exit = 1, npc = 2, building = 3, shop = 4 }  -- cat
 -- to tones. Loaded once, lazily.
 local ASSET_DIR = M.mod_dir_abs() .. "Assets\\"   -- (Mods\OP1Access\ or ue4ss\Mods\OP1Access\)
 local CUE_FILE  = { [0] = "chest", [1] = "exit", [2] = "npc", [3] = "building", [4] = "shop", [5] = "wall", [6] = "bump", [7] = "door",
-                    [8] = "pathaction", [9] = "talk", [10] = "wall", [11] = "wall", [12] = "wall" }
+                    [8] = "pathaction", [9] = "talk", [10] = "wall", [11] = "wall", [12] = "wall",
+                    [13] = "marker", [14] = "npc" }   -- (the guide's: M.GUIDE_CUE)
 local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep files small
 -- THE OBJECTS' LEVELS (2026-12-16, user: "can it be that the passages' sounds aren't heard
 -- as far as the chests'?"). They were: the shim scaled every cue to the same PEAK, and with
@@ -8610,7 +8617,11 @@ local CUE_EXTS  = { "flac", "mp3", "wav" }   -- preference order; FLAC/MP3 keep 
 -- one-shots (bump, door, ...) keep a peak of 0.9. The shim also cuts the files' silence
 -- after the sound (up to a second): a cue never starts again before its end, so it held
 -- passages, buildings and shops at one ping in ~1.6 s whatever the distance.
-local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4 }
+-- (13, 14: the guide's marker and people, as loud as the places at your ear, rendered 1.5 m
+-- off: chest -15.3 LUFS, exit -15.0, building -15.3, shop -18.2; the marker's bell -15.0 --
+-- the ear gains 3 dB on its middle tones --, people -17.1, on the radar -23.6. npc.flac's
+-- short click gets no louder, its peak is at the limit.)
+local CUE_LUFS  = { [0] = -16.4, [1] = -16.4, [2] = -27.2, [3] = -16.4, [4] = -16.4, [13] = -19.3, [14] = -16.4 }
 -- THE WALLS' SOUND (2026-12-22, user: a wall.flac, "much quieter than all the other sounds,
 -- so that it is pleasant to hear"; "it is to run on in a loop, differ between the walls by
 -- the pitch alone, and get louder and quieter by how far they are"). One file, loaded once
@@ -8640,7 +8651,7 @@ local function load_cues()
         walls[w.cue] = { name = name, pitch = 2 ^ (w.st / 12) }
         CUE_LUFS[w.cue] = M.WALL_LUFS + w.trim
     end
-    for ct = 0, 12 do
+    for ct = 0, 14 do
         local w = walls[ct]
         for _, ext in ipairs(CUE_EXTS) do
             local ok, sec, filesec, lufs, gdb = false, nil, nil, nil, nil
@@ -8652,7 +8663,7 @@ local function load_cues()
                 if type(sec) == "number" and type(filesec) == "number" and type(lufs) == "number" and type(gdb) == "number" then
                     log(string.format("CUE %s <- %s: %.2f s of %.2f, %.1f LUFS %+.1f dB%s%s", CUE_FILE[ct], ext, sec, filesec,
                         lufs, gdb, CUE_LUFS[ct] and string.format(" (to %.1f)", CUE_LUFS[ct]) or " (peak)",
-                        w and string.format(", loop %s, pitch x%.2f", w.name, w.pitch) or ""))
+                        w and string.format(", loop %s, pitch x%.2f", w.name, w.pitch) or (ct >= 13 and ", the guide's" or "")))
                 else
                     log("CUE " .. CUE_FILE[ct] .. " <- " .. ext)
                 end
@@ -12452,7 +12463,7 @@ local function nav_build_list()
                     -- (h: the actor's handle -- gone, the list is stale: NV.list_stale)
                     NV.list[#NV.list + 1] = { actor = m.actor, h = m.actor and M.handle(m.actor) or nil,
                         pos = { x = m.x, y = m.y, z = m.z },
-                        cat = c.name, name = m.label, walkcat = m.walkcat, known = true,
+                        cat = c.name, name = m.label, walkcat = m.walkcat, cue = m.cue, known = true,
                         d = math.sqrt((m.x - px) ^ 2 + (m.y - py) ^ 2) }
                 end
             end
@@ -16477,8 +16488,10 @@ NV.via_watch = function()
     local px, py = read_actor_pos(p)
     if px then V.lx, V.ly = px, py end
 end
--- Backspace with a plan going (nav_walk_start): on with its leg. -> true when it went on
-NV.via_resume = function()
+-- Backspace with a plan going (nav_walk_start): on with its leg -- walked or guided as the
+-- key pressed now says, however the plan began (until 2026-12-23 always as it began).
+-- -> true when it went on
+NV.via_resume = function(guide)
     local V = NV.via
     if not V then return false end
     local lv = M.level_id()
@@ -16487,6 +16500,7 @@ NV.via_resume = function()
         return false
     end
     NV.paused = nil
+    V.guide = guide and (V.guide or NV.guide_cue(V.tgt)) or nil
     log(string.format("VIA on with leg %d of %d", V.step, #V.path))
     NV.via_leg()
     return true
@@ -17376,7 +17390,8 @@ local function nav_walk_start(quiet, guide)
     -- main menu closed, and with a target it would have walked off (2026-11-14)
     if quiet and os.clock() - (M.unexplore_t or -9) < 0.6 then return end
     -- THE GUIDE leading: either key stops it. Else this start plans for the guide
-    -- (Shift+Backspace) or for a walk -- the flag is read where the route is handed over
+    -- (Shift+Backspace) or for a walk -- NV.guide_req is read where the route is handed over:
+    -- nil = a walk, else the guide, with this sound (the target's: NV.guide_cue, below)
     -- (a plan's leg stopped by hand: a jump after this is no passage of it, NV.via_watch)
     if NV.via and (NV.guide or nav_walking or NV.route or NV.door_auto) then NV.via.stopped = true end
     if NV.guide then NV.guide_stop(tr("Guide stopped")); NV.guide_req = nil; return end
@@ -17393,7 +17408,7 @@ local function nav_walk_start(quiet, guide)
     if world_susp then speak(M.battle_now and tr("In battle") or tr("Scene running, try again after")); return end
     -- a walk through the level's passages cut short (a battle, a stop): on with its leg,
     -- before the list after a passage's jump counts as stale (NV.via_resume)
-    if NV.via and NV.via_resume() then return end
+    if NV.via and NV.via_resume(guide) then return end
     -- after a teleport: never walk to a target of the part we left (NV.list_stale)
     if #NV.list > 0 and NV.list_stale(true) and NV.list_refresh() then
         if #NV.list == 0 then speak(tr("Targets changed, none here")); return end
@@ -17402,6 +17417,7 @@ local function nav_walk_start(quiet, guide)
     end
     local t = nav_target()
     if not t then speak(tr("No target selected")); return end
+    if guide then NV.guide_req = NV.guide_cue(t) end   -- (kept through every leg on the way there)
     local p = get_player_obj(); if not p then speak(tr("No player")); return end
     local px, py, pz = read_actor_pos(p)
     local ox, oy, oz = NV.tpos(t)
@@ -17515,25 +17531,36 @@ end
 -- Shift+Backspace plans like Backspace (nav_walk_start: a building's door first, people,
 -- floors), but nav_walk_begin_path hands the route to the guide: ONE ping at the route's
 -- next waypoint -- the target's own category sound -- that moves on as you reach each;
--- the route's legs have a clear line, so walking straight at the sound works. Every other
+-- the route's legs have a clear line, so walking straight at the sound works. (Its sound
+-- came from the leg's goal until 2026-12-23, user: "always the door sound, wherever I
+-- actually go": for everything in a house the door's, for every marker the exit's.) Every other
 -- object ping is quiet meanwhile (beacon_step, M.guide_on); walls, bumps and the door
 -- chirp stay. Far off the route for 3 s: planned again from where you are. At the end
 -- "Arrived". Stopped by Shift+Backspace or Backspace, and silently by another level (its
 -- points are the old one's). Paused with the radar (menus, scenes, battles): nav_tick.
 M.GUIDE_SLOT = BEACON_HARDCAP - 1   -- (the last object slot: beacon_step leaves it to the guide)
 NV.GUIDE_REACH, NV.GUIDE_OFF, NV.GUIDE_OFF_T = 90, 350, 3.0
+-- the sound of a target (an entry of the navigator's list): its category's, a marker's by
+-- what it stands for (M.minimap_markers' cue)
+NV.guide_cue = function(t)
+    return M.GUIDE_CUE[t and (t.cue or t.cat)] or M.GUIDE_CUE.marker
+end
 NV.guide_begin = function(pts, label, pre)
+    local cue = NV.guide_req
     NV.guide_req = nil
     local total = 0
     for i = 2, #pts do total = total + math.sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].y - pts[i - 1].y) ^ 2) end
     local cat = NV.goal and NV.goal.cat
-    NV.guide = { pts = pts, wp = 2, level = M.level_id and M.level_id() or nil, t0 = os.clock(),
-        cue = CAT_CUE[cat] or (cat == "door" and CAT_CUE.building) or CAT_CUE.exit }
+    if type(cue) ~= "number" then cue = M.GUIDE_CUE.marker end
+    NV.guide = { pts = pts, wp = 2, level = M.level_id and M.level_id() or nil, t0 = os.clock(), cue = cue }
     M.guide_on = true
     -- (its slot may have held an object behind a wall: the route's next point is in sight)
     if shim and shim.AudioSetOcclusion then pcall(shim.AudioSetOcclusion, M.GUIDE_SLOT, 1.0, M.OCC_OPEN or 21000) end
     if shim and shim.AudioSetSourcePath then pcall(shim.AudioSetSourcePath, M.GUIDE_SLOT, 0, 0, 0, 0, 0, 21000) end
-    log(string.format("GUIDE start %s wps=%d total=%d cat=%s", tostring(label), #pts, math.floor(total), tostring(cat)))
+    local sound = "?"
+    for k, v in pairs(M.GUIDE_CUE) do if v == cue then sound = k end end
+    log(string.format("GUIDE start %s wps=%d total=%d cat=%s sound=%s", tostring(label), #pts, math.floor(total),
+        tostring(cat), sound))
     speak((pre or "") .. trf("Guiding, %s, total %d", label, math.floor(total + 0.5)))
 end
 NV.guide_stop = function(msg)
@@ -20337,7 +20364,11 @@ M.minimap_markers = function(pz)
         -- a story event's spot: the walker walks INTO it (walkcat "event")
         local walkcat = (ic.type == 14 or ic.type == 15) and "exit" or nil
         if events[aaddr] then label, walkcat = trf("%s place", kind), "event" end
-        out[#out + 1] = { actor = actor, x = x, y = y, z = z, label = label, walkcat = walkcat }
+        -- what it stands for, for the guide's sound (NV.guide_cue): a hidden item is a chest, a
+        -- marked person a person -- not a save point's book, which is one to the game (types 1, 16)
+        local cue = (ic.type == 5 and "chest") or (exitish and "exit")
+            or (npcs[aaddr] and ic.type ~= 1 and ic.type ~= 16 and "npc") or nil
+        out[#out + 1] = { actor = actor, x = x, y = y, z = z, label = label, walkcat = walkcat, cue = cue }
     end
     return M.emotion_markers(M.event_markers(out))
 end
@@ -20659,7 +20690,7 @@ M.emotion_markers = function(out)
         if not have[b.addr] then
             have[b.addr] = true
             local label = M.bubble_label(b)
-            out[#out + 1] = { actor = b.o, x = b.x, y = b.y, z = b.z, label = label }
+            out[#out + 1] = { actor = b.o, x = b.x, y = b.y, z = b.z, label = label, cue = "npc" }
             said[#said + 1] = string.format("%s (%d at %.0f,%.0f,%.0f)", label, b.em, b.x, b.y, b.z)
         end
     end

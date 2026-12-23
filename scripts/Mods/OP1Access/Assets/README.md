@@ -12,6 +12,8 @@ walls are the exception: their sound runs on without a break (see "The wall soun
     npc        NPCs
     building   building entrances
     shop       shops
+    marker     only with the guide (Shift + Backspace): a map marker that is no chest,
+               person or exit -- a save point, a story spot, a boss fight, something to examine
     wall       wall radar (the walls ahead, behind and to both sides)
     bump       plays once when you walk INTO a wall (a built-in thud is used if absent)
     door       plays once when you pass through a door / area transition (built-in
@@ -46,7 +48,8 @@ One file for all four sides, played as an endless loop while there is a wall wit
 - Make categories sound DISTINCT (different timbre/pitch) so they're easy to tell apart.
 - Mono or stereo both work (downmixed to mono, then spatialized).
 - The level is up to the mod: it brings every object sound to the same loudness (chests,
-  exits, buildings and shops alike, people about 11 dB under them), measured over the
+  exits, buildings and shops alike, people about 11 dB under them, but with the guide as
+  loud as the others as far as their file allows), measured over the
   loudest 400 ms the way loudness meters do (EBU R128 momentary loudness), so a short sound
   plays as loud as a long one. The walls get their own, much quieter level; the other
   sounds (bump, door, ...) get the same peak.

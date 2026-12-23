@@ -3,7 +3,8 @@
 // scripts/build-shim.cmd). It checks the walls' sound (2026-12-22, user: "much quieter than
 // all the other sounds", "it is to run on in a loop, differ between the walls by the pitch
 // alone, and get louder and quieter by how far they are") with the levels and pitches
-// main.lua gives them and the sounds the mod ships:
+// main.lua gives them and the sounds the mod ships -- and the guide's two sounds of its own
+// (2026-12-23, Shift+Backspace: a map marker's, people as loud as the places):
 //   radar_render_test.exe <main.lua> <Assets folder>
 #define MA_NO_WASAPI   // (miniaudio's silent device only)
 #define MA_NO_DSOUND
@@ -88,10 +89,10 @@ int main(int argc, char** argv) {
     const std::string assets = std::string(argv[2]) + "/";
     const float wallLen = (float)number("local WALL_LEN  = "), objLen = (float)number("local BEACON_RANGE   = ");
     const float wallLufs = (float)number("M.WALL_LUFS = ");
-    float objSlope = 0.0f, wallSlope = 0.0f, objLufs[5] = {};
+    float objSlope = 0.0f, wallSlope = 0.0f, objLufs[5] = {}, markerLufs = 0.0f, guideNpcLufs = 0.0f;
     if (std::sscanf(after("M.RADAR_SLOPE, M.WALL_SLOPE = "), "%f, %f", &objSlope, &wallSlope) != 2 ||
-        std::sscanf(after("local CUE_LUFS  = {"), " [0] = %f, [1] = %f, [2] = %f, [3] = %f, [4] = %f",
-                    &objLufs[0], &objLufs[1], &objLufs[2], &objLufs[3], &objLufs[4]) != 5) {
+        std::sscanf(after("local CUE_LUFS  = {"), " [0] = %f, [1] = %f, [2] = %f, [3] = %f, [4] = %f, [13] = %f, [14] = %f",
+                    &objLufs[0], &objLufs[1], &objLufs[2], &objLufs[3], &objLufs[4], &markerLufs, &guideNpcLufs) != 7) {
         std::printf("FAIL main.lua's slopes or CUE_LUFS read differently\n");
         return 1;
     }
@@ -182,16 +183,28 @@ int main(int argc, char** argv) {
     // much quieter than everything else at the same distance (the objects' loudest 0.4 s)
     room(false);
     {
-        double quietest = 1e9;
-        for (int c = 0; c < 5; ++c) {
+        auto loudest = [&](int c) {   // a cue's loudest 0.4 s, 1.5 m ahead on the right
             SA_SetSource(0, 1, 106.0f, 106.0f, 0, c);
             const std::vector<double> l = loudness(render(1.7), 0.0, 0.1);
             double best = -1e9;
             for (size_t k = 0; k + 4 <= l.size(); ++k) best = std::max(best, mean_power(std::vector<double>(l.begin() + k, l.begin() + k + 4)));
-            quietest = std::min(quietest, best);
             all_off();
-        }
+            return best;
+        };
+        double object[5], quietest = 1e9;
+        for (int c = 0; c < 5; ++c) quietest = std::min(quietest, object[c] = loudest(c));
         check(quietest - by[0][2] > 10.0, "1.5 m: under the quietest object's sound by (dB)", quietest - by[0][2], 10.0, 60.0);
+
+        // THE GUIDE (Shift+Backspace) plays the target's own sound: a marker's like the places',
+        // a person's louder than the radar's (there people are 11 dB under the places)
+        if (!SA_LoadCue(13, (assets + "marker.flac").c_str(), markerLufs, 1.0f, 0, nullptr)) { std::printf("FAIL no marker.flac\n"); ++g_fail; }
+        if (!SA_LoadCue(14, (assets + "npc.flac").c_str(), guideNpcLufs, 1.0f, 0, nullptr)) { std::printf("FAIL no npc.flac for the guide\n"); ++g_fail; }
+        const double marker = loudest(13), person = loudest(14);
+        std::printf("     1.5 m off: chest %.1f, exit %.1f, building %.1f, shop %.1f, marker %.1f, person %.1f, the radar's person %.1f LUFS\n",
+                    object[0], object[1], object[3], object[4], marker, person, object[2]);
+        check(std::fabs(marker - object[0]) < 1.0, "the guide to a marker: as loud as to a chest (dB over it)", marker - object[0], -1.0, 1.0);
+        check(person > object[2] + 5.0, "the guide to a person: louder than the radar's people by (dB)", person - object[2], 5.0, 11.0);
+        check(std::fabs(person - object[0]) < 3.0, "  and not far from the places (dB over the chest)", person - object[0], -3.0, 3.0);
     }
 
     // switched off (main.lua mutes with zeros, cue type 0 = the chest's): it fades out as it
