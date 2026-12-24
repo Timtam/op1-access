@@ -1276,8 +1276,7 @@ local function poll_title_selection(active_cls)
     last_select_owner = active_cls
     last_select_value = sel
 
-    -- (an entry of our own first: the game's lists of labels end before it, M.learn)
-    local label = M.learn_label and M.learn_label(active_cls, sel) or resolve_menu_item_label(instance, sel, cfg)
+    local label = resolve_menu_item_label(instance, sel, cfg)
     log(string.format("Item selection: %s idx=%d label=%s", active_cls, sel, tostring(label)))
     M.say_item(label or trf("Item %s", tostring(sel)))
 end
@@ -3811,6 +3810,7 @@ do
         return optDT
     end
     M.poll_options = function()
+        if M.learn and M.learn.h then return end   -- (the list of the mod's sounds lies over it)
         local m2
         for i = 1, #scene_widgets do
             local e = scene_widgets[i]
@@ -3828,9 +3828,13 @@ do
                 if vis and not m2 then m2 = e[1] end
             end
         end
-        if not m2 then lastCat, lastRow, lastEntered = nil, nil, nil; return end
+        if not m2 then lastCat, lastRow, lastEntered, M.opt_again = nil, nil, nil, nil; return end
         local active = false; pcall(function() active = m2.IsActive and true or false end)
-        if not active then lastCat, lastRow, lastEntered = nil, nil, nil; return end
+        if not active then lastCat, lastRow, lastEntered, M.opt_again = nil, nil, nil, nil; return end
+        if M.opt_again then   -- (back from the list of sounds: where you are, again)
+            M.opt_again = nil
+            if lastCat or lastRow then lastCat, lastRow, lastEntered, M.await_first_item = nil, nil, nil, true end
+        end
         -- On OPEN (nothing announced yet), hold until poll_active_menu has spoken the
         -- screen name (M.await_first_item), so "Options" comes out before the category.
         if lastCat == nil and lastRow == nil and not M.await_first_item then return end
@@ -3839,7 +3843,7 @@ do
         -- focused row: entered-flag (its CursorIcon is visible only INSIDE the rows,
         -- not while on the category list) + label (caption) + value (read by class)
         local entered, label, val = false, nil, nil
-        local ci; pcall(function() ci = m2.CursorIndex end)
+        local ci; if not (M.learn_tab and M.learn_tab(m2)) then pcall(function() ci = m2.CursorIndex end) end   -- (the mod's own tab has no rows)
         if type(ci) == "number" then
             local row; pcall(function() row = m2.OptItemVerticalBox:GetChildAt(ci) end)
             if row then
@@ -22076,21 +22080,24 @@ end
 -- that stack: it gets the keys, what lies under it gets none, and off the stack again all is as
 -- before. With its DialogStatus at 0 the dialog's own graph does nothing at all; hooks on four of
 -- its events bring the keys here.
--- THE WAYS IN: an entry of the title menu, for everyone to see. That menu brings a fifth one
--- along, hidden: "load from the trial version" (LoadFromTrial, shown to whoever has such a
--- save). Named anew and added to its ItemList the game's own cursor goes there; its Enter knows
--- the entries 0 to 3 only and does nothing on ours. And F2, there and while exploring.
--- (The pause menu's "Miscellaneous" could take an entry as well, but its own key closes the
--- pause menu under a window that lies on top.)
+-- THE WAYS IN: a tab of the game's settings, for everyone to see, the last of their categories.
+-- They are one and the same screen in the title menu and in the pause menu ("Miscellaneous"), so
+-- one gets here in the middle of a game (user, 2026-12-24; it was an entry of the title menu
+-- first). The cursor goes round the tabs by the length of their list (CategoryWidgetList): with
+-- one more in it, made as the game makes its six (AddCategoryTabPart), the game's own keys go
+-- there. And the pause menu stays while the list lies over it: its key closes it on its own list
+-- only, not while the settings are open (MainMenuWidget:CanMainMenuClose).
+-- And F2, in the settings, in the title menu and while exploring.
 M.learn_setup = function()
-    -- h: the window's handle while the menu is open; i: the entry it is on; q: the game's keys
-    -- since the last poll; demo: what is playing
-    local L = { q = {}, seen = {}, bad = {}, i = 1 }
+    -- h: the window's handle while the menu is open; over: the screen it lies over; i: the entry
+    -- it is on; q: the game's keys since the last poll; demo: what is playing
+    local L = { q = {}, bad = {}, i = 1 }
     M.learn = L
     M.LEARN_NAME = N_("Learn game sounds")
+    M.LEARN_HELP = N_("Listen to the sounds of OP1 Access and learn what they mean.")   -- (the tab's help line)
     M.LEARN_WINDOW = "OP1Access_Sounds"   -- the readers know the window by this name (M.get_active_screen_raw)
     BLOCKING_CLASSES[M.LEARN_WINDOW] = true
-    local TITLE = "TitleMainMenu_01_C"
+    local TITLE, OPTIONS = "TitleMainMenu_01_C", "OptionMenuSteamWBP_C"
 
     -- THE LIST: name, meaning, and what Enter plays, step by step: src = what sounds, as on the
     -- radar with you at the middle of the world (x ahead, y to the right, units; after = seconds
@@ -22142,11 +22149,11 @@ M.learn_setup = function()
     }
 
     -- THE GUARD. If the game went down over one of the two steps that write into its widgets, it
-    -- would do so at every start, and no one could reach the title menu any more. So a note goes
+    -- would do so every time, and no one could reach the game's settings any more. So a note goes
     -- to a file before such a step and away again a second after it; one found at the start names
     -- the step the game didn't survive, which is then left out until the mod's next version (or
     -- until learn_try.txt is deleted).
-    local NOTE, VERSION = M.MOD_DIR .. "Scripts\\learn_try.txt", tostring(M.build.version or "dev") .. "/1"
+    local NOTE, VERSION = M.MOD_DIR .. "Scripts\\learn_try.txt", tostring(M.build.version or "dev") .. "/2"
     local function note(step)
         local all = {}
         for s in pairs(L.bad) do all[#all + 1] = s end
@@ -22313,11 +22320,11 @@ M.learn_setup = function()
     -- own event runs). L.seen: the game's events do come here; as long as none has, the
     -- keyboard's own arrows, Enter, Backspace and Escape do the same after a moment -- a menu no
     -- key can leave would be the end of the game.
-    local function hook(ctx, path, events)
+    local function hook(path, events)
         local all = true
         for ev, key in pairs(events) do
             local ok, err = pcall(RegisterHook, path .. ":" .. ev, M.fg_guard(function()
-                if ctx == "title" or L.h then L.seen[ctx] = true; L.q[#L.q + 1] = key end
+                if L.h then L.seen = true; L.q[#L.q + 1] = key end
             end))
             if not ok then all = false; log("LEARN: no hook on " .. ev .. ": " .. tostring(err)) end
         end
@@ -22325,21 +22332,21 @@ M.learn_setup = function()
     end
     for vk, key in pairs({ [0x26] = "up", [0x28] = "down", [0x0D] = "enter", [0x08] = "back", [0x1B] = "back" }) do
         pcall(RegisterKeyBind, vk, function()
-            if L.h or (L.on_title and key == "enter") then L.raw = { key = key, t = os.clock() } end
+            if L.h then L.raw = { key = key, t = os.clock() } end
         end)
     end
-    local function keys(now, ctx)
+    local function keys(now)
         local q, r = L.q, L.raw
         L.q = {}
         -- (an arrow held on from before, by you or by the mod's walk: the game repeats it here)
         for k, vk in pairs(L.held or {}) do
             if not M.keys.down[vk] then L.held[k] = nil end
         end
-        if r and (L.seen[ctx] or #q > 0) then
+        if r and (L.seen or #q > 0) then
             L.raw = nil
         elseif r and now - r.t > 0.15 then
             L.raw = nil
-            log("LEARN: no event of the game's for " .. r.key .. " (" .. ctx .. "), by the keyboard")
+            log("LEARN: no event of the game's for " .. r.key .. ", by the keyboard")
             q[1] = r.key
         end
         return q
@@ -22356,13 +22363,14 @@ M.learn_setup = function()
         if L.h then return end
         local now = os.clock()
         L.i, L.q, L.raw, L.demo, L.lost, L.key_t, L.hinted = 1, {}, nil, nil, nil, now, false
+        L.over = select(2, M.get_active_screen())
         local ok, err = pcall(function()
             assert(not L.bad.window, "left out")
             local path = "/Game/UI/Dialog/UICommonDialogBP.UICommonDialogBP_C"
             local lib, cls = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"), StaticFindObject(path)
             assert(lib and lib:IsValid() and cls and cls:IsValid(), "no dialog class")
             if L.hooked == nil then
-                L.hooked = hook("window", path, { OnCursorUpRepeat = "up", OnCursorDownRepeat = "down",
+                L.hooked = hook(path, { OnCursorUpRepeat = "up", OnCursorDownRepeat = "down",
                     OnMenuDecide = "enter", OnMenuCancel = "back" })
             end
             assert(L.hooked, "the window's keys can't be heard")
@@ -22391,7 +22399,7 @@ M.learn_setup = function()
         M.menu_now, M.explore_now = true, false
         L.held = { up = M.keys.down[0x26] and 0x26, down = M.keys.down[0x28] and 0x28 }
         mute(32)
-        se(0)
+        if from ~= "settings" then se(0) end   -- (Enter on the tab: the game has played it)
         L.audio, L.why, L.audio_t = false, nil, now + 0.15   -- (its start takes 0.3 s: the words first)
         speak(tr(M.LEARN_NAME), true)
         M.learn_say(true)
@@ -22407,15 +22415,20 @@ M.learn_setup = function()
             pcall(function() ui:DeleteStack(w) end)
             pcall(function() w:RemoveFromParent() end)
         end
-        -- in the field the character gets the keys back: the stack leaves them with the menus
+        -- in the field the character gets the keys back: the stack leaves them with the menus.
+        -- (Nothing left on the stack: they are the character's, also when the list was opened
+        -- over a menu that has gone meanwhile.)
         pcall(function() left = ui:GetActiveStackCount() end)
-        if L.mode and (cls == M.LEARN_WINDOW or left == 0) and M.ctrl_state() ~= L.mode then
-            pcall(function() M.pc_h.o:SetKSInputMode(L.mode) end)
+        local mode = left == 0 and 0 or L.mode
+        if L.mode and (cls == M.LEARN_WINDOW or left == 0) and M.ctrl_state() ~= mode then
+            pcall(function() M.pc_h.o:SetKSInputMode(mode) end)
         end
-        -- the field sends its acoustics again, all of them, and the title menu is named again
+        -- the field sends its acoustics again, all of them, and what lies under the list is said
+        -- again: in the settings the category or the option you are on, else the title menu
         M.env.sent, M.env.falloffkey, M.env.t = {}, nil, -1
         M.echo.sent, M.echo.wallskey, M.space.sent = {}, nil, {}
-        last_polled_class, last_select_owner, last_select_value = nil, nil, nil
+        if L.over == OPTIONS then M.opt_again = true
+        else last_polled_class, last_select_owner, last_select_value = nil, nil, nil end
         if L.note_t then note(nil) end
         log("LEARN closed (" .. why .. ")")
     end
@@ -22424,7 +22437,7 @@ M.learn_setup = function()
         if top then L.lost = nil
         elseif not L.lost then L.lost = now
         elseif now - L.lost > 0.3 then M.learn_close("no longer on top"); return end
-        for _, k in ipairs(keys(now, "window")) do
+        for _, k in ipairs(keys(now)) do
             L.key_t = now
             if k == "back" then
                 se(5)
@@ -22451,45 +22464,81 @@ M.learn_setup = function()
         end
     end
 
-    -- THE TITLE MENU'S ENTRY (w: the title menu). T.at: where it is in the list
-    local function entry(w, now)
-        local T, a = L.title, nil
-        pcall(function() a = w:GetAddress() end)
-        if not (T and T.h.a == a and M.handle_ok(T.h)) then   -- (each time it comes up it is a new one)
-            T = { h = assert(M.handle(w), "the title menu can't be read") }
-            L.title = T
+    -- THE SETTINGS' TAB (w: their screen, on top). There are no options in it, and its name, its
+    -- icon and its line of help aren't among the game's: the poll puts them there when the cursor
+    -- comes to it. Enter goes into it as into any category (CategorySelect false), and so does
+    -- LB / RB from among another one's options: back to the tabs then, and after Enter the list
+    -- opens. T.at: where the tab is; T.inside: the cursor was among options at the last poll.
+    local TABS = 6   -- the game's own: game, graphics, volume, gamepad, keyboard, mouse
+    local function icon()   -- a book with a question mark, or the volume's loudspeaker
+        for _, n in ipairs({ "11", "15" }) do
+            if M.kept(L.icon) then break end
+            local p = "UiTX_Common_TitleIcon_" .. n
+            pcall(function() L.icon = M.handle(StaticFindObject("/Game/UI/Common/Texture/" .. p .. "." .. p)) end)
         end
-        if L.bad.entry or T.off or now < (T.next or 0) then return end
-        T.next = now + 0.5
-        if T.at and #w.ItemList <= T.at then T.at = nil end   -- (its Construct ran again: a new list)
-        if not T.at then
-            T.off = true   -- (whatever happens here happens once)
-            local list, item = w.ItemList, w.LoadFromTrial
-            local n = #list
-            if n ~= 4 or w.ExistsTrialData or not item:IsValid() then
-                log(string.format("LEARN: no entry in the title menu (%d entries, trial save %s)", n, tostring(w.ExistsTrialData)))
-                return
-            end
-            note("entry")
-            list[n + 1] = item
-            assert(#w.ItemList == n + 1, "the title menu's list didn't grow")
-            w.MAX_BUTTON_COUNT = n + 1
-            w.ExistsTrialData = true   -- (its cursor scrolls to the last entry only then; read nowhere else)
-            item:Init(FName("eOPTMENU_VOLUME_SE"))   -- ("Sound Effects", should ours not come)
-            item:SetVisibility(0)
-            T.at, T.off = n, nil
-            if L.title_hook == nil then
-                L.title_hook = hook("title", "/Game/UI/Title/BP/Scene/TitleMainMenu_01." .. TITLE, { OnMenuDecide = "enter" })
-            end
-            log("LEARN: the title menu has its entry")
-        end
-        -- (its name: now, and again when another text language has renamed the entries)
-        local text, name = w.LoadFromTrial.Text_Content, tr(M.LEARN_NAME)
-        if M.wtext(text) ~= name then text:SetText(FText(name)) end
+        return assert(M.kept(L.icon), "no icon")
     end
-    M.learn_label = function(cls, sel)
-        local T = L.title
-        return cls == TITLE and T and T.at == sel and tr(M.LEARN_NAME) or nil
+    local function tab_failed(err)   -- (it is looked at 20 times a second: said once)
+        if L.tab_err ~= tostring(err) then L.tab_err = tostring(err); log("LEARN: the settings' tab: " .. L.tab_err) end
+    end
+    local function tab(w, now)   -- true: Enter on it
+        local T, a = L.tab, nil
+        pcall(function() a = w:GetAddress() end)
+        if not (T and T.h.a == a and M.handle_ok(T.h)) then   -- (the game makes this screen once)
+            T = { h = assert(M.handle(w), "the settings can't be read") }
+            L.tab = T
+        end
+        if L.bad.tab or T.off then return false end
+        local n = #w.CategoryWidgetList
+        if T.at and n <= T.at then T.at = nil end   -- (its tabs made anew)
+        if not T.at then
+            if now < (T.next or 0) then return false end
+            T.next = now + 1
+            if n == TABS then
+                if not M.ctrl_state() then M.pc_find_t = nil; M.ctrl_state() end   -- (the player controller)
+                local pc, ic = assert(M.kept(M.pc_h), "no player controller"), icon()
+                local lib, cls = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"),
+                    StaticFindObject("/Game/UI/Common/ListCategoryWidget.ListCategoryWidget_C")
+                assert(lib and lib:IsValid() and cls and cls:IsValid(), "no class for the tab")
+                T.off = true   -- (whatever happens from here on happens once)
+                note("tab")
+                local t = lib:Create(pc, cls, pc)
+                assert(t and t:IsValid(), "no tab")
+                w.CategoryBox:AddChild(t)
+                t:SetVisibility(0)
+                t:SetIcon(ic)
+                t:SetCategoryId(TABS)
+                t:OutFocus()
+                w.CategoryWidgetList[TABS + 1] = t   -- (last: now the cursor goes there)
+                assert(#w.CategoryWidgetList == TABS + 1, "the settings' list of tabs didn't grow")
+                log("LEARN: the settings have their tab")
+            elseif n ~= TABS + 1 then   -- (one more: ours, from before the mod was loaded anew)
+                T.off = true
+                log("LEARN: no tab in the settings (" .. n .. " categories)")
+                return false
+            end
+            T.at, T.off = TABS, nil
+        end
+        local inside, was = w.CategorySelect == false, T.inside
+        T.inside = inside
+        if w.CategoryCursorPos ~= T.at then return false end
+        if inside then w.CategorySelect, T.inside = true, false end
+        local name = tr(M.LEARN_NAME)
+        if inside or M.wtext(w.TitleText) ~= name then
+            local ok, err = pcall(function()   -- (whatever fails here, Enter opens the list)
+                w.TitleText:SetText(FText(name))
+                if inside then w:FocusCategory(T.at); w:RefreshGuideUI() end
+                w.TitleImage:SetBrushFromTexture(icon(), false)
+                w.MainMenuFooter:SetHelpText(FText(tr(M.LEARN_HELP)))
+            end)
+            if not ok then tab_failed(err) end
+        end
+        return inside and was == false
+    end
+    M.learn_tab = function(w)   -- is the settings' cursor on our tab?
+        local T, on = L.tab, false
+        if T and T.at then pcall(function() on = w:GetAddress() == T.h.a and w.CategoryCursorPos == T.at end) end
+        return on
     end
 
     M.learn_step = function()   -- every 50 ms (M.fast_steps)
@@ -22502,18 +22551,10 @@ M.learn_setup = function()
             if not ok then log("LEARN failed: " .. tostring(err)); M.learn_close("an error") end
             return
         end
-        L.on_title = cls == TITLE and not M.menu_unsafe
-        if not L.on_title then L.q, L.raw = {}, nil; return end
-        local ok, err = pcall(entry, w, now)
-        if not ok then
-            log("LEARN: the title menu's entry: " .. tostring(err))
-            if L.title then L.title.off = true end
-        end
-        for _, k in ipairs(keys(now, "title")) do
-            local sel
-            pcall(function() sel = w.Select end)
-            if k == "enter" and M.learn_label(TITLE, sel) then M.learn_open("title menu"); break end
-        end
+        if cls ~= OPTIONS or M.menu_unsafe then return end
+        local ok, enter = pcall(tab, w, now)
+        if not ok then tab_failed(enter)
+        elseif enter then M.learn_open("settings") end
     end
     -- F2
     M.learn_key = function()
@@ -22523,9 +22564,12 @@ M.learn_setup = function()
             M.learn_close("F2")
             return
         end
-        local _, cls = M.get_active_screen()
-        if M.explore_now == true or (cls == TITLE and not M.menu_unsafe) then M.learn_open("F2")
-        else speak(tr("You can listen to the sounds in the title menu and while exploring"), true) end
+        local w, cls = M.get_active_screen()
+        local setting   -- (the settings wait for the key a command is to have: F2 is that key)
+        if cls == OPTIONS then pcall(function() setting = w.IsRunningKeyConfig end) end
+        if setting == true then return end
+        if M.explore_now == true or ((cls == TITLE or cls == OPTIONS) and not M.menu_unsafe) then M.learn_open("F2")
+        else speak(tr("You can listen to the sounds in the settings, in the title menu and while exploring"), true) end
     end
     pcall(RegisterKeyBind, Key.F2, function() M.learn_key() end)
 end

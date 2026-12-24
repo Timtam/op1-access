@@ -1,12 +1,14 @@
 -- Unit test of the mod's own menu, the list of its sounds (main.lua, "LEARN GAME SOUNDS").
 -- User, 2026-12-24: "please look into whether a menu of our own can be brought into the game.
 -- I'd like a learn game sounds menu in which one can listen to the mod's sounds, to learn what
--- they mean." The game's side is played here as its Blueprints do it: the title menu
--- (TitleMainMenu_01_C: ItemList, Select, MAX_BUTTON_COUNT, the hidden LoadFromTrial entry, an
--- Enter that knows the entries 0 to 3), the UI stack whose top gets every key, the controller's
--- input mode, the common dialog's class; lists behave as UE4SS's do (a look past their end adds
--- an entry), and the sound manager's volume of the music, faded with every frame. The mod's own
--- readers of the title run beside the menu, every 50 ms.
+-- they mean." And: "could you move the entry from the main menu into the options menu, too? Then
+-- one could get at it from the game's pause menu." The game's side is played here as its
+-- Blueprints do it: the settings (OptionMenuSteamWBP_C, one and the same screen from the title
+-- and from the pause menu: tabs the cursor goes round, options in them, LB / RB), the title menu,
+-- the UI stack whose top gets every key, the controller's input mode, the common dialog's class;
+-- lists behave as UE4SS's do (a look past their end adds an entry), and the sound manager's
+-- volume of the music, faded with every frame. The mod's own readers of the title and of the
+-- settings run beside the menu, every 50 ms.
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\learn_sounds_test.lua scripts\Mods\OP1Access\Scripts\main.lua <temp dir>
 
@@ -28,6 +30,7 @@ end
 local PARTS = {
     cut("BLOCKING_CLASSES", "\nlocal (BLOCKING_CLASSES = {.-\n})"),
     cut("SELECT_INDEX_MENUS", "\nlocal (SELECT_INDEX_MENUS = {.-\n})"),
+    cut("TITLE_FLOW", "\nlocal (TITLE_FLOW = {.-\n})"),
     cut("M.say_item", "\n(M%.say_item = function%(.-\nend)\n"),
     cut("HINT_DELAY", "\n(M%.HINT_DELAY = %d+)"),
     cut("M.handle", "\n(M%.handle = function%(.-\nend)\n"),
@@ -44,6 +47,7 @@ local PARTS = {
     cut("M.get_active_screen", "\n(M%.get_active_screen = function%(.-\nend)\n"),
     cut("M.get_active_screen_raw", "\n(M%.get_active_screen_raw = function%(.-\nend)\n"),
     fn("poll_title_selection"), fn("poll_active_menu"),
+    between("the settings' reader", "-- Options menu reader (title-screen flow)", "-- MENUS INSIDE AN EVENT"),
     cut("BUMP_CUE", "\nlocal (BUMP_CUE = %d+)") .. "; " .. cut("DOOR_CUE", "\nlocal (DOOR_CUE = %d+)"),
     cut("the cues of a person in front", "\n(M%.PATH_CUE, M%.TALK_CUE = %d+, %d+)"),
     cut("CAT_CUE", "\nlocal (CAT_CUE = {[^\n]+})"),
@@ -63,7 +67,7 @@ local PARTS = {
 
 local VK = { up = 0x26, down = 0x28, enter = 0x0D, back = 0x08, escape = 0x1B, f2 = 0x71 }
 local DIALOG = "/Game/UI/Dialog/UICommonDialogBP.UICommonDialogBP_C"
-local TITLE = "/Game/UI/Title/BP/Scene/TitleMainMenu_01.TitleMainMenu_01_C"
+local TAB = "/Game/UI/Common/ListCategoryWidget.ListCategoryWidget_C"
 
 -- a list as UE4SS hands it to Lua: a look past its end adds an entry (nothing in it)
 local NOTHING = { IsValid = function() return false end, GetAddress = function() return 0 end }
@@ -80,12 +84,15 @@ local function tarray(t)
         end })
 end
 
--- o: title (as it starts: { trial, deaf = the game's events don't come }), field (exploring),
--- hooks = "fail", create = "fail", note = what learn_try.txt holds, audio = "fail", music = "fail"
+-- o: the title menu as it starts, or field (exploring); deaf = the game's events don't come,
+-- hooks = "fail", create = "fail", note = what learn_try.txt holds, audio = "fail", music = "fail";
+-- of the settings: tab = "fail" / "none", footer = "fail", cats = that many categories, icons =
+-- the textures there are; late = the player controller comes that many seconds later
 local function setup(o)
     o = o or {}
     local T = { now = 100, said = {}, logs = {}, hooks = {}, down = {}, tapped = {}, stack = {}, mem = {}, objects = {}, mode = o.field and 0 or 1,
-        src = {}, pings = {}, cues = {}, se = {}, rooms = {}, calls = 0 }
+        src = {}, pings = {}, cues = {}, se = {}, rooms = {}, calls = 0, later = {} }
+    local ui_delete
     -- objects with an address, a class and a place in memory (shim.Peek)
     local next_a = 0x10000
     local function object(cls, fields)
@@ -110,29 +117,152 @@ local function setup(o)
     T.text = text
 
     -- THE TITLE MENU, as its Construct leaves it
-    T.title = function(trial)
+    T.title = function()
         local list = {}
-        local function entry(s)
-            return { IsValid = function() return true end, Text_Content = text(s), vis = 0,
-                SetVisibility = function(self, v) self.vis = v end,
-                Init = function(self, name) assert(name.fname, "Init wants an FName"); self.Text_Content.s, self.on = "game:" .. name.fname, true end }
-        end
-        for i, s in ipairs({ "New Game", "Continue", "Options", "Quit" }) do list[i] = entry(s) end
-        local w = object("TitleMainMenu_01_C", { Select = 0, MAX_BUTTON_COUNT = 4, ExistsTrialData = false, LoadFromTrial = entry("Trial") })
-        w.LoadFromTrial.vis = 1
-        if trial then
-            list[4] = w.LoadFromTrial
-            w.ExistsTrialData, w.LoadFromTrial.vis = true, 0
-        end
+        for i, s in ipairs({ "New Game", "Continue", "Settings", "Quit" }) do list[i] = { Text_Content = text(s) } end
+        local w = object("TitleMainMenu_01_C", { Select = 0, MAX_BUTTON_COUNT = 4 })
         w.ItemList, w.list = tarray(list), list
         w.IsVisible = function() return w.gone ~= true end
         w.step = function(d) w.Select = (w.Select + d) % w.MAX_BUTTON_COUNT end
         w.events = { OnCursorUpRepeat = function() w.step(-1) end, OnCursorDownRepeat = function() w.step(1) end,
-            OnMenuDecide = function() if w.Select <= 3 then w.chosen = w.Select end end, OnMenuCancel = function() end }
-        w.language = function(words)   -- ChangeLanguageEvent
-            for i, s in ipairs(words) do if list[i] then list[i].Text_Content.s = s end end
-        end
+            OnMenuDecide = function() w.chosen = w.Select end, OnMenuCancel = function() end }
         T.stack[#T.stack + 1], T.w = w, w
+        return w
+    end
+
+    -- THE SETTINGS (OptionMenuSteamWBP_C), made once, for the title menu and the pause menu
+    local CATS = { "Game Options", "Graphics Options", "Volume", "Gamepad Options", "Keyboard Options", "Mouse Options", "One too many" }
+    local ROWS = { { { "Text Language", "English" }, { "Text Speed", "Fast" } }, { { "Resolution", "1920 x 1080" } },
+        { { "Music", "10" }, { "Sound Effects", "8" }, { "Voices", "9" } }, { { "Vibration", "On" } }, { { "Confirm", "Enter" } }, { { "Speed", "5" } } }
+    local ICONS = { "08", "14", "15", "16", "17", "18" }
+    local function one_tab(id)   -- ListCategoryWidget_C: look = its animation, "" the plain one
+        local t = object("ListCategoryWidget_C", { CategoryId = -1, vis = 1, look = "?" })
+        t.SetVisibility = function(self, v) self.vis = v end
+        t.SetIcon = function(self, tex) assert(tex:IsValid(), "SetIcon"); self.icon = tex.name end
+        t.SetCategoryId = function(self, n) self.CategoryId = n end
+        t.Focus = function(self) self.look = "cursor" end
+        t.OutFocus = function(self) self.look = "" end
+        t.FocusWithoutCursor = function(self) self.look = "marked" end
+        return t
+    end
+    T.one_tab = one_tab
+    local function settings()
+        local w = object("OptionMenuSteamWBP_C", { CategoryCursorPos = 0, CategorySelect = true, CursorIndex = 0, IsActive = false,
+            IsRunningKeyConfig = false, TitleText = text("design") })
+        local tabs, box, rows, state = {}, {}, {}, {}
+        w.CategoryWidgetList, w.tabs, w.box, w.state = tarray(tabs), tabs, box, state
+        w.IsVisible = function() return w.shown == true end
+        w.CategoryBox = { AddChild = function(_, t)
+            if o.tab == "fail" then error("no slot") end
+            assert(t:IsValid()); box[#box + 1] = t; return {}
+        end }
+        w.TitleImage = { SetBrushFromTexture = function(_, tex, match) assert(tex:IsValid() and match == false); state.icon = tex.name end }
+        w.MainMenuFooter = { SetHelpText = function(_, t)
+            if o.footer == "fail" then error("no footer") end
+            state.help = assert(t.ftext, "SetHelpText wants an FText")
+        end }
+        w.OptItemVerticalBox = { GetChildAt = function(_, i)
+            if not rows[i + 1] then state.empty = (state.empty or 0) + 1; return NOTHING end
+            return rows[i + 1]
+        end }
+        local function row(label, value)
+            local r = { value = text(value) }
+            r.CursorIcon = { IsVisible = function() return r.focus == true end }
+            r.TitleWidget = { GetChildAt = function() return { Column1_Title = text(label) } end }
+            r.ExWidget = object("ArrowButtonWBP_C", { Text = r.value })
+            return r
+        end
+        local function reset_focus() for _, r in ipairs(rows) do r.focus = false end end
+        local function focus_item(i) if rows[i + 1] then rows[i + 1].focus = true end end   -- (none: nothing happens)
+        local function update(cat)
+            rows = {}
+            for i, r in ipairs(ROWS[cat + 1] or {}) do rows[i] = row(r[1], r[2]) end
+            state.icon = ICONS[cat + 1]
+            w.TitleText.s = T.words and T.words[CATS[cat + 1]] or CATS[cat + 1] or ""
+        end
+        w.FocusCategory = function(_, cat)
+            local t = tabs[cat + 1]
+            if t then if w.CategorySelect then t:Focus() else t:FocusWithoutCursor() end end
+        end
+        w.RefreshGuideUI = function() state.help = w.CategorySelect and (CATS[w.CategoryCursorPos + 1] and "help" or "") or "an option's help" end
+        local function change(plus)
+            local pos, last = w.CategoryCursorPos, #tabs - 1
+            local new = plus and (pos >= last and 0 or pos + 1) or not plus and (pos <= 0 and last or pos - 1)
+            if tabs[pos + 1] then tabs[pos + 1]:OutFocus() end
+            w:FocusCategory(new)
+            w.CategoryCursorPos, w.CursorIndex = new, 0
+            update(new)
+            reset_focus()
+            if not w.CategorySelect then focus_item(0) end
+            T.se[#T.se + 1] = 3
+        end
+        local function move(d)
+            w.CursorIndex = (w.CursorIndex + d) % math.max(1, #rows)
+            reset_focus(); focus_item(w.CursorIndex)
+        end
+        w.events = {
+            OnCursorUpRepeat = function() if w.CategorySelect then change(false) else move(-1) end; w.RefreshGuideUI() end,
+            OnCursorDownRepeat = function() if w.CategorySelect then change(true) else move(1) end; w.RefreshGuideUI() end,
+            LB = function() change(false) end, RB = function() change(true) end,
+            OnMenuDecide = function()
+                if w.CategorySelect then w.CategorySelect = false; focus_item(w.CursorIndex); T.se[#T.se + 1] = 0
+                else state.option = w.CursorIndex end
+                w.RefreshGuideUI()
+            end,
+            OnMenuCancel = function()
+                if not w.CategorySelect then w.CategorySelect = true; reset_focus(); T.se[#T.se + 1] = 1; w.RefreshGuideUI(); return end
+                T.later[#T.later + 1] = { t = T.now + 0.3, run = function()   -- (its closing animation)
+                    w.IsActive, w.shown = false, false
+                    ui_delete(w)
+                    if w.scene then w.scene.shown = false end
+                    if #T.stack == 0 then T.mode = 0 end
+                end }
+            end,
+        }
+        w.language = function(words) T.words = words; update(w.CategoryCursorPos) end   -- ChangeLanguageEvent
+        w.start = function()   -- OpenMenu: Init, and on the stack when its animation is over
+            w.IsActive, w.shown = true, true
+            if not state.init then
+                state.init = true
+                for i = 1, o.cats or 6 do
+                    local t = one_tab()
+                    t:SetVisibility(0); t:SetIcon({ IsValid = function() return true end, name = ICONS[i] or "?" }); t:SetCategoryId(i - 1); t:OutFocus()
+                    tabs[i], box[i] = t, t
+                end
+            end
+            w.CategorySelect, w.CategoryCursorPos, w.CursorIndex = true, 0, 0
+            update(0)
+            for _, t in ipairs(tabs) do t:OutFocus() end
+            w:FocusCategory(0)
+            T.later[#T.later + 1] = { t = T.now + 0.3, run = function() T.stack[#T.stack + 1] = w; T.mode = 1; w.RefreshGuideUI() end }
+        end
+        return w
+    end
+    -- opened from the title menu (its scene around it) or from the pause menu
+    T.settings = function(wait)
+        local first = not T.opt
+        T.opt = T.opt or settings()
+        local w, list = T.opt, T.env.scene_widgets
+        if not o.field then
+            local scene = object("TitleOptionScene_C", { RefOptionMenu = w, shown = true })
+            scene.IsVisible = function() return scene.shown end
+            w.scene = scene
+            list[#list + 1] = { scene, "TitleOptionScene_C", "Options", scene:GetAddress(), T.M.handle(scene) }
+        end
+        if first then list[#list + 1] = { w, "OptionMenuSteamWBP_C", "Options", w:GetAddress(), T.M.handle(w) } end
+        w.start()
+        T.run(wait or 1.5)
+        return w
+    end
+    -- the pause menu; its key (Escape) closes it only when it is on its own list
+    T.pause = function()
+        local w = object("MainMenuWidget_C", {})
+        w.IsVisible = function() return true end
+        w.events = { OnCursorUpRepeat = function() end, OnCursorDownRepeat = function() end, OnMenuDecide = function() end,
+            OnMenuCancel = function() ui_delete(w); T.mode = 0 end }
+        T.stack[#T.stack + 1] = w
+        T.mode, T.M.explore_now, T.M.menu_now = 1, false, true
+        T.run(0.3)
         return w
     end
 
@@ -153,7 +283,8 @@ local function setup(o)
     ui.GetActiveStack = function() return T.stack[#T.stack] or NOTHING end
     ui.GetActiveStackCount = function() return #T.stack end
     ui.PushActive = function(_, w) T.stack[#T.stack + 1] = w; T.mode = 1; return #T.stack end
-    ui.DeleteStack = function(_, w) for i = #T.stack, 1, -1 do if T.stack[i] == w then table.remove(T.stack, i) end end end
+    ui_delete = function(w) for i = #T.stack, 1, -1 do if T.stack[i] == w then table.remove(T.stack, i) end end end
+    ui.DeleteStack = function(_, w) ui_delete(w) end
     local pc = object("KSPlayerControllerBP_C")
     pc.SetKSInputMode = function(_, m) T.mode = m end
     T.pc, T.ui = pc, ui
@@ -188,18 +319,30 @@ local function setup(o)
     T.M = M
     local env
     local function off(i) T.src[i] = nil end
-    env = setmetatable({ M = M, scene_widgets = {}, TITLE_FLOW = { TitleMainMenu_01_C = true }, POLL_ANNOUNCE_SETTLE = 4, pending_polled_n = 0,
+    env = setmetatable({ M = M, scene_widgets = {}, POLL_ANNOUNCE_SETTLE = 4, pending_polled_n = 0,
         audio_inited = false, POLL = 0,
         Key = { F2 = 0x71 },
         class_name_of = function(w) return w:GetClass():GetFName():ToString() end,
-        FindFirstOf = function(c) return c == "KSUIManager" and ui or c == "KSPlayerControllerBP_C" and pc or nil end,
+        FindFirstOf = function(c)
+            if c == "KSUIManager" then return ui end
+            if c == "KSPlayerControllerBP_C" and T.now >= 100 + (o.late or 0) then return pc end
+        end,
         StaticFindObject = function(p)
             if p == "/Script/UMG.Default__WidgetBlueprintLibrary" then
                 return { IsValid = function() return true end, Create = function(_, world, cls, owner)
-                    assert(world == pc and owner == pc and cls.path == DIALOG, "Create")
+                    assert(world == pc and owner == pc, "Create")
+                    if cls.path == TAB then T.made = (T.made or 0) + 1; return o.tab == "none" and NOTHING or one_tab() end
+                    assert(cls.path == DIALOG, "Create")
                     return dialog()
                 end }
-            elseif p == DIALOG then return { IsValid = function() return true end, path = p }
+            elseif p == DIALOG or p == TAB then return { IsValid = function() return true end, path = p }
+            elseif p:find("^/Game/UI/Common/Texture/") then
+                local a, b = p:match("UiTX_Common_TitleIcon_(%d+)%.UiTX_Common_TitleIcon_(%d+)$")
+                assert(a and a == b, p)
+                if not (o.icons or "11 15"):find(a, 1, true) then return NOTHING end
+                T.tex = T.tex or {}
+                T.tex[a] = T.tex[a] or object("Texture2D", { name = a })
+                return T.tex[a]
             elseif p == "/Game/Library/LibSound.Default__LibSound_C" then
                 T.lib = T.lib or object("LibSound_C", { PlayMenuSe = function(_, n, world) assert(world:IsValid()); T.se[#T.se + 1] = n end })
                 return T.lib
@@ -210,6 +353,7 @@ local function setup(o)
             error("StaticFindObject " .. p)
         end,
         RegisterHook = function(path, h)
+            assert(path:sub(1, #DIALOG + 1) == DIALOG .. ":", "a hook on " .. path)
             if o.hooks == "fail" and path:find("OnMenuCancel", 1, true) then error("no such function") end
             T.hooks[path] = h
         end,
@@ -268,14 +412,14 @@ local function setup(o)
     }, { __index = _G })
     T.env = env
     if not o.field then
-        local w = T.title(o.trial)
+        local w = T.title()
         env.scene_widgets[1] = { w, "TitleMainMenu_01_C", "Title menu", w:GetAddress(), nil }
     end
     for i, p in ipairs(PARTS) do
         if p:find("^    M%.fg_guard") then p = p:gsub("^%s+", "") end
         assert(load(p, "=part " .. i, "t", env))()
-        if i == 5 and not o.field then env.scene_widgets[1][5] = M.handle(T.w) end
     end
+    if not o.field then env.scene_widgets[1][5] = assert(M.handle(T.w)) end
 
     -- TIME: the game's frames, 60 a second; the mod looks at its keys on every one, its polls
     -- run on every third
@@ -284,11 +428,15 @@ local function setup(o)
         for _ = 1, math.floor(seconds * 60 + 0.5) do
             frame, T.now = frame + 1, T.now + 1 / 60
             T.fade(1 / 60)
+            for i = #T.later, 1, -1 do
+                if T.now >= T.later[i].t then table.remove(T.later, i).run() end
+            end
             M.key_poll()
-            if frame % 3 == 0 then
+            if frame % 3 == 0 then   -- (in the order of M.fast_steps)
                 M.fast_run = {}
                 M.learn_step()
                 env.poll_active_menu()
+                M.poll_options()
                 M.fast_run = nil
             end
             if T.each then T.each() end
@@ -297,12 +445,14 @@ local function setup(o)
     -- the top of the stack gets the key, its hooks hear of it (UE4SS: after the function ran)
     T.event = function(name)
         local w = T.stack[#T.stack]
-        if not (w and w.events) then return end
+        if not (w and w.events and w.events[name]) then return end
         w.events[name]()
-        local h = T.hooks[(w:GetClass():GetFName():ToString() == "UICommonDialogBP_C" and DIALOG or TITLE) .. ":" .. name]
+        if w:GetClass():GetFName():ToString() ~= "UICommonDialogBP_C" then return end
+        local h = T.hooks[DIALOG .. ":" .. name]
         if h and not o.deaf then h() end
     end
-    local EVENT = { up = "OnCursorUpRepeat", down = "OnCursorDownRepeat", enter = "OnMenuDecide", back = "OnMenuCancel", escape = "OnMenuCancel" }
+    local EVENT = { up = "OnCursorUpRepeat", down = "OnCursorDownRepeat", enter = "OnMenuDecide", back = "OnMenuCancel", escape = "OnMenuCancel",
+        lb = "LB", rb = "RB" }
     T.key = function(name, wait)     -- a key of the keyboard, tapped
         T.tapped[VK[name]] = true
         M.key_poll()
@@ -319,18 +469,23 @@ local function setup(o)
     T.logged = function(what) for _, l in ipairs(T.logs) do if l:find(what, 1, true) then return true end end return false end
     return T
 end
--- the title menu, up for a while; with the menu open
+-- the title menu, up for a while; the settings from there; with the list open
 local function title(o)
     local T = setup(o)
     T.run(1.5)
     T.lines()
     return T
 end
-local function open(o)
+local function settings(o)
     local T = title(o)
+    T.settings(); T.lines()
+    return T
+end
+local function open(o)
+    local T = settings(o)
     T.key("up"); T.lines()
     T.key("enter", 0.5); T.lines()
-    assert(T.M.learn.h, "the menu isn't open")
+    assert(T.M.learn.h, "the list isn't open")
     return T
 end
 
@@ -349,68 +504,129 @@ local function read_note(T) local n = io.open(T.note, "rb"); if not n then retur
 
 local CHEST = "Chest. A treasure chest you have not opened yet."
 
-test("the title menu gets a fifth entry, once, and its own four stay as they are", function()
+test("the settings get a seventh tab, once; their own six stay as they are", function()
     local T = setup()
     T.run(1.5)
-    says(T, { "Title menu", "New Game" }, "the title menu")
-    local w = T.w
-    eq(#w.list, 5); eq(w.MAX_BUTTON_COUNT, 5); eq(w.ExistsTrialData, true); eq(w.LoadFromTrial.vis, 0, "shown")
-    eq(w.list[5], w.LoadFromTrial); eq(w.LoadFromTrial.Text_Content.s, "Learn game sounds"); eq(w.LoadFromTrial.on, true, "enabled")
-    T.run(5)
-    eq(#w.list, 5, "entries later")
-    for i, s in ipairs({ "Continue", "Options", "Quit", "Learn game sounds", "New Game" }) do T.key("down"); says(T, { s }, "down " .. i) end
-    T.key("down"); T.key("enter")
-    eq(w.chosen, 1, "Enter on the game's own entries"); eq(T.M.learn.h, nil, "no menu of ours for them")
+    says(T, { "Title menu", "New Game" }, "the title menu"); eq(#T.w.list, 4, "the title menu's entries")
+    local w = T.settings()
+    says(T, { "Options", "Game Options" }, "the settings")
+    eq(#w.tabs, 7); eq(#w.box, 7); eq(w.box[7], w.tabs[7]); eq(T.made, 1)
+    local t = w.tabs[7]
+    eq(t.icon, "11", "its icon"); eq(t.CategoryId, 6); eq(t.vis, 0, "shown"); eq(t.look, "", "not selected")
+    for i, s in ipairs({ "Graphics Options", "Volume", "Gamepad Options", "Keyboard Options", "Mouse Options", "Learn game sounds", "Game Options" }) do
+        T.key("down"); says(T, { s }, "down " .. i)
+    end
+    T.key("up"); says(T, { "Learn game sounds" }, "one up from the first")
+    eq(w.TitleText.s, "Learn game sounds"); eq(w.state.icon, "11"); eq(w.state.help, "Listen to the sounds of OP1 Access and learn what they mean.")
+    eq(t.look, "cursor"); eq(w.state.empty, nil, "no option looked for in it")
+    T.run(5); eq(#w.tabs, 7); eq(T.made, 1); says(T, {}, "later")
+    T.key("up"); says(T, { "Mouse Options" }); eq(t.look, ""); eq(w.state.icon, "18"); eq(w.state.help, "help")
 end)
 
-test("another text language renames the entries: ours has its name again", function()
-    local T = title()
-    T.words = { ["Learn game sounds"] = "Geräusche kennenlernen" }
-    T.w.language({ "Neues Spiel", "Fortsetzen", "Optionen", "Ende", "Soundeffekte" })
-    T.run(1)
-    eq(T.w.LoadFromTrial.Text_Content.s, "Geräusche kennenlernen")
-    T.key("up"); says(T, { "Geräusche kennenlernen" })
+test("the game's own categories: in and out, their options, as before", function()
+    local T = settings()
+    T.key("down"); T.key("down"); says(T, { "Graphics Options", "Volume" })
+    T.key("enter"); says(T, { "Music, 10" })
+    T.key("down"); says(T, { "Sound Effects, 8" })
+    T.key("back"); says(T, { "Volume" })
+    T.key("back", 1); eq(#T.stack, 1, "closed"); eq(T.M.learn.h, nil)
 end)
 
-test("with a trial version's save the entry is the game's; F2 opens the list", function()
-    local T = title({ trial = true })
-    eq(#T.w.list, 4); eq(T.w.MAX_BUTTON_COUNT, 4); eq(T.w.LoadFromTrial.Text_Content.s, "Trial")
-    T.key("f2"); says(T, { "Learn game sounds", CHEST })
-    T.key("back", 0.5); eq(T.M.learn.h, nil)
+test("closed and opened again: the same tab", function()
+    local T = settings()
+    T.key("back", 1); T.lines()
+    T.settings(); says(T, { "Options", "Game Options" }); eq(#T.opt.tabs, 7); eq(T.made, 1)
+    T.key("up"); says(T, { "Learn game sounds" })
 end)
 
-test("the title menu comes up anew (back from the game): the new one gets the entry too", function()
-    local T = title()
-    local old = T.w
-    old.gone = true; T.stack = {}; T.run(0.5); old.free()
-    local w = T.title()
-    T.env.scene_widgets[1] = { w, "TitleMainMenu_01_C", "Title menu", w:GetAddress(), T.M.handle(w) }
-    T.run(1.5)
-    eq(#w.list, 5); eq(#old.list, 5, "the old one's entries")
-end)
-
-test("the title menu builds its list anew: the entry comes back", function()
-    local T = title()
-    local w = T.w
-    for i = #w.list, 5, -1 do w.list[i] = nil end
-    w.MAX_BUTTON_COUNT, w.ExistsTrialData, w.LoadFromTrial.vis = 4, false, 1
-    T.run(1)
-    eq(#w.list, 5); eq(w.MAX_BUTTON_COUNT, 5); eq(w.LoadFromTrial.vis, 0)
-    T.key("up"); T.key("enter", 0.5); assert(T.M.learn.h, "it opens the list")
-end)
-
-test("Enter on it opens the list: its name, then the first sound; the title says nothing more", function()
-    local T = title()
+test("another text language: the tab has its name and its help in it", function()
+    local T = settings()
     T.key("up"); T.lines()
+    T.opt.language({ ["Learn game sounds"] = "Geräusche kennenlernen", ["Game Options"] = "Spieloptionen",
+        ["Listen to the sounds of OP1 Access and learn what they mean."] = "Spielt die Geräusche vor." })
+    T.run(0.2)
+    eq(T.opt.TitleText.s, "Geräusche kennenlernen"); eq(T.opt.state.help, "Spielt die Geräusche vor.")
+    says(T, { "Geräusche kennenlernen" })
+    T.key("down"); says(T, { "Spieloptionen" })
+end)
+
+test("LB and RB go through the categories from among their options: on ours back to the tabs, not into the list", function()
+    local T = settings()
+    T.key("enter"); says(T, { "Text Language, English" })
+    T.pad("lb")
+    says(T, { "Learn game sounds" }); eq(T.M.learn.h, nil, "the list opened")
+    eq(T.opt.CategorySelect, true); eq(T.opt.tabs[7].look, "cursor"); eq(T.opt.state.empty, nil)
+    eq(T.opt.state.help, "Listen to the sounds of OP1 Access and learn what they mean.")
+    T.key("enter", 0.5); says(T, { "Learn game sounds", CHEST }); assert(T.M.learn.h, "now it opens")
+    T.key("back", 0.5); T.lines()
+    T.pad("lb"); says(T, { "Mouse Options" }); T.pad("rb"); T.pad("rb"); says(T, { "Learn game sounds", "Game Options" })
+end)
+
+test("there and Enter at once: the list opens, and nothing talks over it", function()
+    local T = settings()
+    T.event("OnCursorUpRepeat"); T.event("OnMenuDecide")
+    T.run(1)
+    says(T, { "Learn game sounds", CHEST }); assert(T.M.learn.h)
+    T.key("back", 0.5); says(T, { "(silence)", "Learn game sounds" })
+end)
+
+test("a settings screen made anew gets the tab, too", function()
+    local T = settings()
+    local old = T.opt
+    T.key("back", 1); old.free(); T.opt = nil
+    T.settings(); T.lines()
+    assert(T.opt ~= old); eq(#T.opt.tabs, 7); eq(#old.tabs, 7, "the old one's tabs"); eq(T.made, 2)
+    T.key("up"); says(T, { "Learn game sounds" })
+end)
+
+test("the mod loaded anew: the tab that is there is the one", function()
+    local T = title()
+    T.settings(0.2)   -- (not on the stack yet: the mod hasn't seen it)
+    local w = T.opt
+    eq(#w.tabs, 6)
+    w.tabs[7] = T.one_tab(); w.tabs[7]:SetCategoryId(6); w.box[7] = w.tabs[7]
+    T.run(1); T.lines()
+    eq(#w.tabs, 7); eq(T.made, nil)
+    T.key("up"); says(T, { "Learn game sounds" })
+    T.key("enter", 0.5); assert(T.M.learn.h)
+end)
+
+test("other categories than the six: no tab, and the settings as they are", function()
+    for _, n in ipairs({ 5, 8 }) do
+        local T = settings({ cats = n })
+        eq(#T.opt.tabs, n); eq(T.logged("no tab in the settings (" .. n), true)
+        T.run(3); T.key("down"); says(T, { "Graphics Options" })
+        T.key("f2", 0.3); assert(T.M.learn.h, "F2 opens the list")
+    end
+end)
+
+test("no player controller yet: the tab comes when there is one", function()
+    local T = settings({ late = 6 })
+    eq(#T.opt.tabs, 6); eq(T.logged("no player controller"), true)
+    T.run(4); eq(#T.opt.tabs, 7); T.key("up"); says(T, { "Learn game sounds" })
+end)
+
+test("without the book's icon the loudspeaker's", function()
+    local T = settings({ icons = "15" })
+    eq(T.opt.tabs[7].icon, "15"); T.key("up"); eq(T.opt.state.icon, "15")
+    T = settings({ icons = "none" })
+    eq(#T.opt.tabs, 6); eq(T.logged("no icon"), true)
+end)
+
+test("Enter on the tab opens the list: its name, then the first sound; the settings say nothing more", function()
+    local T = settings()
+    T.key("up"); T.lines()
+    T.se = {}
     T.key("enter", 0.5)
-    eq(#T.stack, 2); eq(T.stack[2], T.window); eq(T.window.z, 1200, "on the viewport"); eq(T.window.vis, 0, "visible")
+    eq(#T.stack, 3); eq(T.stack[2], T.opt); eq(T.stack[3], T.window); eq(T.window.z, 1200, "on the viewport"); eq(T.window.vis, 0, "visible")
     eq(T.said[1].cuts, true); eq(T.said[2].cuts, false, "the first entry waits for the name")
     says(T, { "Learn game sounds", CHEST })
     eq(T.window.CaptionText.s, "Learn game sounds")
     eq(T.window.TextArea.s, "Chest\nA treasure chest you have not opened yet.")
     eq(T.window.AnswerArea.vis, 1, "no answers"); eq(T.window.played, "open0101")
-    eq(T.se[1], 0, "the game's sound for Enter")
-    eq(T.w.chosen, nil, "the title chose nothing"); eq(T.inits, 1, "the sound engine started"); eq(T.loaded and T.ranged, true)
+    eq(table.concat(T.se, " "), "0", "the game's sound for Enter, once")
+    eq(T.opt.CategorySelect, true, "the settings are on their tabs again"); eq(T.opt.tabs[7].look, "cursor"); eq(T.opt.state.option, nil)
+    eq(T.inits, 1, "the sound engine started"); eq(T.loaded and T.ranged, true)
     T.run(5); says(T, {}, "later")
 end)
 
@@ -423,7 +639,7 @@ test("down and up go through the list, round its ends", function()
     local n = 0
     repeat T.key("down", 0.1); n = n + 1 until T.M.learn.i == 1 or n > 99
     eq(n, #T.M.LEARN_LIST, "entries")
-    eq(T.w.Select, 4, "the title's cursor beneath")
+    eq(T.opt.CategoryCursorPos, 6, "the settings' cursor beneath")
     eq(T.se[#T.se], 3, "the game's cursor sound")
 end)
 
@@ -631,17 +847,60 @@ test("where you are: field, house, cave, and the plain sounds dry again", functi
     eq(T.rooms[0].wet, 0); eq(T.echo[0], 0); eq(T.echo[4], 0)
 end)
 
-test("Backspace closes: the title is named again, on our entry, and all is as before", function()
+test("Backspace closes: the tab is said again, and all is as before", function()
     local T = open()
     T.key("enter", 0.5)
     T.key("back", 0.05)
-    eq(T.M.learn.h, nil); eq(#T.stack, 1); eq(T.stack[1], T.w); eq(T.window.z, nil, "off the viewport"); eq(T.mode, 1, "the title's input mode")
+    eq(T.M.learn.h, nil); eq(#T.stack, 2); eq(T.stack[2], T.opt); eq(T.window.z, nil, "off the viewport"); eq(T.mode, 1, "the menus' input mode")
     eq(count(T.src), 0); eq(T.se[#T.se], 5, "the game's sound for back")
-    T.lines()
-    T.run(1); says(T, { "Title menu", "Learn game sounds" })
-    T.key("down"); says(T, { "New Game" })
+    T.run(1); says(T, { "(silence)", "(silence)", "Learn game sounds" })
+    T.key("down"); says(T, { "Game Options" })
     -- and once more
-    T.key("up"); T.key("enter", 0.5); eq(#T.stack, 2); eq(#T.w.list, 5)
+    T.key("up"); T.key("enter", 0.5); eq(#T.stack, 3); eq(#T.opt.tabs, 7)
+    T.key("back"); T.lines()
+    T.key("back", 1); eq(#T.stack, 1, "the settings closed"); eq(T.stack[1], T.w)
+end)
+
+test("in the middle of a game: from the pause menu's settings, and back into the field", function()
+    local T = setup({ field = true })
+    T.run(0.5)
+    T.pause(); T.lines()
+    T.settings(); says(T, { "Options", "Game Options" }); eq(#T.opt.tabs, 7)
+    T.key("up"); says(T, { "Learn game sounds" })
+    T.key("enter", 0.5); says(T, { "Learn game sounds", CHEST }); eq(#T.stack, 3); eq(T.mode, 1)
+    T.key("enter", 1); eq(count(T.src), 1, "it plays"); eq(T.music.at, 0, "the music is out")
+    T.key("back", 1.5); eq(T.music.at, 1, "and back"); eq(#T.stack, 2); eq(T.mode, 1, "still in the menu")
+    T.key("back", 1); eq(#T.stack, 1, "the settings closed")
+    T.key("back", 0.3); eq(#T.stack, 0); eq(T.mode, 0, "the character's keys")
+    T.M.explore_now = true
+    T.key("f2", 0.5); assert(T.M.learn.h, "F2 in the field"); T.key("back", 0.1); eq(T.mode, 0)
+end)
+
+test("the menus are gone when the list closes: the keys are the character's", function()
+    local T = setup({ field = true })
+    T.run(0.5); T.pause(); T.settings()
+    T.key("up"); T.key("enter", 0.5); assert(T.M.learn.h); eq(T.mode, 1)
+    T.stack = { T.window }   -- (a level change closed the menus under it)
+    T.key("back", 0.1); eq(#T.stack, 0); eq(T.mode, 0)
+end)
+
+test("F2 in the settings: the list, and then the category or the option you were on", function()
+    local T = settings()
+    T.key("f2", 0.5); says(T, { "Learn game sounds", CHEST }); T.key("back", 0.5); says(T, { "(silence)", "Game Options" })
+    T.key("down"); T.key("down"); T.key("enter"); T.key("down"); says(T, { "Graphics Options", "Volume", "Music, 10", "Sound Effects, 8" })
+    T.key("f2", 0.5); T.lines(); eq(T.se[#T.se], 0, "the sound for opening")
+    T.key("f2", 0.5); says(T, { "(silence)", "Sound Effects, 8" })
+    T.key("down"); says(T, { "Voices, 9" })
+    -- (the settings wait for the key a command is to have)
+    T.opt.IsRunningKeyConfig = true
+    T.key("f2", 0.5); says(T, {}); eq(T.M.learn.h, nil)
+end)
+
+test("F2 in the title menu: Backspace, and the title is named again", function()
+    local T = title()
+    T.key("down"); T.lines()
+    T.key("f2", 0.5); says(T, { "Learn game sounds", CHEST }); eq(#T.stack, 2)
+    T.key("back", 1); says(T, { "(silence)", "Title menu", "Continue" }); eq(T.mode, 1)
 end)
 
 test("F2 before the title menu has said its name: only the list speaks", function()
@@ -652,7 +911,7 @@ test("F2 before the title menu has said its name: only the list speaks", functio
 end)
 
 test("the gamepad moves, plays and closes", function()
-    local T = title()
+    local T = settings()
     T.pad("up"); T.lines()
     T.pad("enter", 0.5); says(T, { "Learn game sounds", CHEST })
     T.pad("down"); says(T, { "Exit. The way into another area, or a passage within this one." })
@@ -689,23 +948,26 @@ test("an arrow held on from before does nothing until let go", function()
 end)
 
 test("F2 elsewhere (a battle, a scene, another menu): only says where", function()
+    local WHERE = "You can listen to the sounds in the settings, in the title menu and while exploring"
     local T = title()
     T.stack[#T.stack + 1] = { IsValid = function() return true end, GetAddress = function() return 5 end,
         GetClass = function() return { GetFName = function() return { ToString = function() return "TitleLoadScene_C" end } end } end }
-    T.key("f2"); says(T, { "You can listen to the sounds in the title menu and while exploring" }); eq(T.M.learn.h, nil)
+    T.key("f2"); says(T, { WHERE }); eq(T.M.learn.h, nil)
     T = title(); T.M.menu_unsafe = true
-    T.key("f2"); says(T, { "You can listen to the sounds in the title menu and while exploring" })
+    T.key("f2"); says(T, { WHERE })
     T = setup({ field = true }); T.M.explore_now = false; T.run(0.3)
-    T.key("f2"); says(T, { "You can listen to the sounds in the title menu and while exploring" }); eq(T.mode, 0)
+    T.key("f2"); says(T, { WHERE }); eq(T.mode, 0)
+    T = setup({ field = true }); T.run(0.3); T.pause()   -- (its own key would close it under the list)
+    T.key("f2"); says(T, { WHERE }); eq(#T.stack, 1)
 end)
 
 test("the game's events don't come: the keyboard does it all the same", function()
-    local T = title({ deaf = true })
+    local T = settings({ deaf = true })
     T.key("up"); T.lines()
     T.key("enter", 0.6); says(T, { "Learn game sounds", CHEST })
     T.key("down", 0.4); says(T, { "Exit. The way into another area, or a passage within this one." })
     T.key("enter", 0.8); eq(T.src[0].cue, 1); T.lines()
-    T.key("escape", 0.4); eq(T.M.learn.h, nil); eq(#T.stack, 1)
+    T.key("escape", 0.4); eq(T.M.learn.h, nil); eq(#T.stack, 2)
 end)
 
 test("each key counts once, though the mod hears it twice", function()
@@ -725,7 +987,7 @@ test("a screen of the game's comes over it, or takes it off the stack: it goes, 
     T.stack[#T.stack + 1] = { IsValid = function() return true end, GetAddress = function() return 5 end,
         GetClass = function() return { GetFName = function() return { ToString = function() return "MainMenuWidget_C" end } end } end }
     T.run(0.5)
-    eq(T.M.learn.h, nil); eq(#T.stack, 2, "ours is off, the other one stays"); eq(count(T.src), 0); eq(T.window.z, nil)
+    eq(T.M.learn.h, nil); eq(#T.stack, 3, "ours is off, the other one stays"); eq(count(T.src), 0); eq(T.window.z, nil)
     T = setup({ field = true }); T.run(0.3); T.key("f2", 0.5)
     T.stack = {}
     T.run(0.5)
@@ -767,25 +1029,28 @@ test("the hint after 20 s with nothing done, once", function()
 end)
 
 test("the note: there while a step is young, gone a second later", function()
-    local T = setup()
-    T.run(0.3); eq(read_note(T), "9.9/1 entry\n")
+    local T = title()
+    T.settings(0.5); eq(read_note(T), "9.9/2 tab\n"); eq(#T.opt.tabs, 7)
     T.run(1.5); eq(read_note(T), nil)
-    T.key("up"); T.key("enter", 0.3); eq(read_note(T), "9.9/1 window\n")
+    T.key("up"); T.key("enter", 0.3); eq(read_note(T), "9.9/2 window\n")
     T.run(1.5); eq(read_note(T), nil)
     -- closed within the second: gone at once
     T.key("back"); T.key("enter", 1.2); T.key("back"); eq(read_note(T), nil)
 end)
 
-test("the game ended over the title's entry: left out from then on, until the next version", function()
-    local T = setup({ note = "9.9/1 entry\n" })
-    T.run(1.5)
-    eq(#T.w.list, 4); eq(T.logged("left out"), true); eq(read_note(T), "9.9/1 entry\n", "it stays noted")
-    T.key("f2", 0.3); assert(T.M.learn.h, "F2 opens it")
-    eq(read_note(T), "9.9/1 entry window\n"); T.run(1.5); eq(read_note(T), "9.9/1 entry\n")
-    T = setup({ note = "9.8/1 entry\n" })
-    T.run(3); eq(#T.w.list, 5); eq(read_note(T), nil)
-    T = title({ note = "9.9/1 window\n" })
-    T.key("up"); T.lines(); T.key("enter", 0.3); says(T, { "The list of sounds could not be opened" }); eq(#T.stack, 1)
+test("the game ended over the tab: left out from then on, until the next version", function()
+    local T = settings({ note = "9.9/2 tab\n" })
+    eq(#T.opt.tabs, 6); eq(T.logged("left out"), true); eq(read_note(T), "9.9/2 tab\n", "it stays noted")
+    T.key("up"); says(T, { "Mouse Options" })
+    T.key("f2", 0.3); assert(T.M.learn.h, "F2 opens the list")
+    eq(read_note(T), "9.9/2 tab window\n"); T.run(1.5); eq(read_note(T), "9.9/2 tab\n")
+    T = settings({ note = "9.8/2 tab\n" })
+    eq(#T.opt.tabs, 7); T.run(1); eq(read_note(T), nil)
+    -- (a version of the mod with an entry in the title menu: not this step)
+    T = settings({ note = "9.9/1 entry\n" }); eq(#T.opt.tabs, 7); T.run(1); eq(read_note(T), nil)
+    T = settings({ note = "9.9/2 window\n" })
+    T.key("up"); T.lines(); T.key("enter", 0.3)
+    says(T, { "The list of sounds could not be opened" }); eq(#T.stack, 2); eq(T.opt.CategorySelect, true, "back on the tabs")
 end)
 
 test("the window's lines: 46 letters at most, no word lost, a Chinese sign as wide as two", function()
@@ -812,14 +1077,24 @@ test("the window's lines: 46 letters at most, no word lost, a Chinese sign as wi
     eq((body:gsub("\n", "")), T.words[T.M.LEARN_LIST[2][2]])
 end)
 
-test("the title's entry fails: the title menu goes on without it", function()
-    local T = setup()
-    T.w.LoadFromTrial.Init = function() error("no Init") end
-    T.run(3)
-    eq(T.logged("the title menu's entry"), true)
-    T.key("down"); T.lines()
-    T.run(3); says(T, {})
+test("the help line fails: the tab has its name and opens the list all the same", function()
+    local T = settings({ footer = "fail" })
+    T.key("up", 1); says(T, { "Learn game sounds" })
+    T.key("enter", 0.5); says(T, { "Learn game sounds", CHEST }); assert(T.M.learn.h)
+    T.key("back", 1); T.lines(); T.key("up"); says(T, { "Mouse Options" })
+    local n = 0
+    for _, l in ipairs(T.logs) do if l:find("no footer", 1, true) then n = n + 1 end end
+    eq(n, 1, "log lines")
 end)
 
+test("the tab can't be made: the settings go on without it", function()
+    for _, how in ipairs({ "fail", "none" }) do
+        local T = settings({ tab = how })
+        eq(#T.opt.tabs, 6, how); eq(#T.opt.box, 6, how); eq(T.logged("the settings' tab"), true); eq(T.made, 1, "tried once")
+        T.run(3); eq(T.made, 1, "tried again"); eq(read_note(T), nil)
+        T.key("up"); says(T, { "Mouse Options" }); T.key("enter"); says(T, { "Speed, 5" })
+        T.key("f2", 0.3); assert(T.M.learn.h)
+    end
+end)
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -221,13 +221,15 @@ turns that section into the next version and uses it as the release notes.
 
 ### Menus
 
-- The title menu has a new entry, “Learn game sounds”: a list of the mod's sounds with what
-  each one means. The arrow keys go from one to the next, Enter plays the one you are on
-  just as the radar would, and Backspace closes the list. The game's music goes out while a
-  sound plays and comes back after it. The last entries play a chest as you walk up to it, a
-  sound from each direction, a sound behind a wall, and what a field, a house and a cave do
-  to it. F2 opens the list as well, in the title menu and while you explore. It works with a
-  gamepad, too.
+- The game's settings have a new category at their end, “Learn game sounds”: a list of the
+  mod's sounds with what each one means. You find it in the title menu under Settings and in
+  the middle of a game in the main menu under Miscellaneous, Settings, one press up from the
+  first category. Enter opens the list, the arrow keys go from one sound to the next, Enter
+  plays the one you are on just as the radar would, and Backspace closes the list. The
+  game's music goes out while a sound plays and comes back after it. The last entries play a
+  chest as you walk up to it, a sound from each direction, a sound behind a wall, and what a
+  field, a house and a cave do to it. F2 opens the list as well, in the settings, in the
+  title menu and while you explore. It works with a gamepad, too.
 - The character select after New Game speaks anew. It read out map coordinates at every step,
   said “reversing” and “blocked” for reasons that don't exist, and kept a traveler's
   introduction back until the question whether to begin with them, which it then held up for

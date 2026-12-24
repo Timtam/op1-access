@@ -1113,6 +1113,21 @@ Open:
 
 ## Menus
 
+- **The list of sounds is a category of the settings: in unit tests only (2026-12-24).** User:
+  "could you move the entry from the main menu into the options menu, too? Then one could get
+  at it from the game's pause menu, without closing the game or going back to the main menu."
+  The settings (OptionMenuSteamWBP_C) are one and the same screen in both places, made once
+  per game start; their categories are tabs, and the cursor goes round them by the length of
+  `CategoryWidgetList`. The mod adds a seventh, made as the game makes its own
+  (`AddCategoryTabPart`), when they are first on top of the UI stack. It has no options; its
+  name, icon and line of help are set by the poll while the cursor is on it, and Enter is
+  seen by the poll as well (`CategorySelect` turns false there; no hook). The entry the title
+  menu had before is gone. To check in the game: the log's `LEARN: the settings have their
+  tab` and `LEARN opened (settings)`; one up from "Spieloptionen" says "Geräusche
+  kennenlernen"; Backspace in the list says it again; after closing the settings and the main
+  menu the character walks; and, by someone who sees, the tab itself (a book with a question
+  mark under the mouse). If the tab can't be made, the log says `LEARN: the settings' tab:
+  ...`, and F2 opens the list all the same.
 - **The list of sounds puts the music out: in unit tests only (2026-12-24).** User: "can you
   fade out the background music when the user presses Enter to play, and fade it in again
   when the sound is over?" By the game's own fader: `SoundManager:SetFadeCategoryVolume(0,
@@ -1121,24 +1136,19 @@ Open:
   another kind and stays. To check in the game: that the music comes back when the list is
   closed over a sound, and after switching to another window and back meanwhile. If it
   can't be done, the log says `LEARN: the music stays as it is: ...`.
-- **The mod's own menu, the list of its sounds: works from the title menu (user,
-  2026-12-24); F2 in the field and a gamepad in unit tests only.** User: "a
-  learn game sounds menu in which one can listen to the mod's sounds". It is a second window
-  of the game's common dialog (UICommonDialogBP_C, DialogStatus 0) on the UI stack, opened
-  from a fifth entry of the title menu (the hidden LoadFromTrial, renamed) or with F2
-  (M.learn, main.lua "LEARN GAME SOUNDS"; tests/lua/learn_sounds_test.lua plays the title
-  menu, the stack, the input mode and the keys). What each entry plays was rendered through
-  the shim's own engine and measured, not heard. To check in the game: the log's `LEARN`
-  lines (`the title menu has its entry`, `opened (title menu)`, `plays Chest`, `closed
-  (back)`); `no event of the game's for ... by the keyboard` would mean that the hooks on
-  the dialog's events aren't called (then a gamepad does nothing in the list); that in the
-  field the character walks again once it is closed; and, by someone who sees, whether the
-  window's text fits (its lines are broken by hand, about 46 letters each).
-  If the game goes down within a second after the entry was added or the window was opened,
+- **The mod's own menu, the list of its sounds: works (user, 2026-12-24, opened from the
+  title menu); F2 in the field and a gamepad in unit tests only.** User: "a learn game sounds
+  menu in which one can listen to the mod's sounds". It is a second window of the game's
+  common dialog (UICommonDialogBP_C, DialogStatus 0) on the UI stack (M.learn, main.lua
+  "LEARN GAME SOUNDS"; tests/lua/learn_sounds_test.lua plays the title menu, the settings,
+  the stack, the input mode and the keys). To check in the game: that in the field the
+  character walks again once it is closed; that a gamepad moves in it (`no event of the
+  game's for ... by the keyboard` in the log would mean that the hooks on the dialog's events
+  aren't called); and, by someone who sees, whether the window's text fits (its lines are
+  broken by hand, about 46 letters each).
+  If the game goes down within a second after the tab was added or the window was opened,
   `Scripts\learn_try.txt` names that step at the next start, and it is left out until the
   mod's next version (log: `LEARN: the game ended during ...`); delete the file to try again.
-  Not built: an entry in the pause menu. Its "Miscellaneous" list could take one, but the
-  key that closes the pause menu works there too, under the list that lies on top.
 - **The character select's new speech: in unit tests only (2026-12-23).** Rewritten after
   the user's "das Sprach-Feedback gefällt mir hier immer noch nicht so richtig": the poll
   says a traveler with the introduction once the cursor rests on them, their name in
