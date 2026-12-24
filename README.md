@@ -216,7 +216,7 @@ game's.
 - Every screen is named as it opens, and the focused entry is read as you move.
   Confirm dialogs are read with their question and the selected answer.
 - The mod's own words follow the game's text language, also when you change it in the
-  game's options; a language without a translation is spoken in English. Which
+  game's settings; a language without a translation is spoken in English. Which
   languages there are: [Texts and translations](#texts-and-translations).
 - Money is said as a word in the game's language (“50 leaves”); the game itself only
   shows a ⑳ sign, which screen readers can't read. Keys the tutorials and the menus'
@@ -383,14 +383,14 @@ out.
 
 ### Menus
 
-- Title screen, character select, save and load (also at save points), the options and
+- Title screen, character select, save and load (also at save points), the settings and
   the game over screen.
 - The main menu: its categories (the ones you can't open yet say so), the inventory with
   counts, descriptions and whom an item is for, the skills (learning them with their JP
   costs; equipping support skills: each traveler's four slots, the learned ones with
   their descriptions, and the key to take one off), the equipment with what a piece would
   change, the tutorials and
-  the Miscellaneous submenu. Coming back from a list, the options or a dialog, the menu
+  the Miscellaneous submenu. Coming back from a list, the settings or a dialog, the menu
   says where you are again.
 - The jobs screen: each traveler with their job and secondary job, and on the job wheel
   the job, who has it equipped already, and the stats it would give.

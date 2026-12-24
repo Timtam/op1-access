@@ -748,22 +748,23 @@ M.speak = speak; M.silence = silence; M.log = log
 -- visual-only screens (TitleLogo_C, TitleDemo_C), and transient overlays
 -- (TitleSystemDataLoad_C) are intentionally absent — they fire alongside
 -- the real menus and would steal the spoken slot.
+-- The names are the game's own words for the page (its texts eMAINMENU_CONTENT_*, TITLE_OPTION).
 local SCENE_LABELS = {
     -- Title-screen flow
     UIMainTitle_C            = N_("Title"),
     TitleMainMenu_00_C       = N_("Press any button"),
     TitleMainMenu_01_C       = N_("Title menu"),
-    TitleOptionScene_C       = N_("Options"),
+    TitleOptionScene_C       = N_("Settings"),
     TitleLoadScene_C         = N_("Load game"),
     TitlePlayerSelect_C      = N_("Character select"),
     -- Top-level in-game menus (route via KSUIManager too, kept as fallback)
     MainMenuWidget_C         = N_("Main menu"),
     MainMenuItemListWidget_C = N_("Items"),
-    MainMenuAbilityWidget_C  = N_("Abilities"),
+    MainMenuAbilityWidget_C  = N_("Skills"),
     MainMenuJobWidget_C      = N_("Jobs"),
-    MainMenuTutorialListWidget_C = N_("Tutorials"),
-    MainMenuMissionRecord_C  = N_("Mission record"),
-    MainMenuEtcWidget_C      = N_("Other"),
+    MainMenuTutorialListWidget_C = N_("Tutorial"),
+    MainMenuMissionRecord_C  = N_("Journal"),
+    MainMenuEtcWidget_C      = N_("Miscellaneous"),
     EquipmentMenuWidget_C    = N_("Equipment"),
     StatusMenuWidget_C       = N_("Character status"),
     JobStatusWidget_C        = N_("Job status"),
@@ -773,8 +774,8 @@ local SCENE_LABELS = {
     -- OptionMenuSteamWBP_C (confirmed via GetActiveStack); OptionMenuWBP_C is the non-Steam
     -- variant. Both carry the option-menu fields directly (IsActive/CursorIndex/
     -- OptItemVerticalBox/TitleText/OptionKindArray) and are read the same way in poll_options.
-    OptionMenuWBP_C          = N_("Options"),
-    OptionMenuSteamWBP_C     = N_("Options"),
+    OptionMenuWBP_C          = N_("Settings"),
+    OptionMenuSteamWBP_C     = N_("Settings"),
     -- Field command (the path-action menu opened with J near an NPC/object)
     FieldCommandMenu_C       = N_("Path action"),
     -- Battle
@@ -989,7 +990,7 @@ local function on_widget_created(NewObject)
 
     -- Do NOT announce on construction. At launch the game builds dozens of menu
     -- widgets up-front (cached, never shown), which produced spurious launch
-    -- speech like "Staff credits" / "Other". A screen is announced only when it
+    -- speech like "Staff credits" / "Miscellaneous". A screen is announced only when it
     -- actually becomes visible -- by the poll loop below.
 end
 
@@ -1026,7 +1027,7 @@ local POLL_INTERVAL_MS = 50
 -- Screen-announce debounce: a screen SWITCH flickers best_class through several
 -- transient "visible" widgets (cached menus read IsVisible=true the instant
 -- they're constructed during a load/transition), which announced wrong screens
--- ("Other", "Job status", "Narration message"...). Require best_class to hold
+-- ("Miscellaneous", "Job status", "Narration message"...). Require best_class to hold
 -- steady for POLL_ANNOUNCE_SETTLE ticks before announcing -- collapsing a switch
 -- to a single announce of the screen it actually lands on.
 local POLL_ANNOUNCE_SETTLE = 4   -- ~200ms at 50ms/tick
@@ -3836,7 +3837,7 @@ do
             if lastCat or lastRow then lastCat, lastRow, lastEntered, M.await_first_item = nil, nil, nil, true end
         end
         -- On OPEN (nothing announced yet), hold until poll_active_menu has spoken the
-        -- screen name (M.await_first_item), so "Options" comes out before the category.
+        -- screen name (M.await_first_item), so "Settings" comes out before the category.
         if lastCat == nil and lastRow == nil and not M.await_first_item then return end
         -- category name = the menu's TitleText header (e.g. "Spieloptionen")
         local cat; pcall(function() local t = m2.TitleText; if t then local g = t:GetText(); if g then cat = g:ToString() end end end)

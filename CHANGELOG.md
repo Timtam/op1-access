@@ -247,6 +247,8 @@ turns that section into the next version and uses it as the release notes.
   almost every description of a skill. In German two of the travelers' introductions had one
   too many.
 - Ctrl + F10 says the name of the screen in your language. It was always English.
+- The mod calls the menus' pages what the game calls them. The settings were “Options” as
+  they opened, the journal “Mission record”.
 
 ## [0.3.0] - 2026-12-20
 

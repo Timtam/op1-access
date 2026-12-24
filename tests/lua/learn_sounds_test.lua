@@ -247,9 +247,9 @@ local function setup(o)
             local scene = object("TitleOptionScene_C", { RefOptionMenu = w, shown = true })
             scene.IsVisible = function() return scene.shown end
             w.scene = scene
-            list[#list + 1] = { scene, "TitleOptionScene_C", "Options", scene:GetAddress(), T.M.handle(scene) }
+            list[#list + 1] = { scene, "TitleOptionScene_C", "Settings", scene:GetAddress(), T.M.handle(scene) }
         end
-        if first then list[#list + 1] = { w, "OptionMenuSteamWBP_C", "Options", w:GetAddress(), T.M.handle(w) } end
+        if first then list[#list + 1] = { w, "OptionMenuSteamWBP_C", "Settings", w:GetAddress(), T.M.handle(w) } end
         w.start()
         T.run(wait or 1.5)
         return w
@@ -509,7 +509,7 @@ test("the settings get a seventh tab, once; their own six stay as they are", fun
     T.run(1.5)
     says(T, { "Title menu", "New Game" }, "the title menu"); eq(#T.w.list, 4, "the title menu's entries")
     local w = T.settings()
-    says(T, { "Options", "Game Options" }, "the settings")
+    says(T, { "Settings", "Game Options" }, "the settings")
     eq(#w.tabs, 7); eq(#w.box, 7); eq(w.box[7], w.tabs[7]); eq(T.made, 1)
     local t = w.tabs[7]
     eq(t.icon, "11", "its icon"); eq(t.CategoryId, 6); eq(t.vis, 0, "shown"); eq(t.look, "", "not selected")
@@ -535,7 +535,7 @@ end)
 test("closed and opened again: the same tab", function()
     local T = settings()
     T.key("back", 1); T.lines()
-    T.settings(); says(T, { "Options", "Game Options" }); eq(#T.opt.tabs, 7); eq(T.made, 1)
+    T.settings(); says(T, { "Settings", "Game Options" }); eq(#T.opt.tabs, 7); eq(T.made, 1)
     T.key("up"); says(T, { "Learn game sounds" })
 end)
 
@@ -865,7 +865,7 @@ test("in the middle of a game: from the pause menu's settings, and back into the
     local T = setup({ field = true })
     T.run(0.5)
     T.pause(); T.lines()
-    T.settings(); says(T, { "Options", "Game Options" }); eq(#T.opt.tabs, 7)
+    T.settings(); says(T, { "Settings", "Game Options" }); eq(#T.opt.tabs, 7)
     T.key("up"); says(T, { "Learn game sounds" })
     T.key("enter", 0.5); says(T, { "Learn game sounds", CHEST }); eq(#T.stack, 3); eq(T.mode, 1)
     T.key("enter", 1); eq(count(T.src), 1, "it plays"); eq(T.music.at, 0, "the music is out")
