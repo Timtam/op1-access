@@ -57,4 +57,6 @@ One file for all four sides, played as an endless loop while there is a wall wit
   door, ...) get the same peak.
 - Silence at the end of a file is cut off (everything 60 dB under its peak), so it doesn't
   slow the pings down: a sound never repeats before it has ended.
-- Files are loaded once at startup. After adding or changing files, restart the game.
+- Files are loaded once at startup. After adding or changing files, restart the game. To hear
+  them, open *Learn game sounds* in the title menu (or press F2, there or while exploring):
+  it plays every sound as the radar does.

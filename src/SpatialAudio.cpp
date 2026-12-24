@@ -96,6 +96,7 @@ struct Source {
     int    pingLen = 0;            // the ping playing now: its length and cue, latched at its start
     int    pingCue = -1;
     int    loopPos = -1;           // position in its loop (a cue without an end; -1: not started)
+    bool   pingNow = false;        // SA_PingNow: its next ping at once (g_mtx; the audio thread takes it)
     float  pingFar = 0.0f, pingSlow = 0.0f;         // SA_SetPings: slowest (s) from there on; 0: the radar's
     float  rateDist = 0.0f;        // the distance the ping rate follows, smoothed
     float  dryS = 0.0f, sendS = 0.0f;               // smoothed gains
@@ -708,6 +709,7 @@ void render_block() {
             Source& S = g_src[i];   // (its audio-thread-only fields are read and written freely)
             bool active, lspace, ping; int cueType; float sx, sy, sz, gain, lx, ly, lz, occG, occFc;
             float altX, altY, altZ, altLen, altG, altFc, pingFar, pingSlow;
+            bool pingNow;
             const float* cueBuf = nullptr; int cueBufLen = 0;     // the source's cue now
             bool loop = false;                                    // ...one without an end
             const float* pBuf = nullptr; int pBufLen = 0;         // the cue of the ping playing
@@ -721,6 +723,7 @@ void render_block() {
                 gain = S.gain;
                 occG = S.occG; occFc = S.occFc;
                 pingFar = S.pingFar; pingSlow = S.pingSlow;
+                pingNow = S.pingNow; S.pingNow = false;
                 altX = S.altX; altY = S.altY; altZ = S.altZ; altLen = S.altLen; altG = S.altG; altFc = S.altFc;
                 lx = g_lx; ly = g_ly; lz = g_lz;
                 if (cueType >= 0 && cueType < NUM_CUES) {
@@ -835,6 +838,7 @@ void render_block() {
                 // silent gap at its slot's stagger, so its first ping begins at the start.
                 long long pos = S.cyclePos;
                 if (pos < 0) { pos = ((long long)i * PING_STAGGER) % cycleLen; S.pingLen = 0; }
+                if (pingNow && pos >= S.pingLen && pos < cycleLen) pos = cycleLen;   // (SA_PingNow: no gap)
                 for (int n = 0; n < FS; ++n) {
                     if (pos >= cycleLen && pos >= S.pingLen) {   // the next ping, from its start
                         pos = 0;
@@ -1376,6 +1380,12 @@ void SA_SetPings(int id, float farUnits, float slowest) {
     g_src[id].pingSlow = on ? (slowest < 0.3f ? 0.3f : slowest > 10.0f ? 10.0f : slowest) : 0.0f;
 }
 
+void SA_PingNow(int id) {
+    if (id < 0 || id >= MAX_SOURCES) return;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    if (g_src[id].active) g_src[id].pingNow = true;
+}
+
 void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
     if (id < 0 || id >= MAX_SOURCES) return;
     std::lock_guard<std::mutex> lk(g_mtx);
@@ -1388,6 +1398,7 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType) {
         g_src[id].occFc = 21000.0f;
         g_src[id].altG = 0.0f;   // (nor goes round a corner)
         g_src[id].pingFar = 0.0f; g_src[id].pingSlow = 0.0f;   // (and pings as the radar's do)
+        g_src[id].pingNow = false;
         return;
     }
     g_src[id].active = true;

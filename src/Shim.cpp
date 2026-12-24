@@ -871,6 +871,11 @@ int l_audio_set_pings(lua_State* L) {
     SA_SetPings((int)arg_int(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3));
     return 0;
 }
+// AudioPingNow(id): a source just switched on pings at once (SA_PingNow)
+int l_audio_ping_now(lua_State* L) {
+    SA_PingNow((int)arg_int(L, 1));
+    return 0;
+}
 // AudioSetReverb(rtLow, rtHigh, preDelayMs, size, hiCut, wet): the room (SA_SetReverb)
 int l_audio_set_reverb(lua_State* L) {
     SA_SetReverb((float)arg_num(L, 1), (float)arg_num(L, 2), (float)arg_num(L, 3),
@@ -2243,6 +2248,7 @@ const luaL_Reg op1access_funcs[] = {
     {"AudioSetRanges",       l_audio_set_ranges},
     {"AudioSetSource",       l_audio_set_source},
     {"AudioSetPings",        l_audio_set_pings},
+    {"AudioPingNow",         l_audio_ping_now},
     {"AudioSetReverb",       l_audio_set_reverb},
     {"AudioSetOcclusion",    l_audio_set_occlusion},
     {"AudioSetEcho",         l_audio_set_echo},

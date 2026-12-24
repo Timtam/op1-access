@@ -1113,6 +1113,23 @@ Open:
 
 ## Menus
 
+- **The mod's own menu, the list of its sounds: in unit tests only (2026-12-24).** User: "a
+  learn game sounds menu in which one can listen to the mod's sounds". It is a second window
+  of the game's common dialog (UICommonDialogBP_C, DialogStatus 0) on the UI stack, opened
+  from a fifth entry of the title menu (the hidden LoadFromTrial, renamed) or with F2
+  (M.learn, main.lua "LEARN GAME SOUNDS"; tests/lua/learn_sounds_test.lua plays the title
+  menu, the stack, the input mode and the keys). What each entry plays was rendered through
+  the shim's own engine and measured, not heard. To check in the game: the log's `LEARN`
+  lines (`the title menu has its entry`, `opened (title menu)`, `plays Chest`, `closed
+  (back)`); `no event of the game's for ... by the keyboard` would mean that the hooks on
+  the dialog's events aren't called (then a gamepad does nothing in the list); that in the
+  field the character walks again once it is closed; and, by someone who sees, whether the
+  window's text fits (its lines are broken by hand, about 46 letters each).
+  If the game goes down within a second after the entry was added or the window was opened,
+  `Scripts\learn_try.txt` names that step at the next start, and it is left out until the
+  mod's next version (log: `LEARN: the game ended during ...`); delete the file to try again.
+  Not built: an entry in the pause menu. Its "Miscellaneous" list could take one, but the
+  key that closes the pause menu works there too, under the list that lies on top.
 - **The character select's new speech: in unit tests only (2026-12-23).** Rewritten after
   the user's "das Sprach-Feedback gefällt mir hier immer noch nicht so richtig": the poll
   says a traveler with the introduction once the cursor rests on them, their name in

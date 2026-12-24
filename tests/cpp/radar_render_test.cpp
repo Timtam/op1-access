@@ -258,6 +258,41 @@ int main(int argc, char** argv) {
         }
     }
 
+    // THE LIST OF THE MOD'S SOUNDS (main.lua's M.learn): a sound is to come with the key that
+    // asks for it, not when its slot's turn in the radar comes (SA_PingNow)
+    {
+        // seconds from switching on to the first ping's start and to the second's; asked again
+        // in the middle of the first one: again
+        auto pings = [&](int slot, bool now, bool again, double& second) {
+            SA_SetSource(slot, 1, 250, 0, 0, 0);
+            if (now) SA_PingNow(slot);
+            long long start = -1;
+            second = -1.0;
+            for (long long b = 0; second < 0.0 && b < (long long)(5.0 * SR / FS); ++b) {
+                render_block();
+                if (g_src[slot].pingLen <= 0) continue;   // (none yet)
+                const long long at = (b + 1) * FS - g_src[slot].cyclePos;
+                if (start < 0) start = at;
+                else if (at > start) second = (double)at / SR;
+                if (again && b == 12) SA_PingNow(slot);
+            }
+            all_off();
+            return (double)start / SR;
+        };
+        double second = 0.0;
+        for (int slot = 0; slot < 4; ++slot) {
+            const double own = pings(slot, false, false, second), cycle = second - own;
+            char what[96];
+            std::snprintf(what, sizeof(what), "slot %d: by itself its first ping after a while (s)", slot);
+            check(own > 0.3, what, own, 0.3, 1.5);
+            const double asked = pings(slot, true, false, second);
+            check(asked == 0.0, "  asked for: at once", asked, 0.0, 0.0);
+            check(std::fabs(second - cycle) < 0.001, "  the next one in its own time (s)", second, cycle, cycle);
+            pings(slot, true, true, second);
+            check(std::fabs(second - cycle) < 0.001, "  asked for while one is playing: it plays on (s)", second, cycle, cycle);
+        }
+    }
+
     // switched off (main.lua mutes with zeros, cue type 0 = the chest's): it fades out as it
     // is, no other sound for a moment, and in a room nothing rings on
     room(true);

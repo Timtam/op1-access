@@ -125,6 +125,7 @@ main menu, **Backspace** to go back in menus. The mod adds these:
 | **Shift + Comma / Shift + Period** | Speech history: the first / the last line |
 | **Q** | The current objective, in the field and in the main menu's category list (elsewhere Q stays the game's own key; in battle it lowers the boost) |
 | **Ctrl + F10** | Say the screen you are on |
+| **F2** | [Learn the mod's sounds](#learning-the-sounds): opens the list of them, in the title menu and while exploring; F2 again closes it |
 | **Ctrl + F7** | Sound test, press repeatedly: a tone on your right, left, in front and behind you, the same placed on the map around your character, the wall bump, then off — to check your headphones |
 | **F5** | Check for an update; press twice to install it |
 | **F1** | Report a problem: press twice to open the report window beside the game |
@@ -229,6 +230,22 @@ game's.
   the world map; on a gamepad the Menu button; in the game's keyboard options the row
   “Travel Banter”). Pressing it says the banter's title, then its lines are read like
   any scene.
+
+### Learning the sounds
+
+The title menu has an entry of the mod's own at its end, *Learn game sounds*. It opens a
+list of what the mod plays: a chest, an exit, a building, a shop, a person, a marker, the
+walls on your four sides, the thud, the door chirp and the signals for a person you can
+talk to or use a path action on. The arrow keys go from one to the next and you hear what
+it stands for. **Enter** plays it just as the radar would, **Backspace** closes the list.
+
+The last entries play what else you can hear on the radar: a chest as you walk up to it,
+a sound from each direction, the same sound with a wall in between and without, and what
+a field, a house and a cave do to it.
+
+The list takes the game's own menu keys, also those of a gamepad. **F2** opens it as well,
+in the title menu and while you explore. If you have a save game of the trial version, the
+title menu has “load” for it where the entry would be: use F2 then.
 
 ### Exploring
 
@@ -443,7 +460,9 @@ What you hear:
   `scripts/Mods/OP1Access/Scripts/main.lua`. It finds the focused screen through the
   game's UI manager (its active stack), reads the widgets' fields, and hooks a few
   Blueprint functions (talking to a person, the battle's damage numbers and action
-  banner, Enter at the character select).
+  banner, Enter at the character select, the keys of the mod's own menu). That menu is a
+  window of a class the game has, its common dialog, on top of the game's UI stack: what is
+  on top there gets every menu key, by the player's own key settings.
   Its screen polls run every 50 ms; everything that calls into the game runs on the
   game's own thread.
 - **`OP1AccessShim.dll`** is a small Lua C extension with **Prism** (MPL-2.0) linked

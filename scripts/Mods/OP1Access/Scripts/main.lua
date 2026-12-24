@@ -1230,6 +1230,8 @@ M.get_active_screen_raw = function()
     local okw = false
     pcall(function() okw = w:IsValid() end)
     if not okw then return nil, nil end
+    -- (the list of the mod's sounds is a window of the dialog's class: no dialog, M.learn)
+    if M.learn_is and M.learn_is(w) then return w, M.LEARN_WINDOW end
     return w, class_name_of(w)
 end
 
@@ -1274,7 +1276,8 @@ local function poll_title_selection(active_cls)
     last_select_owner = active_cls
     last_select_value = sel
 
-    local label = resolve_menu_item_label(instance, sel, cfg)
+    -- (an entry of our own first: the game's lists of labels end before it, M.learn)
+    local label = M.learn_label and M.learn_label(active_cls, sel) or resolve_menu_item_label(instance, sel, cfg)
     log(string.format("Item selection: %s idx=%d label=%s", active_cls, sel, tostring(label)))
     M.say_item(label or trf("Item %s", tostring(sel)))
 end
@@ -1285,6 +1288,7 @@ local function poll_active_menu()
     -- crash). This runs on the async loop, which can't see world_susp; M.menu_unsafe is
     -- the pump's fade/event flag (false on the stable title, so title menus still read).
     if M.menu_unsafe then return end
+    if M.learn and M.learn.h then return end   -- (the list of the mod's sounds lies over it)
     local kept = {}
     local best_idx, best_class, best_label = 0, nil, nil
     if M.trace then log("TR active loop " .. #scene_widgets) end
@@ -7009,6 +7013,7 @@ M.fast_steps = {
     { "prune", function() M.sw_prune() end },   -- freed screen widgets out, before any reader
     { "lang", function() M.game_lang() end },   -- the text language, before anything speaks
     { "scan", function() if M.scan_scene and not M.field_player and not M.menu_unsafe then M.scan_scene() end end },
+    { "learn", function() M.learn_step() end },   -- the mod's own menu, before the one it opens from
     { "active", function() poll_active_menu() end },
     { "saveload", function() M.poll_saveload() end },
     { "options", function() M.poll_options() end },
@@ -7679,6 +7684,7 @@ end
 -- which menu is actually visible right now. Falls back to last_spoken_class
 -- if visibility detection fails on every entry.
 pcall(RegisterKeyBind, Key.F10, { ModifierKey.CONTROL }, function()
+    if M.learn and M.learn.h then speak(tr(M.LEARN_NAME)); M.learn_say(true); return end
     local result_class, result_label = nil, nil
     for i = #scene_widgets, 1, -1 do
         local entry = scene_widgets[i]
@@ -8240,6 +8246,21 @@ end
 -- the shim's Steam Audio engine. Confirms audio comes out of the shim in-process
 -- AND that the direction is audible, before we drive sources from object positions.
 local audio_inited = false
+-- The sound engine with its sounds, started once: from the field's first pump, Ctrl+F7 or the
+-- list of the mod's sounds. -> does it run, and what the shim says if not
+M.audio_start = function()
+    if audio_inited then return true end
+    if not (shim and shim.AudioInit) then return false, tr("Audio module not loaded") end
+    local ok, st = false, "?"
+    pcall(function() ok = shim.AudioInit() end)
+    pcall(function() st = shim.AudioStatus() end)
+    audio_inited = ok and true or false
+    log("AudioInit: " .. tostring(ok) .. " status=" .. tostring(st))
+    if not audio_inited then return false, trf("Audio init failed: %s", tostring(st)) end
+    pcall(M.load_cues)   -- (both declared further down)
+    pcall(M.audio_set_ranges)
+    return true
+end
 -- Ctrl+F7 test cycle. Phases 1-4 test the RENDERER alone (listener-space dirs,
 -- bypassing the world mapping). Phases 5-8 place a real pinging source 300 units
 -- away in WORLD space -- the end-to-end ground truth for the radar's axis mapping
@@ -8258,17 +8279,8 @@ local AUDIO_TESTS = {
     { say = N_("bump sound"),                         bump = true },   -- direct one-shot playback check
 }
 local function audio_test_cycle()
-    if not (shim and shim.AudioInit) then speak(tr("Audio module not loaded")); return end
-    if not audio_inited then
-        local ok = false
-        pcall(function() ok = shim.AudioInit() end)
-        audio_inited = ok and true or false
-        local st = "?"; pcall(function() st = shim.AudioStatus() end)
-        log("AudioInit: " .. tostring(ok) .. " status=" .. tostring(st))
-        if not audio_inited then speak(trf("Audio init failed: %s", tostring(st))); return end
-        if M.load_cues then M.load_cues() end   -- (declared further down)
-        if M.audio_set_ranges then M.audio_set_ranges() end
-    end
+    local ok, why = M.audio_start()
+    if not ok then speak(why); return end
     audio_test_phase = (audio_test_phase % (#AUDIO_TESTS + 1)) + 1
     pcall(function() shim.AudioTest(4) end)                          -- engine test off
     pcall(function() shim.AudioSetSource(0, false, 0, 0, 0, 0) end)  -- world test off
@@ -8401,7 +8413,7 @@ local function load_cues()
         end
     end
 end
-M.load_cues = load_cues   -- (for the audio test above)
+M.load_cues = load_cues   -- (for M.audio_start above)
 
 -- RADAR rule for NPCs: LEARNED-ONLY. Every static field (NPCInfoData, the
 -- EventID/EvetName arrays, trigger collision -- tcol=3 across all 17) reads
@@ -21999,11 +22011,7 @@ radar_pump = function(src)
         -- lazy audio bring-up on the first field pump
         if WS.px and not audio_inited and not audio_autotry and shim and shim.AudioInit then
             audio_autotry = true
-            local okA = false
-            pcall(function() okA = shim.AudioInit() end)
-            audio_inited = okA and true or false
-            if audio_inited then pcall(load_cues); pcall(M.audio_set_ranges) end
-            log("Audio auto-init: " .. tostring(okA))
+            log("Audio auto-init: " .. tostring(M.audio_start()))
         end
         pcall(M.radar_poll, now)   -- (the player's radar switch, before the pings)
         if audio_inited then
@@ -22057,6 +22065,444 @@ do
     for _ in pairs(pump_hooked) do armed = armed + 1 end
     log(string.format("Radar pump: loop=%s tickhooks=%d (+arrow keys)", tostring(okl), armed))
 end
+
+-- ===== LEARN GAME SOUNDS (2026-12-24) =====
+-- User: "please look into whether a menu of our own can be brought into the game. I'd like a
+-- learn game sounds menu in which one can listen to the mod's sounds, to learn what they mean."
+-- It can. The game hands every menu key -- the keyboard's and the gamepad's, by the player's own
+-- key settings -- to ONE widget: the top of its UI stack (KSPlayerControllerBP's
+-- getWidgetHandler -> KSUIStatics:GetActiveStack), as the events of UIControlInterface. So this
+-- menu is a second window of a class the game has, its common dialog, put on the viewport and on
+-- that stack: it gets the keys, what lies under it gets none, and off the stack again all is as
+-- before. With its DialogStatus at 0 the dialog's own graph does nothing at all; hooks on four of
+-- its events bring the keys here.
+-- THE WAYS IN: an entry of the title menu, for everyone to see. That menu brings a fifth one
+-- along, hidden: "load from the trial version" (LoadFromTrial, shown to whoever has such a
+-- save). Named anew and added to its ItemList the game's own cursor goes there; its Enter knows
+-- the entries 0 to 3 only and does nothing on ours. And F2, there and while exploring.
+-- (The pause menu's "Miscellaneous" could take an entry as well, but its own key closes the
+-- pause menu under a window that lies on top.)
+M.learn_setup = function()
+    -- h: the window's handle while the menu is open; i: the entry it is on; q: the game's keys
+    -- since the last poll; demo: what is playing
+    local L = { q = {}, seen = {}, bad = {}, i = 1 }
+    M.learn = L
+    M.LEARN_NAME = N_("Learn game sounds")
+    M.LEARN_WINDOW = "OP1Access_Sounds"   -- the readers know the window by this name (M.get_active_screen_raw)
+    BLOCKING_CLASSES[M.LEARN_WINDOW] = true
+    local TITLE = "TitleMainMenu_01_C"
+
+    -- THE LIST: name, meaning, and what Enter plays, step by step: src = what sounds, as on the
+    -- radar with you at the middle of the world (x ahead, y to the right, units; after = seconds
+    -- later; x2 = where it comes to within by seconds), or once = a sound without a place; say =
+    -- words before it; t = for how long (to between two pings: rendered); g, fc = through a wall
+    -- (M.OCC_MAT); room = the acoustics (below). It is the radar itself that plays: as loud, as
+    -- fast and from where it would be in the game.
+    local function thing(cue, t) return { { src = { { cue = cue, x = 250, y = 0 } }, t = t } } end
+    local function wall(side, x, y) return { { src = { { cue = M.WALLS[side].cue, x = x, y = y } }, t = 3 } } end
+    local function chest(say, x, y, t) return { say = say, src = { { cue = 0, x = x, y = y } }, t = t } end
+    local STONE = M.OCC_MAT.stone
+    M.LEARN_LIST = {
+        { N_("Chest"), N_("A treasure chest you have not opened yet."), thing(0, 2.85) },
+        { N_("Exit"), N_("The way into another area, or a passage within this one."), thing(1, 2.9) },
+        { N_("Building"), N_("The door of a house."), thing(3, 3.15) },
+        { N_("Shop"), N_("A shop, an inn or a tavern."), thing(4, 3) },
+        { N_("Person"), N_("Someone you can talk to or use a path action on. Quieter than the other sounds."), thing(2, 2.95) },
+        { N_("Marker"), N_("A save point, a place where a story goes on, or a boss fight."), thing(13, 2.95) },
+        { N_("Marked person"), N_("The marker's bell on top of the person's own sound: a story goes on with them. Hidden items and the exit toward your objective have the bell as well."),
+            { { src = { { cue = 2, x = 250, y = 0 }, { cue = 13, x = 250, y = 0, after = 0.3 } }, t = 2.5 } } },
+        { N_("Wall ahead"), N_("The highest of the four wall sounds. The nearer the wall, the louder."), wall("up", 60, 0) },
+        { N_("Wall on the right"), N_("The second highest wall sound."), wall("right", 0, 60) },
+        { N_("Wall on the left"), N_("The second lowest wall sound."), wall("left", 0, -60) },
+        { N_("Wall behind you"), N_("The lowest of the four wall sounds."), wall("down", -60, 0) },
+        { N_("Bump"), N_("You walked into a wall."), { { once = BUMP_CUE, t = 1 } } },
+        { N_("Door"), N_("You went through a door or a passage."), { { once = DOOR_CUE, t = 1 } } },
+        { N_("Talk"), N_("You can talk to the person in front of you, or save at a save point, with Enter."), { { once = M.TALK_CUE, t = 1 } } },
+        { N_("Path action"), N_("You can use a path action on the person in front of you, with J."), { { once = M.PATH_CUE, t = 1 } } },
+        { N_("Coming closer"), N_("The nearer you are to a thing, the louder and faster it sounds. Here you walk up to a chest, from 15 meters away until you stand right beside it."),
+            { { src = { { cue = 0, x = 1500, y = 0, x2 = 100, by = 7 } }, t = 9.6 } } },
+        { N_("Directions"), N_("A sound comes from where the thing is. Here a chest is ahead of you, to your right, behind you and to your left. Ahead is where the up arrow takes you."),
+            { chest(N_("ahead"), 250, 0, 1.85), chest(N_("right"), 0, 250, 1.85), chest(N_("behind"), -250, 0, 1.85), chest(N_("left"), 0, -250, 1.85) } },
+        { N_("Behind a wall"), N_("A wall between you and a thing muffles its sound. First with the wall, then without it."),
+            { { say = N_("with the wall"), src = { { cue = 0, x = 400, y = 0 } }, g = STONE.g, fc = STONE.fc, t = 2.3 },
+              chest(N_("without the wall"), 400, 0, 2.3) } },
+        { N_("Where you are"), N_("The echo tells you what kind of place you are in. Here a chest on a field, in a house and in a cave."),
+            { { say = N_("on a field"), room = "field", src = { { cue = 0, x = 500, y = 0 } }, t = 2.5 },
+              { say = N_("in a house"), room = "house", src = { { cue = 0, x = 500, y = 0 } }, t = 2.5 },
+              { say = N_("in a cave"), room = "cave", src = { { cue = 0, x = 500, y = 0 } }, t = 2.5 } } },
+    }
+    M.LEARN_WORDS = 0.9   -- so long for a step's words before its sound (s)
+    -- places as the mod measured them in the game: decay of the lows, mids and highs (s),
+    -- pre-delay (ms), size, lowpass (Hz), level; the walls round you: how far off, of what
+    local ROOMS = {
+        field = { 0.30, 0.25, 0.18, 30, 1.24, 12000, 0.06 },
+        house = { 0.66, 0.50, 0.36, 7, 0.20, 12000, 1.07, 250, "wood" },
+        cave  = { 1.87, 1.23, 0.84, 15, 0.29, 8100, 0.93, 400, "stone" },
+    }
+
+    -- THE GUARD. If the game went down over one of the two steps that write into its widgets, it
+    -- would do so at every start, and no one could reach the title menu any more. So a note goes
+    -- to a file before such a step and away again a second after it; one found at the start names
+    -- the step the game didn't survive, which is then left out until the mod's next version (or
+    -- until learn_try.txt is deleted).
+    local NOTE, VERSION = M.MOD_DIR .. "Scripts\\learn_try.txt", tostring(M.build.version or "dev") .. "/1"
+    local function note(step)
+        local all = {}
+        for s in pairs(L.bad) do all[#all + 1] = s end
+        all[#all + 1], L.note_t = step, step and os.clock() or nil
+        if #all == 0 then os.remove(NOTE); return end
+        local f = io.open(NOTE, "wb")
+        if f then f:write(VERSION, " ", table.concat(all, " "), "\n"); f:close() end
+    end
+    do
+        local f = io.open(NOTE, "rb")
+        if f then
+            local v, steps = (f:read("a") or ""):match("^(%S+)([%a ]*)")
+            f:close()
+            for s in (v == VERSION and steps or ""):gmatch("%a+") do
+                L.bad[s] = true
+                log("LEARN: the game ended during '" .. s .. "' last time: left out (" .. NOTE .. ")")
+            end
+            if not next(L.bad) then os.remove(NOTE) end
+        end
+    end
+
+    -- THE SOUNDS
+    local function mute(n)
+        for i = 0, (n or 4) - 1 do pcall(function() shim.AudioSetSource(i, false, 0, 0, 0, 0) end) end
+    end
+    -- a place's acoustics, or none (the sounds as they are)
+    local function acoustics(name)
+        local r = name and ROOMS[name] or { 0.5, 0.5, 0.5, 5, 0.6, 9000, 0 }
+        local phys = M.room_phys() and 1 or 0
+        pcall(function() shim.AudioSetRoom(0, r[1], r[2], r[3], r[4], r[5], r[6], r[7], 1, phys) end)
+        pcall(function() shim.AudioSetRoom(1, 0.5, 0.5, 0.5, 5, 0.6, 9000, 0, 0, phys) end)
+        pcall(function() shim.AudioSetSendFalloff(0, 0) end)
+        local close = r[8] and M.wall_close(r[8], r[9]) or 0
+        pcall(function() shim.AudioSetRoomWalls(close, close, close, close, M.ENV_WALLS.base, r[8] or 300, M.ENV_WALLS.lean) end)
+        -- (the ring's 16 directions, floor, ceiling and flutter: a wall ahead, right, behind, left)
+        pcall(function()
+            for i = 0, shim.AudioEchoCount() - 1 do
+                if r[8] and i < 16 and i % 4 == 0 then
+                    local a = i * math.pi / 8
+                    shim.AudioSetEcho(i, math.cos(a), math.sin(a), 0, M.echo_tap(r[8], 1, r[9], M.ECHO_STRENGTH))
+                else
+                    shim.AudioSetEcho(i, 0, 0, 0, 0, 0, 1000)
+                end
+            end
+        end)
+        pcall(function()
+            for k = 0, shim.AudioSpaceCount() - 1 do
+                shim.AudioSetSpace(k, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0)
+            end
+        end)
+    end
+    -- a step's sounds, t seconds in
+    local function sound(D, s, t)
+        if s.once then
+            if not D.on[1] then D.on[1] = true; pcall(function() shim.AudioPlayCue(s.once) end) end
+            return
+        end
+        pcall(function() shim.AudioSetListener(0, 0, 0) end)
+        for i, e in ipairs(s.src) do
+            if t >= (e.after or 0) then
+                local x = e.x2 and e.x + (e.x2 - e.x) * math.min(1, t / e.by) or e.x
+                pcall(function() shim.AudioSetSource(i - 1, true, x, e.y, 0, e.cue) end)
+                pcall(function() shim.AudioSetOcclusion(i - 1, s.g or 1, s.fc or M.OCC_OPEN) end)
+                -- (at once: by itself a source waits for its turn, up to a second and a half)
+                if not D.on[i] then D.on[i] = true; pcall(function() shim.AudioPingNow(i - 1) end) end
+            end
+        end
+    end
+    local function demo(now)
+        local D = L.demo
+        if not D then return end
+        local s = D.steps[D.k]
+        if not D.at then   -- a step begins: its words and a moment for them (and for the last one's end)
+            if s.say then speak(tr(s.say), true) end
+            D.at, D.on = now + (s.say and M.LEARN_WORDS or 0.1), nil
+        end
+        local t = now - D.at
+        if t >= s.t then
+            mute()
+            D.k, D.at = D.k + 1, nil
+            if not D.steps[D.k] then L.demo, L.key_t = nil, now end
+        elseif t >= 0 then
+            if not D.on then D.on = {}; acoustics(s.room) end
+            sound(D, s, t)
+        end
+    end
+    local function play(now)
+        if L.audio_t then L.audio_t = nil; L.audio, L.why = M.audio_start() end
+        if not L.audio then speak(L.why, true); return end
+        M.silence()
+        mute()
+        L.demo = { steps = M.LEARN_LIST[L.i][3], k = 1 }
+        log("LEARN plays " .. M.LEARN_LIST[L.i][1])
+    end
+
+    -- THE WINDOW, for whoever looks on: the menu's name, the entry and what it means. Its text
+    -- blocks don't break their lines themselves: about 46 letters each (a Chinese sign is as
+    -- wide as two, and a line may end after any).
+    local function lines(s)
+        local out, line, width, word, wide = {}, "", 0, "", 0
+        local function put()
+            if width > 0 and width + wide > 46 then out[#out + 1] = line; line, width, word = "", 0, (word:gsub("^ ", "")) end
+            line, width, word, wide = line .. word, width + wide, "", 0
+        end
+        for _, c in utf8.codes(s) do
+            if c == 32 or c >= 0x2E80 then put() end
+            word, wide = word .. utf8.char(c), wide + (c >= 0x2E80 and 2 or 1)
+        end
+        put()
+        out[#out + 1] = line
+        return table.concat(out, "\n")
+    end
+    local function show(w, first)
+        if first then
+            w:SetVisibility(0)
+            for _, f in ipairs({ "CaptionSpacer", "CaptionVertical", "Separation", "DetailSpacer", "TextArea" }) do
+                w[f]:SetVisibility(4)
+            end
+            w.AnswerArea:SetVisibility(1)
+            w.CaptionText:SetText(FText(tr(M.LEARN_NAME)))
+        end
+        local e = M.LEARN_LIST[L.i]
+        w.TextArea:SetText(FText(tr(e[1]) .. "\n" .. lines(tr(e[2]))))
+        if first then w:PlayAnimation(w.OpenDialogAnimation, 0, 1, 0, 1) end
+    end
+    M.learn_say = function(queue)
+        local e = M.LEARN_LIST[L.i]
+        speak(tr(e[1]) .. ". " .. tr(e[2]), not queue)
+    end
+    -- the game's menu sounds: 0 Enter, 3 the cursor, 5 back
+    local function se(n)
+        pcall(function()
+            if not M.kept(L.lib) then L.lib = M.handle(StaticFindObject("/Game/Library/LibSound.Default__LibSound_C")) end
+            local lib, w = M.kept(L.lib), M.kept(L.h)
+            if lib and w then lib:PlayMenuSe(n, w) end
+        end)
+    end
+
+    -- THE KEYS. The hooks only leave a note for the next poll (the window isn't to go while its
+    -- own event runs). L.seen: the game's events do come here; as long as none has, the
+    -- keyboard's own arrows, Enter, Backspace and Escape do the same after a moment -- a menu no
+    -- key can leave would be the end of the game.
+    local function hook(ctx, path, events)
+        local all = true
+        for ev, key in pairs(events) do
+            local ok, err = pcall(RegisterHook, path .. ":" .. ev, M.fg_guard(function()
+                if ctx == "title" or L.h then L.seen[ctx] = true; L.q[#L.q + 1] = key end
+            end))
+            if not ok then all = false; log("LEARN: no hook on " .. ev .. ": " .. tostring(err)) end
+        end
+        return all
+    end
+    for vk, key in pairs({ [0x26] = "up", [0x28] = "down", [0x0D] = "enter", [0x08] = "back", [0x1B] = "back" }) do
+        pcall(RegisterKeyBind, vk, function()
+            if L.h or (L.on_title and key == "enter") then L.raw = { key = key, t = os.clock() } end
+        end)
+    end
+    local function keys(now, ctx)
+        local q, r = L.q, L.raw
+        L.q = {}
+        -- (an arrow held on from before, by you or by the mod's walk: the game repeats it here)
+        for k, vk in pairs(L.held or {}) do
+            if not M.keys.down[vk] then L.held[k] = nil end
+        end
+        if r and (L.seen[ctx] or #q > 0) then
+            L.raw = nil
+        elseif r and now - r.t > 0.15 then
+            L.raw = nil
+            log("LEARN: no event of the game's for " .. r.key .. " (" .. ctx .. "), by the keyboard")
+            q[1] = r.key
+        end
+        return q
+    end
+
+    -- OPEN AND CLOSED
+    M.learn_is = function(w)   -- is this widget our window?
+        if not L.h then return false end
+        local a
+        pcall(function() a = w:GetAddress() end)
+        return a == L.h.a
+    end
+    M.learn_open = function(from)
+        if L.h then return end
+        local now = os.clock()
+        L.i, L.q, L.raw, L.demo, L.lost, L.key_t, L.hinted = 1, {}, nil, nil, nil, now, false
+        local ok, err = pcall(function()
+            assert(not L.bad.window, "left out")
+            local path = "/Game/UI/Dialog/UICommonDialogBP.UICommonDialogBP_C"
+            local lib, cls = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"), StaticFindObject(path)
+            assert(lib and lib:IsValid() and cls and cls:IsValid(), "no dialog class")
+            if L.hooked == nil then
+                L.hooked = hook("window", path, { OnCursorUpRepeat = "up", OnCursorDownRepeat = "down",
+                    OnMenuDecide = "enter", OnMenuCancel = "back" })
+            end
+            assert(L.hooked, "the window's keys can't be heard")
+            if not M.ctrl_state() then M.pc_find_t = nil end
+            L.mode = M.ctrl_state()   -- (it finds the player controller, too: now, if it looked in vain before)
+            local pc, ui = M.kept(M.pc_h), M.ui_manager
+            assert(pc and ui, "no player controller or UI manager")
+            note("window")
+            local w = lib:Create(pc, cls, pc)
+            assert(w and w:IsValid(), "no window")
+            L.h = assert(M.handle(w), "the window can't be read")
+            local oks, errs = pcall(show, w, true)
+            if not oks then log("LEARN: the window's texts: " .. tostring(errs)) end
+            w:AddToViewport(1200)   -- (over all of the game's own)
+            ui:PushActive(w)        -- (from here on the keys are ours)
+            if M.ctrl_state() == 0 then pc:SetKSInputMode(1) end
+        end)
+        if not ok then
+            log("LEARN not opened: " .. tostring(err))
+            M.learn_close("failed")
+            speak(tr("The list of sounds could not be opened"), true)
+            return
+        end
+        log("LEARN opened (" .. from .. ")")
+        -- (the pump says so within 0.12 s: a running walk lets go of its keys with the next frame)
+        M.menu_now, M.explore_now = true, false
+        L.held = { up = M.keys.down[0x26] and 0x26, down = M.keys.down[0x28] and 0x28 }
+        mute(32)
+        se(0)
+        L.audio, L.why, L.audio_t = false, nil, now + 0.15   -- (its start takes 0.3 s: the words first)
+        speak(tr(M.LEARN_NAME), true)
+        M.learn_say(true)
+    end
+    M.learn_close = function(why)
+        local h = L.h
+        if not h then return end
+        local _, cls = M.get_active_screen_raw()
+        L.h, L.demo, L.q = nil, nil, {}
+        mute()
+        local w, ui, left = M.kept(h), M.ui_manager, nil
+        if w then
+            pcall(function() ui:DeleteStack(w) end)
+            pcall(function() w:RemoveFromParent() end)
+        end
+        -- in the field the character gets the keys back: the stack leaves them with the menus
+        pcall(function() left = ui:GetActiveStackCount() end)
+        if L.mode and (cls == M.LEARN_WINDOW or left == 0) and M.ctrl_state() ~= L.mode then
+            pcall(function() M.pc_h.o:SetKSInputMode(L.mode) end)
+        end
+        -- the field sends its acoustics again, all of them, and the title menu is named again
+        M.env.sent, M.env.falloffkey, M.env.t = {}, nil, -1
+        M.echo.sent, M.echo.wallskey, M.space.sent = {}, nil, {}
+        last_polled_class, last_select_owner, last_select_value = nil, nil, nil
+        if L.note_t then note(nil) end
+        log("LEARN closed (" .. why .. ")")
+    end
+    -- one poll of the open menu
+    local function run(now, top)
+        if top then L.lost = nil
+        elseif not L.lost then L.lost = now
+        elseif now - L.lost > 0.3 then M.learn_close("no longer on top"); return end
+        for _, k in ipairs(keys(now, "window")) do
+            L.key_t = now
+            if k == "back" then
+                se(5)
+                M.silence()
+                M.learn_close("back")
+                return
+            elseif k == "enter" then
+                play(now)
+            elseif not (L.held and L.held[k]) then
+                if L.demo then L.demo = nil; mute() end
+                L.i = (L.i - 1 + (k == "up" and -1 or 1)) % #M.LEARN_LIST + 1
+                se(3)
+                M.learn_say()
+                local w = M.kept(L.h)
+                if w then pcall(show, w) end
+            end
+        end
+        if L.audio_t and now >= L.audio_t then L.audio_t = nil; L.audio, L.why = M.audio_start() end
+        demo(now)
+        if not L.hinted and not L.demo and now - L.key_t >= M.HINT_DELAY then
+            L.hinted = true
+            speak(tr("Enter plays the sound, Backspace closes the list"), false)
+        end
+    end
+
+    -- THE TITLE MENU'S ENTRY (w: the title menu). T.at: where it is in the list
+    local function entry(w, now)
+        local T, a = L.title, nil
+        pcall(function() a = w:GetAddress() end)
+        if not (T and T.h.a == a and M.handle_ok(T.h)) then   -- (each time it comes up it is a new one)
+            T = { h = assert(M.handle(w), "the title menu can't be read") }
+            L.title = T
+        end
+        if L.bad.entry or T.off or now < (T.next or 0) then return end
+        T.next = now + 0.5
+        if T.at and #w.ItemList <= T.at then T.at = nil end   -- (its Construct ran again: a new list)
+        if not T.at then
+            T.off = true   -- (whatever happens here happens once)
+            local list, item = w.ItemList, w.LoadFromTrial
+            local n = #list
+            if n ~= 4 or w.ExistsTrialData or not item:IsValid() then
+                log(string.format("LEARN: no entry in the title menu (%d entries, trial save %s)", n, tostring(w.ExistsTrialData)))
+                return
+            end
+            note("entry")
+            list[n + 1] = item
+            assert(#w.ItemList == n + 1, "the title menu's list didn't grow")
+            w.MAX_BUTTON_COUNT = n + 1
+            w.ExistsTrialData = true   -- (its cursor scrolls to the last entry only then; read nowhere else)
+            item:Init(FName("eOPTMENU_VOLUME_SE"))   -- ("Sound Effects", should ours not come)
+            item:SetVisibility(0)
+            T.at, T.off = n, nil
+            if L.title_hook == nil then
+                L.title_hook = hook("title", "/Game/UI/Title/BP/Scene/TitleMainMenu_01." .. TITLE, { OnMenuDecide = "enter" })
+            end
+            log("LEARN: the title menu has its entry")
+        end
+        -- (its name: now, and again when another text language has renamed the entries)
+        local text, name = w.LoadFromTrial.Text_Content, tr(M.LEARN_NAME)
+        if M.wtext(text) ~= name then text:SetText(FText(name)) end
+    end
+    M.learn_label = function(cls, sel)
+        local T = L.title
+        return cls == TITLE and T and T.at == sel and tr(M.LEARN_NAME) or nil
+    end
+
+    M.learn_step = function()   -- every 50 ms (M.fast_steps)
+        local now = os.clock()
+        if L.note_t and now - L.note_t > 1 then note(nil) end
+        local w, cls = M.get_active_screen()
+        if L.h then
+            local ok, err = pcall(run, now, cls == M.LEARN_WINDOW)
+            if not ok then log("LEARN failed: " .. tostring(err)); M.learn_close("an error") end
+            return
+        end
+        L.on_title = cls == TITLE and not M.menu_unsafe
+        if not L.on_title then L.q, L.raw = {}, nil; return end
+        local ok, err = pcall(entry, w, now)
+        if not ok then
+            log("LEARN: the title menu's entry: " .. tostring(err))
+            if L.title then L.title.off = true end
+        end
+        for _, k in ipairs(keys(now, "title")) do
+            local sel
+            pcall(function() sel = w.Select end)
+            if k == "enter" and M.learn_label(TITLE, sel) then M.learn_open("title menu"); break end
+        end
+    end
+    -- F2
+    M.learn_key = function()
+        if L.h then
+            se(5)
+            M.silence()
+            M.learn_close("F2")
+            return
+        end
+        local _, cls = M.get_active_screen()
+        if M.explore_now == true or (cls == TITLE and not M.menu_unsafe) then M.learn_open("F2")
+        else speak(tr("You can listen to the sounds in the title menu and while exploring"), true) end
+    end
+    pcall(RegisterKeyBind, Key.F2, function() M.learn_key() end)
+end
+M.learn_setup()
 
 -- Install the native GetTalkText hook (in C++, via the shim) so story/dialogue
 -- text is spoken in the player's language. Lua locates the UFunction; the shim

@@ -38,6 +38,12 @@ void SA_SetSource(int id, int active, float x, float y, float z, int cueType);
 // pings, so there must be enough of them. 0, 0: the radar's.
 void SA_SetPings(int id, float farUnits, float slowest);
 
+// Source `id`, switched on already, pings at once. By itself a source begins in the silent gap
+// before a ping (each slot elsewhere, so the radar's never all sound together) -- up to 1.5 s
+// that a key pressed to hear a sound (the list of the mod's sounds) cannot wait. A ping that is
+// playing plays to its end, the next then comes in its own time.
+void SA_PingNow(int id);
+
 // THE ROOMS (2026-11-29). Room r (0: where you are / outdoors, 1: a house beyond a door)
 // decays in rtLow / rtMid / rtHigh seconds (below ~250 Hz / ~1 kHz / above ~4 kHz; 0.1..9),
 // starts preDelayMs after the sound (0..300), has the size (0.2..2.2: scales the delay
