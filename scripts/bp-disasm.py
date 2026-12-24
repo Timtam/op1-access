@@ -17,6 +17,7 @@ ld = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ld)
 if len(sys.argv) < 2:
     sys.exit(__doc__)
+sys.stdout.reconfigure(encoding="utf-8")   # (Japanese names and texts, also into a file or pipe)
 path = sys.argv[1]
 pkg = ld.Package(path)
 pkg.e = open(path[:-7] + ".uexp", "rb").read()
