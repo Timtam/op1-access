@@ -238,6 +238,7 @@ list of what the mod plays: a chest, an exit, a building, a shop, a person, a ma
 walls on your four sides, the thud, the door chirp and the signals for a person you can
 talk to or use a path action on. The arrow keys go from one to the next and you hear what
 it stands for. **Enter** plays it just as the radar would, **Backspace** closes the list.
+The game's music goes out while a sound plays and comes back after it.
 
 The last entries play what else you can hear on the radar: a chest as you walk up to it,
 a sound from each direction, the same sound with a wall in between and without, and what

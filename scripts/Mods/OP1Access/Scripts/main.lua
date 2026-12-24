@@ -22132,6 +22132,7 @@ M.learn_setup = function()
               { say = N_("in a cave"), room = "cave", src = { { cue = 0, x = 500, y = 0 } }, t = 2.5 } } },
     }
     M.LEARN_WORDS = 0.9   -- so long for a step's words before its sound (s)
+    M.LEARN_OUT, M.LEARN_IN = 0.4, 1.0   -- the music's way down before a sound, and up again after it (s)
     -- places as the mod measured them in the game: decay of the lows, mids and highs (s),
     -- pre-delay (ms), size, lowpass (Hz), level; the walls round you: how far off, of what
     local ROOMS = {
@@ -22214,6 +22215,29 @@ M.learn_setup = function()
             end
         end
     end
+    -- THE MUSIC goes out while a sound plays and comes back after it (user, 2026-12-24). By the
+    -- game's own fader: it has one for each kind of sound, 0 = the music, which it moves itself in
+    -- its shops (down to half and up to 1 again). It starts from where the volume is, the sound
+    -- manager carries it on with every frame, and the music volume of the options is another one.
+    -- Asked for at every poll, so that the music comes back whatever ended the sound: its end,
+    -- another entry, the list closed, an error. L.low: it is out, or on its way; L.quiet: when.
+    local function music(now)
+        local low = L.demo ~= nil
+        if low == (L.low or false) or now < (L.music_t or 0) then return end
+        local ok, err = pcall(function()
+            if not M.kept(L.sound) then
+                L.sound = M.handle(StaticFindObject("/Script/Octopath_Traveler.Default__SoundManager"):GetInstance())
+            end
+            local s = assert(M.kept(L.sound), "no sound manager")
+            local t = low and M.LEARN_OUT * s:GetCategoryVolume(0) or M.LEARN_IN   -- (half down already: half the time)
+            s:SetFadeCategoryVolume(0, low and 0 or 1, t)
+            L.low, L.quiet = low, now + t
+        end)
+        if not ok then
+            L.music_t = now + 1   -- (once more then: above all it is to come back)
+            if L.music_err ~= tostring(err) then L.music_err = tostring(err); log("LEARN: the music stays as it is: " .. L.music_err) end
+        end
+    end
     local function demo(now)
         local D = L.demo
         if not D then return end
@@ -22221,6 +22245,7 @@ M.learn_setup = function()
         if not D.at then   -- a step begins: its words and a moment for them (and for the last one's end)
             if s.say then speak(tr(s.say), true) end
             D.at, D.on = now + (s.say and M.LEARN_WORDS or 0.1), nil
+            if L.low then D.at = math.max(D.at, L.quiet) end   -- (the music is out first)
         end
         local t = now - D.at
         if t >= s.t then
@@ -22418,6 +22443,7 @@ M.learn_setup = function()
             end
         end
         if L.audio_t and now >= L.audio_t then L.audio_t = nil; L.audio, L.why = M.audio_start() end
+        music(now)
         demo(now)
         if not L.hinted and not L.demo and now - L.key_t >= M.HINT_DELAY then
             L.hinted = true
@@ -22469,6 +22495,7 @@ M.learn_setup = function()
     M.learn_step = function()   -- every 50 ms (M.fast_steps)
         local now = os.clock()
         if L.note_t and now - L.note_t > 1 then note(nil) end
+        if not L.h then music(now) end   -- (closed over a sound: the music comes back)
         local w, cls = M.get_active_screen()
         if L.h then
             local ok, err = pcall(run, now, cls == M.LEARN_WINDOW)

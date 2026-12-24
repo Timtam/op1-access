@@ -5,7 +5,8 @@
 -- (TitleMainMenu_01_C: ItemList, Select, MAX_BUTTON_COUNT, the hidden LoadFromTrial entry, an
 -- Enter that knows the entries 0 to 3), the UI stack whose top gets every key, the controller's
 -- input mode, the common dialog's class; lists behave as UE4SS's do (a look past their end adds
--- an entry). The mod's own readers of the title run beside the menu, every 50 ms.
+-- an entry), and the sound manager's volume of the music, faded with every frame. The mod's own
+-- readers of the title run beside the menu, every 50 ms.
 -- Run with a Lua 5.4 lua.exe:
 --   lua.exe tests\lua\learn_sounds_test.lua scripts\Mods\OP1Access\Scripts\main.lua <temp dir>
 
@@ -80,7 +81,7 @@ local function tarray(t)
 end
 
 -- o: title (as it starts: { trial, deaf = the game's events don't come }), field (exploring),
--- hooks = "fail", create = "fail", note = what learn_try.txt holds, audio = "fail"
+-- hooks = "fail", create = "fail", note = what learn_try.txt holds, audio = "fail", music = "fail"
 local function setup(o)
     o = o or {}
     local T = { now = 100, said = {}, logs = {}, hooks = {}, down = {}, tapped = {}, stack = {}, mem = {}, objects = {}, mode = o.field and 0 or 1,
@@ -156,6 +157,21 @@ local function setup(o)
     local pc = object("KSPlayerControllerBP_C")
     pc.SetKSInputMode = function(_, m) T.mode = m end
     T.pc, T.ui = pc, ui
+    -- the sound manager: a fade starts from where the volume is and takes its time, evenly
+    T.music, T.fades, T.asked = { at = 1, to = 1, left = 0 }, {}, 0
+    local sounds = object("SoundManager")
+    sounds.GetCategoryVolume = function(_, c) assert(c == 0, "not the music"); return T.music.at end
+    sounds.SetFadeCategoryVolume = function(_, c, to, time)
+        assert(c == 0 and (to == 0 or to == 1) and time > 0, "SetFadeCategoryVolume")
+        T.music.to, T.music.left = to, time
+        T.fades[#T.fades + 1] = { to = to, time = time, t = T.now }
+        return true
+    end
+    T.fade = function(dt)
+        local m = T.music
+        m.at = m.left <= dt and m.to or m.at + (m.to - m.at) * dt / m.left
+        m.left = math.max(0, m.left - dt)
+    end
 
     -- THE MOD
     local M = { MOD_DIR = temp, build = { version = "9.9" }, fast_run = nil }
@@ -187,6 +203,9 @@ local function setup(o)
             elseif p == "/Game/Library/LibSound.Default__LibSound_C" then
                 T.lib = T.lib or object("LibSound_C", { PlayMenuSe = function(_, n, world) assert(world:IsValid()); T.se[#T.se + 1] = n end })
                 return T.lib
+            elseif p == "/Script/Octopath_Traveler.Default__SoundManager" then
+                T.asked = T.asked + 1
+                return { GetInstance = function() return o.music == "fail" and NOTHING or sounds end }
             end
             error("StaticFindObject " .. p)
         end,
@@ -264,6 +283,7 @@ local function setup(o)
     T.run = function(seconds)
         for _ = 1, math.floor(seconds * 60 + 0.5) do
             frame, T.now = frame + 1, T.now + 1 / 60
+            T.fade(1 / 60)
             M.key_poll()
             if frame % 3 == 0 then
                 M.fast_run = {}
@@ -407,19 +427,19 @@ test("down and up go through the list, round its ends", function()
     eq(T.se[#T.se], 3, "the game's cursor sound")
 end)
 
-test("Enter plays the chest where the radar would: at once, in the middle ahead, then silence", function()
+test("Enter plays the chest where the radar would: soon, in the middle ahead, then silence", function()
     local T = open()
-    T.key("enter", 0.3)
+    T.key("enter", 0.6)
     says(T, { "(silence)" }, "the words make room")
     eq(#T.pings, 1); eq(T.pings[1].cue, 0); eq(T.src[0].x, 250); eq(T.src[0].y, 0); eq(count(T.src), 1)
-    assert(T.pings[1].t - (T.now - 0.3) < 0.2, "late: " .. T.pings[1].t - (T.now - 0.3))
+    assert(T.pings[1].t - (T.now - 0.6) < 0.55, "late: " .. T.pings[1].t - (T.now - 0.6))   -- (the music goes out first)
     eq(T.rooms[0].wet, 0, "no reverb"); eq(T.rooms[1].weight, 0)
     T.run(2.4); eq(count(T.src), 1, "still")
     T.run(0.8); eq(count(T.src), 0, "over"); eq(T.M.learn.demo, nil)
     -- again, and off with the next key
-    T.key("enter", 0.5); eq(count(T.src), 1)
+    T.key("enter", 0.6); eq(count(T.src), 1)
     T.key("down", 0.1); eq(count(T.src), 0, "after moving on")
-    T.key("enter", 0.5); eq(T.src[0].cue, 1, "the exit's")
+    T.key("enter", 0.6); eq(T.src[0].cue, 1, "the exit's")
     eq(#T.M.learn.q, 0)
 end)
 
@@ -456,11 +476,98 @@ local function go(T, name)
     error("no entry " .. name)
 end
 
+test("Enter lets the music go out, then the sound plays; after it the music comes back", function()
+    local T = open()
+    T.each = function()
+        local m = T.music.at
+        if T.src[0] and m > 0 then T.over = m end   -- (a sound over the music)
+        if m < 1 then T.first = T.first or T.now end
+    end
+    eq(#T.fades, 0); eq(T.music.at, 1, "before")
+    T.key("enter", 0.2); assert(T.music.at > 0.3 and T.music.at < 0.7, "halfway: " .. T.music.at); eq(#T.pings, 0)
+    T.run(0.4)
+    eq(T.music.at, 0, "out"); eq(#T.pings, 1); assert(T.pings[1].t - T.first < 0.5, "the sound waits too long")
+    T.run(2.4); eq(T.music.at, 0, "out until the end"); assert(T.M.learn.demo)
+    while T.M.learn.demo do T.run(0.05) end
+    T.run(0.5); assert(T.music.at > 0.3 and T.music.at < 0.7, "on its way back: " .. T.music.at)
+    T.run(0.7); eq(T.music.at, 1, "back")
+    eq(T.over, nil, "the sound over the music"); eq(#T.fades, 2, "asked for once each way")
+    -- the arrows leave it alone
+    T.key("down"); T.key("up"); eq(#T.fades, 2)
+end)
+
+test("the music goes out under a step's words, stays out between the steps, and costs no time", function()
+    local function first(o)
+        local T = open(o)
+        go(T, "Directions")
+        T.pings = {}
+        T.key("enter", 0)
+        local from = T.now
+        T.run(11.2)
+        eq(#T.pings, 4)
+        return T.pings[1].t - from, T
+    end
+    local plain = first({ music = "fail" })
+    local t, T = first()
+    assert(math.abs(t - plain) < 0.02, "later than without: " .. t - plain)
+    eq(#T.fades, 1); eq(T.music.at, 0, "still out before the last one ends")
+    T.run(2); eq(#T.fades, 2); eq(T.music.at, 1)
+end)
+
+test("whatever ends a sound: the music comes back", function()
+    local ways = {
+        ["another entry"] = function(T) T.key("down", 0) end,
+        ["Backspace"] = function(T) T.key("back", 0) end,
+        ["F2"] = function(T) T.key("f2", 0) end,
+        ["an error"] = function(T) T.M.learn.demo.steps = nil end,
+        ["a screen of the game's"] = function(T)
+            T.stack[#T.stack + 1] = { IsValid = function() return true end, GetAddress = function() return 5 end,
+                GetClass = function() return { GetFName = function() return { ToString = function() return "MainMenuWidget_C" end } end } end }
+        end,
+    }
+    for name, way in pairs(ways) do
+        for _, field in ipairs({ false, true }) do
+            local T
+            if field then T = setup({ field = true }); T.run(0.3); T.key("f2", 0.5) else T = open() end
+            T.key("enter", 1)
+            eq(T.music.at, 0, name .. ": out"); assert(T.M.learn.demo, name .. ": plays")
+            way(T)
+            T.run(1.6)
+            eq(T.M.learn.demo, nil, name); eq(T.music.at, 1, name .. ": back"); eq(#T.fades, 2, name .. ": fades")
+        end
+    end
+end)
+
+test("Enter again: during the sound at once, while the music comes back from where it is", function()
+    local T = open()
+    T.key("enter", 1); T.pings = {}
+    T.key("enter", 0.2); eq(#T.pings, 1, "at once, the music is out"); eq(#T.fades, 1)
+    T.key("down", 0.5)
+    local m = T.music.at
+    assert(m > 0.2 and m < 0.7, "on its way back: " .. m)
+    T.pings = {}
+    T.key("enter", 0.5)
+    eq(#T.fades, 3); eq(T.fades[3].to, 0); assert(T.fades[3].time < 0.4 * 0.7, "less to go, less time: " .. T.fades[3].time)
+    eq(#T.pings, 1); eq(T.music.at, 0)
+end)
+
+test("no sound manager: the sound plays as before, asked for again once a second, said once in the log", function()
+    local T = open({ music = "fail" })
+    T.key("enter", 0.3)
+    eq(#T.pings, 1, "at once")
+    T.run(2); assert(T.asked >= 2 and T.asked <= 4, "asked " .. T.asked .. " times")
+    local n = 0
+    for _, l in ipairs(T.logs) do if l:find("the music stays as it is", 1, true) then n = n + 1 end end
+    eq(n, 1, "log lines")
+    T.run(3); local asked = T.asked
+    T.run(5); eq(T.asked, asked, "nothing to bring back"); assert(T.M.learn.h, "the list stays open")
+end)
+
 test("the walls come from where they stand, right beside you", function()
     local T = open()
     for name, at in pairs({ ["Wall ahead"] = { 60, 0 }, ["Wall on the right"] = { 0, 60 }, ["Wall on the left"] = { 0, -60 }, ["Wall behind you"] = { -60, 0 } }) do
         go(T, name)
-        T.key("enter", 0.5)
+        T.key("enter", 0.6)
         eq(T.src[0].x, at[1], name .. " x"); eq(T.src[0].y, at[2], name .. " y")
         T.run(3)
     end
@@ -479,7 +586,7 @@ test("coming closer: from 15 metres to right beside you, evenly", function()
         assert(not last or last - s.x < 30, "in steps")
         last = s.x
     end
-    T.run(9.8)
+    T.run(10.1)
     assert(first > 1400, "from " .. tostring(first)); eq(last, 100, "to")
     eq(count(T.src), 0, "over"); eq(#T.pings, 1, "asked for a ping once: the rest in its own time")
 end)
@@ -520,7 +627,7 @@ test("where you are: field, house, cave, and the plain sounds dry again", functi
     eq(#rooms, 3); eq(rooms[1].mid, 0.25); eq(rooms[2].mid, 0.50); eq(rooms[3].mid, 1.23)
     eq(rooms[1].echo, 0, "a field's echo"); assert(rooms[2].echo > 0.05 and rooms[3].echo > 0.05, "walls echo")
     assert(rooms[1].close == 0 and rooms[2].close > 0.1 and rooms[3].close > 0.1)
-    T.key("down"); T.key("enter", 0.5)
+    T.key("down"); T.key("enter", 0.6)
     eq(T.rooms[0].wet, 0); eq(T.echo[0], 0); eq(T.echo[4], 0)
 end)
 
@@ -549,7 +656,7 @@ test("the gamepad moves, plays and closes", function()
     T.pad("up"); T.lines()
     T.pad("enter", 0.5); says(T, { "Learn game sounds", CHEST })
     T.pad("down"); says(T, { "Exit. The way into another area, or a passage within this one." })
-    T.pad("enter", 0.3); eq(T.src[0].cue, 1)
+    T.pad("enter", 0.6); eq(T.src[0].cue, 1)
     T.pad("back"); eq(T.M.learn.h, nil)
 end)
 
@@ -597,7 +704,7 @@ test("the game's events don't come: the keyboard does it all the same", function
     T.key("up"); T.lines()
     T.key("enter", 0.6); says(T, { "Learn game sounds", CHEST })
     T.key("down", 0.4); says(T, { "Exit. The way into another area, or a passage within this one." })
-    T.key("enter", 0.6); eq(T.src[0].cue, 1); T.lines()
+    T.key("enter", 0.8); eq(T.src[0].cue, 1); T.lines()
     T.key("escape", 0.4); eq(T.M.learn.h, nil); eq(#T.stack, 1)
 end)
 
@@ -648,7 +755,7 @@ end)
 test("no sound engine: says why, the words stay", function()
     local T = open({ audio = "fail" })
     T.key("enter", 0.5)
-    says(T, { "Audio init failed: fail" }); eq(count(T.src), 0)
+    says(T, { "Audio init failed: fail" }); eq(count(T.src), 0); eq(#T.fades, 0, "the music goes on")
     T.key("down"); says(T, { "Exit. The way into another area, or a passage within this one." })
 end)
 

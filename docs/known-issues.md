@@ -1113,7 +1113,16 @@ Open:
 
 ## Menus
 
-- **The mod's own menu, the list of its sounds: in unit tests only (2026-12-24).** User: "a
+- **The list of sounds puts the music out: in unit tests only (2026-12-24).** User: "can you
+  fade out the background music when the user presses Enter to play, and fade it in again
+  when the sound is over?" By the game's own fader: `SoundManager:SetFadeCategoryVolume(0,
+  volume, seconds)`, 0 = the music (all 101 cues of the BGM cue sheets are of that kind; its
+  shops use it too, 0.5 and back to 1). Out in 0.4 s, back in 1 s. Ambience (wind, water) is
+  another kind and stays. To check in the game: that the music comes back when the list is
+  closed over a sound, and after switching to another window and back meanwhile. If it
+  can't be done, the log says `LEARN: the music stays as it is: ...`.
+- **The mod's own menu, the list of its sounds: works from the title menu (user,
+  2026-12-24); F2 in the field and a gamepad in unit tests only.** User: "a
   learn game sounds menu in which one can listen to the mod's sounds". It is a second window
   of the game's common dialog (UICommonDialogBP_C, DialogStatus 0) on the UI stack, opened
   from a fifth entry of the title menu (the hidden LoadFromTrial, renamed) or with F2
